@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import and_, delete, func, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from auth.access import require_node as require_owned_node
+from auth.access import require_account_id, require_node as require_owned_node
 from core.step_tree import ChainItem, NodeRow, chain_to_node, clone_chain, dfs_run_targets, flatten_chain, resolve_links
 from core.test_parser import Step, TestCaseData, parse_file
 from core.suite_organizer import ImportDraft, organize_suite, source_cases, validate_coverage
@@ -19,6 +19,7 @@ from db.models import (
     LessonLearned,
     StepNode,
     TestCase,
+    ExecutionPlan,
     TestResult,
     TestRun,
     TestStepLog,
@@ -334,6 +335,146 @@ async def get_suite(suite_id: str, db: AsyncSession = Depends(get_db)):
         created_at=suite.created_at.isoformat(),
         project_id=suite.project_id or "", app_package=suite.app_package or "",
         tag=suite.tag or "",
+    )
+
+
+class SuiteDuplicateIn(BaseModel):
+    name: Optional[str] = None
+
+
+@router.post("/{suite_id}/duplicate", response_model=SuiteOut, status_code=201)
+async def duplicate_suite(
+    suite_id: str,
+    body: SuiteDuplicateIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Create an independent suite copy, including its current execution plan.
+
+    Execution history is intentionally not copied. Internal step-tree references
+    are remapped to the new nodes; references to reusable nodes in other suites
+    remain live links to those shared library assets.
+    """
+    account_id = require_account_id(request)
+    source = (await db.execute(
+        select(TestSuite).where(
+            TestSuite.id == suite_id,
+            TestSuite.account_id == account_id,
+        )
+    )).scalar_one_or_none()
+    if not source:
+        raise HTTPException(status_code=404, detail="Test suite not found")
+
+    name = (body.name if body.name is not None else f"{source.name} - 副本").strip()
+    if not name or len(name) > 120:
+        raise HTTPException(status_code=422, detail="副本名称需为 1–120 个字符")
+
+    duplicate = TestSuite(
+        name=name,
+        source_format=source.source_format,
+        app_package=source.app_package or "",
+        project_id=source.project_id or "",
+        tag=source.tag or "",
+        account_id=account_id,
+    )
+    db.add(duplicate)
+    await db.flush()
+
+    source_cases = (await db.execute(
+        select(TestCase).where(TestCase.suite_id == source.id).order_by(TestCase.order)
+    )).scalars().all()
+    case_id_map: dict[str, str] = {}
+    for case in source_cases:
+        copied_case = TestCase(
+            suite_id=duplicate.id,
+            path=case.path,
+            expected=case.expected or "",
+            order=case.order,
+            parameters=case.parameters or "",
+            checkpoints=case.checkpoints or "",
+            loop_task=case.loop_task,
+            replay_steps=case.replay_steps or "",
+            recorder_events=case.recorder_events or "",
+            lifecycle_actions_json=case.lifecycle_actions_json or "{}",
+            account_id=account_id,
+        )
+        db.add(copied_case)
+        await db.flush()
+        case_id_map[case.id] = copied_case.id
+
+    source_nodes = (await db.execute(
+        select(StepNode).where(StepNode.suite_id == source.id).order_by(StepNode.order)
+    )).scalars().all()
+    node_id_map: dict[str, str] = {}
+    copied_nodes: dict[str, StepNode] = {}
+    for node in source_nodes:
+        copied_node = StepNode(
+            suite_id=duplicate.id,
+            parent_id=None,
+            action=node.action,
+            expected=node.expected or "",
+            order=node.order,
+            reversible=node.reversible,
+            loop_task=node.loop_task,
+            parameters=node.parameters or "",
+            source_id=None,
+            ref_id=None,
+            account_id=account_id,
+        )
+        db.add(copied_node)
+        await db.flush()
+        node_id_map[node.id] = copied_node.id
+        copied_nodes[node.id] = copied_node
+
+    for node in source_nodes:
+        copied_node = copied_nodes[node.id]
+        copied_node.parent_id = node_id_map.get(node.parent_id) if node.parent_id else None
+        copied_node.source_id = (
+            node_id_map.get(node.source_id, node.source_id) if node.source_id else None
+        )
+        copied_node.ref_id = (
+            node_id_map.get(node.ref_id, node.ref_id) if node.ref_id else None
+        )
+
+    # A suite has one current execution flow; older plan revisions are history.
+    source_plan = (await db.execute(
+        select(ExecutionPlan).where(
+            ExecutionPlan.suite_id == source.id,
+            ExecutionPlan.account_id == account_id,
+        ).order_by(ExecutionPlan.updated_at.desc(), ExecutionPlan.version.desc()).limit(1)
+    )).scalar_one_or_none()
+    if source_plan:
+        copied_plan = ExecutionPlan(
+            test_case_id=case_id_map.get(source_plan.test_case_id) if source_plan.test_case_id else None,
+            suite_id=duplicate.id,
+            version=1,
+            status="draft",
+            source=source_plan.source,
+            platform=source_plan.platform or "",
+            app_package=source_plan.app_package or duplicate.app_package or "",
+            metadata_json=source_plan.metadata_json or "{}",
+            steps_json=source_plan.steps_json or "[]",
+            warnings_json=source_plan.warnings_json or "[]",
+            previous_plan_id=None,
+            validated_run_id="",
+            account_id=account_id,
+        )
+        db.add(copied_plan)
+
+    await db.commit()
+
+    case_count = len(source_cases)
+    if duplicate.source_format == "manual":
+        case_count = await manual_case_count(db, duplicate.id)
+    return SuiteOut(
+        id=duplicate.id,
+        name=duplicate.name,
+        source_format=duplicate.source_format,
+        case_count=case_count,
+        created_at=duplicate.created_at.isoformat(),
+        app_package=duplicate.app_package or "",
+        project_id=duplicate.project_id or "",
+        tag=duplicate.tag or "",
     )
 
 
