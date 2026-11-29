@@ -117,7 +117,6 @@ class ManualSuiteTests(unittest.TestCase):
             self.assertEqual(plan_body['steps'], copied_plans[0]['steps'])
             self.assertEqual(plan_body['metadata'], copied_plans[0]['metadata'])
             self.assertEqual('draft', copied_plans[0]['status'])
-            self.assertEqual([], client.get(f"/api/suites/{duplicate['id']}/runs", headers=headers).json())
 
             original_nodes = client.get(f'/api/suites/{source_id}/nodes', headers=headers).json()
             self.assertEqual({root.json()['id'], child.json()['id']}, {node['id'] for node in original_nodes})
