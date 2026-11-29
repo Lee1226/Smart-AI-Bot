@@ -223,6 +223,8 @@ export const uploadSuite = (file: File) => {
   return api.post<Suite>('/suites', form).then(r => r.data)
 }
 export const deleteSuite = (id: string) => api.delete(`/suites/${id}`)
+export const duplicateSuite = (id: string, name?: string) =>
+  api.post<Suite>(`/suites/${id}/duplicate`, { name }).then(r => r.data)
 export const importSuite = (data: any) =>
   api.post<Suite>('/suites/import', data).then(r => r.data)
 
