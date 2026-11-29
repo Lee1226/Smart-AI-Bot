@@ -1,7 +1,7 @@
 import { useRef, useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
-import { fetchSuites, fetchProjects, createSuite, uploadSuite, deleteSuite, setSuiteTag, importSuite, getToken, type Suite } from '../lib/api'
+import { fetchSuites, fetchProjects, createSuite, uploadSuite, deleteSuite, duplicateSuite, setSuiteTag, importSuite, getToken, type Suite } from '../lib/api'
 import AISuiteImport from '../components/AISuiteImport'
 
 const DEFAULT_PAGE_SIZE = 20
@@ -59,6 +59,8 @@ export default function Suites() {
   const { data: projects = [] } = useQuery({ queryKey: ['projects'], queryFn: fetchProjects })
   const [newTag, setNewTag] = useState('')
   const [createError, setCreateError] = useState('')
+  const [duplicateTarget, setDuplicateTarget] = useState<Suite | null>(null)
+  const [duplicateName, setDuplicateName] = useState('')
   const createMut = useMutation({
     mutationFn: () => createSuite({ name: name.trim(), app_package: projectId ? '' : appPackage.trim(), project_id: projectId, tag: newTag.trim() }),
     onSuccess: suite => {
@@ -101,6 +103,19 @@ export default function Suites() {
   const deleteMut = useMutation({
     mutationFn: deleteSuite,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['suites'] }),
+  })
+
+  const duplicateMut = useMutation({
+    mutationFn: () => duplicateTarget ? duplicateSuite(duplicateTarget.id, duplicateName.trim()) : Promise.reject(new Error('未选择套件')),
+    onSuccess: suite => {
+      qc.invalidateQueries({ queryKey: ['suites'] })
+      setDuplicateTarget(null)
+      navigate(`/suites/${suite.id}`)
+    },
+    onError: (e: unknown) => {
+      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(e)
+      alert(`复制失败：${msg}`)
+    },
   })
 
   const handleFile = (file: File) => uploadMut.mutate(file)
@@ -244,6 +259,16 @@ export default function Suites() {
             >
               Run
             </Link>
+            <button
+              className="rounded-lg border border-blue-200 px-3 py-2 text-sm font-medium text-blue-700 transition hover:bg-blue-50 disabled:opacity-50"
+              disabled={duplicateMut.isPending}
+              onClick={() => {
+                setDuplicateTarget(s)
+                setDuplicateName(`${s.name} - 副本`)
+              }}
+            >
+              复制
+            </button>
             <a
               href={`/api/suites/${s.id}/export?token=${encodeURIComponent(getToken() || '')}`}
               download
@@ -262,6 +287,34 @@ export default function Suites() {
           </div>
         ))}
       </div>
+
+      {duplicateTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onMouseDown={e => { if (e.target === e.currentTarget) setDuplicateTarget(null) }}>
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
+            <h2 className="text-base font-semibold text-slate-900">复制用例套件</h2>
+            <p className="mt-1 text-sm text-slate-500">将复制用例、步骤树和当前执行流程，不复制历史执行记录。</p>
+            <label className="mt-4 block text-sm font-medium text-slate-700">副本名称</label>
+            <input
+              autoFocus
+              value={duplicateName}
+              maxLength={120}
+              onChange={e => setDuplicateName(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && duplicateName.trim() && !duplicateMut.isPending) duplicateMut.mutate() }}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+            />
+            <div className="mt-5 flex justify-end gap-2">
+              <button className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600" onClick={() => setDuplicateTarget(null)}>取消</button>
+              <button
+                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                disabled={!duplicateName.trim() || duplicateMut.isPending}
+                onClick={() => duplicateMut.mutate()}
+              >
+                {duplicateMut.isPending ? '正在复制…' : '确认复制'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Pagination */}
       {total > 0 && (
