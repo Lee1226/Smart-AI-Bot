@@ -35,6 +35,7 @@ from db.models import ApiKey, Device, User
 from ws.portal_ws import connected_devices, send_rpc
 from agent import local_adb
 from ws.video import VideoSession, sessions
+from core.recorder_bootstrap import remember_codec_configuration, seed_recorder_codec_configurations
 
 logger = logging.getLogger(__name__)
 _local_adb_sessions: dict[str, object] = {}
@@ -214,6 +215,7 @@ async def subscribe_local_adb_recorder(device_id: str, serial: str):
                         "stream": _H264AnnexBStream(),
                         "packet_bootstrap": [],
                         "packet_bootstrap_bytes": 0,
+                        "codec_configurations": {"video": None, "audio": None},
                         "bootstrap_sent": {},
                         "stopping": False,
                     }
@@ -222,11 +224,16 @@ async def subscribe_local_adb_recorder(device_id: str, serial: str):
 
                 # Register atomically with hub lookup/creation so a concurrent
                 # final-viewer disconnect cannot stop the producer in between.
-                hub["recorders"][consumer_id] = {
+                recorder = {
                     "video": video_queue,
                     "audio": audio_queue,
                     "failed": False,
                 }
+                # Seed the current codec headers before making this consumer
+                # visible to the producer. Both operations are protected by
+                # the hub lock, so live packets cannot overtake the headers.
+                seed_recorder_codec_configurations(hub, recorder)
+                hub["recorders"][consumer_id] = recorder
         if wait_for_stopping_hub is None:
             break
         if not wait_for_stopping_hub.done():
@@ -273,7 +280,8 @@ async def _run_local_adb_hub(device_id: str, serial: str, hub: dict) -> None:
     total_bytes = 0
 
     def enqueue_recorder_packet_locked(kind: str, packet) -> None:
-        """Fan out a packet while the device hub lock is already held."""
+        """Cache codec headers and fan out while the device hub lock is held."""
+        remember_codec_configuration(hub, kind, packet)
         for recorder_id, recorder in list(hub.get("recorders", {}).items()):
             if recorder.get("failed"):
                 continue
