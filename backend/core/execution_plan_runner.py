@@ -282,7 +282,7 @@ async def execute_execution_plan_run(
         api_base = model_config["api_base"]
         api_extra_kwargs = model_config.get("provider_kwargs", {})
         from core.test_runner import _resolve_verifier_model
-        v_provider, v_model, v_key, v_base, verifier_extra_kwargs = await _resolve_verifier_model(account_id, settings)
+        v_provider, v_model, v_key, v_base, verifier_extra_kwargs = await _resolve_verifier_model(account_id, settings, model_config)
         # Match TestCaseAgent: an unset verifier inherits the exact selected run model.
         # A dedicated verifier_model_id is resolved from the model repository above.
         v_provider = v_provider or provider
