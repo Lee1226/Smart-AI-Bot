@@ -25,7 +25,7 @@ from db.rating_models import (
     RatingDimension, RatingDimensionGrade, TestCaseRatingBinding, AIQualityEvaluation,
 )
 from db.models import TestCase, TestSuite
-from core.rating_excel import (parse_rating_workbook, RatingExcelError, SCENARIOS, SCENARIO_LABELS, UNCLASSIFIED_SCENARIO)
+from core.rating_excel import (parse_rating_workbook, RatingExcelError, SCENARIOS, SCENARIO_LABELS)
 
 router = APIRouter(prefix="/api/ratings", tags=["AI ratings"])
 GRADE_ORDER = {"D": 0, "C": 1, "B": 2, "A": 3, "S": 4}
@@ -84,7 +84,7 @@ class IndicatorInput(BaseModel):
 
 
 class FunctionInput(BaseModel):
-    scenario_code: str = UNCLASSIFIED_SCENARIO
+    scenario_code: str = Field(pattern="^(ai_learning|ai_office|ai_life|ai_imaging|ai_social)$")
     name: str = Field(min_length=1, max_length=160)
     description: str = ""
     sort_order: int = 0
@@ -347,7 +347,7 @@ async def replace_version_content(version_id: str, body: VersionContentInput,
         raise HTTPException(409, "已发布版本不可修改，请创建新版本")
     # Validate normalized names before touching the current draft.
     function_keys = [(f.scenario_code.strip(), f.name.strip()) for f in body.functions]
-    allowed_scenarios = set(SCENARIOS.values()) | {UNCLASSIFIED_SCENARIO}
+    allowed_scenarios = set(SCENARIOS.values())
     if any(not name or scenario not in allowed_scenarios for scenario, name in function_keys):
         raise HTTPException(422, "功能名称不能为空，且必须选择有效的评分场景")
     if len(function_keys) != len(set(function_keys)):
@@ -802,7 +802,7 @@ async def download_rating_excel_template(request: Request):
         ["权重", "必填，同一功能、智能等级、评分指标下所有维度权重合计必须为100%"],
         ["评分规则", "必填，每个维度分别填写S/A/B/C/D五档，格式见下方示例"],
         ["评分规则示例", "S（90-100分）：完全符合\nA（75-89分）：基本符合\nB（60-74分）：部分符合\nC（30-59分）：明显不足\nD（0-29分）：未完成"],
-        ["注意", "不要添加小计或合计行；每个评分维度独立一行；可合并功能、智能等级、评分指标单元格，也可重复填写相同内容。每个场景工作表使用相同列结构。旧版单表“评分规则”仍可导入并标记为未分类。"],
+        ["注意", "不要添加小计或合计行；每个评分维度独立一行；可合并功能、智能等级、评分指标单元格，也可重复填写相同内容。五个场景工作表均使用相同列结构，场景由工作表名称确定。"],
     ]
     for row in guidance:
         guide.append(row)
