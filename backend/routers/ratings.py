@@ -668,6 +668,124 @@ async def compare_version_indicators(
 
 
 
+class FunctionCreateInput(BaseModel):
+    scenario_code: str = Field(pattern="^(ai_learning|ai_office|ai_life|ai_imaging|ai_social)$")
+    name: str = Field(min_length=1, max_length=160)
+    description: str = ""
+    sort_order: int = 0
+
+
+class IndicatorCreateInput(BaseModel):
+    level_code: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=160)
+    description: str = ""
+    sort_order: int = 0
+
+
+@router.post("/versions/{version_id}/functions", status_code=201)
+async def create_rating_function(
+    version_id: str, body: FunctionCreateInput, request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    require_role(request, "owner", "admin")
+    version = await _owned_version(db, require_account_id(request), version_id)
+    if version.status != "draft":
+        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
+    name = body.name.strip()
+    duplicate = (await db.execute(select(RatingFunction.id).where(
+        RatingFunction.version_id == version.id,
+        RatingFunction.scenario_code == body.scenario_code,
+        RatingFunction.name == name,
+    ))).scalar_one_or_none()
+    if duplicate:
+        raise HTTPException(409, "该场景下已存在同名功能")
+    function = RatingFunction(
+        version_id=version.id, scenario_code=body.scenario_code,
+        name=name, description=body.description.strip(), sort_order=body.sort_order,
+    )
+    db.add(function)
+    await db.commit()
+    await db.refresh(function)
+    return {"id": function.id, "scenario_code": function.scenario_code,
+            "scenario_name": SCENARIO_LABELS[function.scenario_code],
+            "name": function.name, "description": function.description,
+            "sort_order": function.sort_order}
+
+
+@router.post("/versions/{version_id}/functions/{function_id}/indicators", status_code=201)
+async def create_rating_indicator(
+    version_id: str, function_id: str, body: IndicatorCreateInput,
+    request: Request, db: AsyncSession = Depends(get_db),
+):
+    require_role(request, "owner", "admin")
+    version = await _owned_version(db, require_account_id(request), version_id)
+    if version.status != "draft":
+        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
+    function = (await db.execute(select(RatingFunction).where(
+        RatingFunction.id == function_id, RatingFunction.version_id == version.id
+    ))).scalar_one_or_none()
+    if not function:
+        raise HTTPException(404, "功能不存在")
+    name, level = body.name.strip(), body.level_code.strip()
+    duplicate = (await db.execute(select(RatingIndicator.id).where(
+        RatingIndicator.function_id == function.id,
+        RatingIndicator.level_code == level, RatingIndicator.name == name,
+    ))).scalar_one_or_none()
+    if duplicate:
+        raise HTTPException(409, "该功能和智能等级下已存在同名指标")
+    indicator = RatingIndicator(
+        function_id=function.id, level_code=level, name=name,
+        description=body.description.strip(), sort_order=body.sort_order,
+    )
+    db.add(indicator)
+    await db.commit()
+    await db.refresh(indicator)
+    return {"id": indicator.id, "function_id": function.id,
+            "level_code": indicator.level_code, "name": indicator.name,
+            "description": indicator.description, "sort_order": indicator.sort_order}
+
+
+@router.post("/versions/{version_id}/indicators/{indicator_id}/dimensions", status_code=201)
+async def create_rating_dimension(
+    version_id: str, indicator_id: str, body: DimensionInput,
+    request: Request, db: AsyncSession = Depends(get_db),
+):
+    require_role(request, "owner", "admin")
+    version = await _owned_version(db, require_account_id(request), version_id)
+    if version.status != "draft":
+        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
+    indicator = (await db.execute(select(RatingIndicator)
+        .join(RatingFunction)
+        .where(RatingIndicator.id == indicator_id, RatingFunction.version_id == version.id)
+    )).scalar_one_or_none()
+    if not indicator:
+        raise HTTPException(404, "评分指标不存在")
+    name = body.name.strip()
+    duplicate = (await db.execute(select(RatingDimension.id).where(
+        RatingDimension.indicator_id == indicator.id, RatingDimension.name == name
+    ))).scalar_one_or_none()
+    if duplicate:
+        raise HTTPException(409, "该指标下已存在同名评分维度")
+    dimension = RatingDimension(
+        indicator_id=indicator.id, name=name, description=body.description.strip(),
+        weight_percent=body.weight_percent, score_min=body.score_min,
+        score_max=body.score_max, sort_order=body.sort_order,
+    )
+    db.add(dimension)
+    await db.flush()
+    db.add_all([RatingDimensionGrade(
+        dimension_id=dimension.id, grade_code=grade.code,
+        min_score=grade.min_score, criteria=grade.criteria.strip(),
+        sort_order=grade.sort_order,
+    ) for grade in body.grades])
+    await db.commit()
+    await db.refresh(dimension)
+    return {"id": dimension.id, "indicator_id": indicator.id,
+            "name": dimension.name, "description": dimension.description,
+            "weight_percent": dimension.weight_percent,
+            "score_min": float(dimension.score_min), "score_max": float(dimension.score_max)}
+
+
 class FunctionUpdateInput(BaseModel):
     scenario_code: str = Field(pattern="^(ai_learning|ai_office|ai_life|ai_imaging|ai_social)$")
     name: str = Field(min_length=1, max_length=160)
