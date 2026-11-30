@@ -323,6 +323,12 @@ async def create_version(rule_set_id: str, request: Request, db: AsyncSession = 
     return _version_out(new_version)
 
 
+@router.get("/versions/{version_id}/summary")
+async def get_version_summary(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    version = await _owned_version(db, require_account_id(request), version_id)
+    return _version_out(version)
+
+
 @router.get("/versions/{version_id}")
 async def get_version(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     version = await _owned_version(db, require_account_id(request), version_id)
