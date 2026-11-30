@@ -49,7 +49,9 @@ export default function AIRatingCenter() {
   const [scenarioFilter, setScenarioFilter] = useState('')
   const [functionFilter, setFunctionFilter] = useState('')
   const [functionSearch, setFunctionSearch] = useState('')
-  const [showFunctionResults, setShowFunctionResults] = useState(false)
+  const [showFunctionResults, setShowFunctionResults] = useState(true)
+  const [functionPage, setFunctionPage] = useState(1)
+  const [expandedDimensionIds, setExpandedDimensionIds] = useState<string[]>([])
   const [levelFilter, setLevelFilter] = useState('')
   const [page, setPage] = useState(1)
   const [compareMode, setCompareMode] = useState(false)
@@ -64,12 +66,12 @@ export default function AIRatingCenter() {
     enabled: !!selectedVersionId,
   })
   const functionsQuery = useQuery({
-    queryKey: ['ai-rating-functions', selectedVersionId, scenarioFilter, functionSearch],
-    queryFn: () => api.get<{ items: Array<{ id: string; name: string; scenario_name: string }>; total: number }>(
+    queryKey: ['ai-rating-functions', selectedVersionId, scenarioFilter, functionSearch, functionPage],
+    queryFn: () => api.get<{ items: Array<{ id: string; name: string; scenario_name: string; description: string; sort_order: number }>; total: number }>(
       `/ratings/versions/${selectedVersionId}/functions`,
-      { params: { q: functionSearch.trim() || undefined, scenario_code: scenarioFilter || undefined, page: 1, page_size: 20 } }
+      { params: { q: functionSearch.trim() || undefined, scenario_code: scenarioFilter || undefined, page: functionPage, page_size: 20 } }
     ).then(r => r.data),
-    enabled: !!selectedVersionId && showFunctionResults,
+    enabled: !!selectedVersionId,
   })
   const indicatorsQuery = useQuery({
     queryKey: ['ai-rating-indicators', selectedVersionId, query, scenarioFilter, functionFilter, levelFilter, page],
@@ -102,10 +104,13 @@ export default function AIRatingCenter() {
     setLevelFilter('')
     setQuery('')
     setSelectedIndicatorId('')
-    setShowFunctionResults(false)
+    setShowFunctionResults(true)
+    setFunctionPage(1)
+    setExpandedDimensionIds([])
     setPage(1)
   }, [selectedVersionId])
   useEffect(() => { setPage(1) }, [query, scenarioFilter, functionFilter, levelFilter])
+  useEffect(() => { setFunctionPage(1) }, [scenarioFilter, functionSearch])
   useEffect(() => {
     if (indicatorsQuery.data?.items.length && !indicatorsQuery.data.items.some(item => item.id === selectedIndicatorId)) {
       setSelectedIndicatorId(indicatorsQuery.data.items[0].id)
@@ -196,7 +201,7 @@ export default function AIRatingCenter() {
         <div className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-700">评分结果独立于测试执行 PASS / FAIL</div>
       </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <details className="rounded-xl border border-slate-200 bg-white shadow-sm"><summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-slate-700">Excel 批量导入与模板 <span className="ml-2 text-xs font-normal text-slate-400">按需展开</span></summary><div className="border-t border-slate-100 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="text-base font-semibold text-slate-800">导入 Excel 评分标准</h2>
             <p className="mt-1 text-xs text-slate-500">支持合并单元格、智能等级、维度权重及 S/A/B/C/D 分档规则。</p></div>
@@ -257,7 +262,7 @@ export default function AIRatingCenter() {
               {importMutation.isPending ? '正在导入…' : '确认导入为草稿'}</button>
           </div>
         </>}
-      </section>
+      </div></details>
 
       {message && <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">{message}</div>}
 
@@ -318,25 +323,40 @@ export default function AIRatingCenter() {
                 <div className="text-[11px] text-slate-500">{label}</div><div className="mt-1 text-lg font-semibold tabular-nums text-slate-800">{value ?? '—'}</div>
               </div>)}
             </div>
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-              <div className="min-w-0">
-                <div className="mb-3 flex flex-wrap gap-2">
-                  <select value={scenarioFilter} onChange={e => { setScenarioFilter(e.target.value); setFunctionFilter(''); setFunctionSearch(''); setShowFunctionResults(false) }} className="rounded-lg border border-slate-300 px-2 py-2 text-xs text-slate-700">
-                    <option value="">全部场景</option><option value="ai_learning">AI学习</option><option value="ai_office">AI办公</option><option value="ai_life">AI生活</option><option value="ai_imaging">AI影像</option><option value="ai_social">AI社交</option>
-                  </select>
-                  <div className="relative min-w-[160px] flex-1">
-                    <input value={functionSearch} onFocus={() => setShowFunctionResults(true)} onChange={e => { setFunctionSearch(e.target.value); setFunctionFilter(''); setShowFunctionResults(true) }}
-                      placeholder={functionFilter ? '已选择功能（输入可更换）' : '搜索功能名称'} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-blue-500" />
-                    {functionFilter && <button type="button" onClick={() => { setFunctionFilter(''); setFunctionSearch('') }} className="absolute right-2 top-1.5 text-xs text-slate-400">清除</button>}
-                    {showFunctionResults && <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg">
-                      <button type="button" onClick={() => { setFunctionFilter(''); setFunctionSearch(''); setShowFunctionResults(false) }} className="block w-full px-3 py-2 text-left text-xs text-slate-600 hover:bg-slate-50">全部功能</button>
-                      {functionsQuery.data?.items.map(item => <button key={item.id} type="button" onClick={() => { setFunctionFilter(item.id); setFunctionSearch(item.name); setShowFunctionResults(false) }} className="block w-full px-3 py-2 text-left text-xs hover:bg-slate-50">{item.name}<span className="ml-2 text-slate-400">{item.scenario_name}</span></button>)}
-                      {functionsQuery.data?.total === 0 && <div className="px-3 py-2 text-xs text-slate-400">没有匹配的功能</div>}
-                    </div>}
+            <div className="grid gap-0 lg:grid-cols-[230px_minmax(280px,0.9fr)_minmax(360px,1.35fr)] lg:divide-x lg:divide-slate-100">
+              <div className="min-w-0 border-b border-slate-100 p-3 lg:border-b-0">
+                <div className="mb-2 text-xs font-semibold text-slate-700">场景与功能</div>
+                <div className="mb-3 flex flex-wrap gap-1">
+                  {[
+                    ['ai_learning','AI学习'],['ai_office','AI办公'],['ai_life','AI生活'],['ai_imaging','AI影像'],['ai_social','AI社交']
+                  ].map(([code,label]) => <button key={code} type="button" onClick={() => { setScenarioFilter(code); setFunctionFilter(''); setSelectedIndicatorId(''); setFunctionPage(1) }}
+                    className={`rounded-md px-2 py-1.5 text-[11px] ${scenarioFilter === code ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>{label}</button>)}
+                </div>
+                <input value={functionSearch} onChange={e => { setFunctionSearch(e.target.value); setFunctionFilter(''); setSelectedIndicatorId('') }}
+                  placeholder="搜索功能" className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs outline-none focus:border-blue-500"/>
+                <div className="mt-2 max-h-[520px] overflow-auto">
+                  {functionsQuery.isLoading ? <p className="p-3 text-xs text-slate-400">正在加载功能…</p> :
+                    functionsQuery.data?.items.map(item => <button key={item.id} type="button" onClick={() => { setFunctionFilter(item.id); setSelectedIndicatorId(''); setPage(1) }}
+                      className={`mb-1 w-full rounded-md px-2.5 py-2 text-left ${functionFilter === item.id ? 'bg-blue-50 ring-1 ring-blue-200' : 'hover:bg-slate-50'}`}>
+                      <span className="block truncate text-xs font-medium text-slate-800">{item.name}</span>
+                      {item.description && <span className="mt-0.5 block truncate text-[10px] text-slate-400">{item.description}</span>}
+                    </button>)}
+                  {!functionsQuery.isLoading && !functionsQuery.data?.items.length && <p className="p-3 text-xs text-slate-400">没有匹配的功能</p>}
+                </div>
+                <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2 text-[10px] text-slate-500">
+                  <span>{functionsQuery.data?.total ?? 0} 个功能</span>
+                  <div className="flex items-center gap-1">
+                    <button type="button" disabled={functionPage <= 1} onClick={() => setFunctionPage(p => Math.max(1,p-1))} className="rounded border px-2 py-1 disabled:opacity-40">‹</button>
+                    <span>{functionPage}/{Math.max(1,Math.ceil((functionsQuery.data?.total || 0)/20))}</span>
+                    <button type="button" disabled={functionPage >= Math.ceil((functionsQuery.data?.total || 0)/20)} onClick={() => setFunctionPage(p => p+1)} className="rounded border px-2 py-1 disabled:opacity-40">›</button>
                   </div>
-                  <input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索等级或评分指标"
-                    className="min-w-[180px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-blue-500" />
-                  <input value={levelFilter} onChange={e => setLevelFilter(e.target.value)} placeholder="等级，如 L2"
+                </div>
+              </div>
+              <div className="min-w-0 p-3">
+                <div className="mb-3 flex flex-wrap gap-2">
+                  <input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索指标名称"
+                    className="min-w-[150px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-blue-500" />
+                  <input value={levelFilter} onChange={e => setLevelFilter(e.target.value)} placeholder="等级 L2"
                     className="w-24 rounded-lg border border-slate-300 px-2 py-2 text-xs outline-none focus:border-blue-500" />
                 </div>
                 <div className="overflow-hidden rounded-lg border border-slate-200">
@@ -363,7 +383,7 @@ export default function AIRatingCenter() {
                   </div>
                 </div>
               </div>
-              <div className="min-w-0 rounded-lg border border-slate-200">
+              <div className="min-w-0 border-t border-slate-100 p-3 lg:border-t-0">
                 {detailQuery.isLoading ? <div className="p-5 text-xs text-slate-400">正在加载指标详情…</div>
                   : detailQuery.isError ? <div className="p-5 text-xs text-rose-600">指标详情加载失败</div>
                   : detailQuery.data && <div className="p-4">
