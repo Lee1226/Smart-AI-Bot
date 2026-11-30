@@ -63,8 +63,5 @@ def test_parser_rejects_missing_grade_band():
     ws.append(["日程管理", "L2", "MOS评分", "准确度", "100%", "D（0-29分）：无法完成"])
     output = BytesIO()
     wb.save(output)
-    try:
+    with pytest.raises(RatingExcelError, match="缺少等级"):
         parse_rating_workbook(output.getvalue())
-        assert False, "Expected an incomplete grade-band error"
-    except RatingExcelError as exc:
-        assert "缺少等级" in str(exc)
