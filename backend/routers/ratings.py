@@ -19,7 +19,8 @@ from db.rating_models import (
     RatingRuleSet, RatingRuleVersion, RatingFunction, RatingIndicator,
     RatingDimension, RatingDimensionGrade, TestCaseRatingBinding,
 )
-from db.models import TestCase, TestSuite\nfrom core.rating_excel import parse_rating_workbook, RatingExcelError
+from db.models import TestCase, TestSuite
+from core.rating_excel import parse_rating_workbook, RatingExcelError
 
 router = APIRouter(prefix="/api/ratings", tags=["AI ratings"])
 GRADE_ORDER = {"D": 0, "C": 1, "B": 2, "A": 3, "S": 4}
