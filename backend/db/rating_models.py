@@ -57,7 +57,7 @@ class RatingFunction(Base):
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
     version_id: Mapped[str] = mapped_column(ForeignKey("rating_rule_versions.id", ondelete="CASCADE"), index=True)
-    scenario_code: Mapped[str] = mapped_column(String(32), default="unclassified", server_default="unclassified", nullable=False)
+    scenario_code: Mapped[str] = mapped_column(String(32), nullable=False)
     name: Mapped[str] = mapped_column(String(160))
     description: Mapped[str] = mapped_column(Text, default="")
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
