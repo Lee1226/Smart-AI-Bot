@@ -674,12 +674,21 @@ async def list_case_bindings(test_case_id: str, request: Request, db: AsyncSessi
     ))).scalar_one_or_none()
     if not case:
         raise HTTPException(404, "测试用例不存在")
-    rows = (await db.execute(select(TestCaseRatingBinding).where(
-        TestCaseRatingBinding.account_id == account_id,
-        TestCaseRatingBinding.test_case_id == case.id
-    ))).scalars().all()
-    return [{"id": row.id, "rule_version_id": row.rule_version_id, "indicator_id": row.indicator_id,
-             "is_primary": row.is_primary, "enabled": row.enabled} for row in rows]
+    rows = (await db.execute(
+        select(TestCaseRatingBinding, RatingIndicator, RatingFunction)
+        .join(RatingIndicator, TestCaseRatingBinding.indicator_id == RatingIndicator.id)
+        .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+        .where(TestCaseRatingBinding.account_id == account_id,
+               TestCaseRatingBinding.test_case_id == case.id)
+    )).all()
+    return [{
+        "id": binding.id, "rule_version_id": binding.rule_version_id,
+        "indicator_id": binding.indicator_id, "is_primary": binding.is_primary,
+        "enabled": binding.enabled, "scenario_code": function.scenario_code,
+        "scenario_name": SCENARIO_LABELS.get(function.scenario_code, "未分类"),
+        "function_name": function.name, "level_code": indicator.level_code,
+        "indicator_name": indicator.name,
+    } for binding, indicator, function in rows]
 
 
 @router.put("/test-cases/{test_case_id}/bindings")
@@ -720,8 +729,21 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
                                   is_primary=b.is_primary, enabled=b.enabled) for b in bindings]
     db.add_all(rows)
     await db.commit()
-    return [{"id": row.id, "rule_version_id": row.rule_version_id, "indicator_id": row.indicator_id,
-             "is_primary": row.is_primary, "enabled": row.enabled} for row in rows]
+    saved = (await db.execute(
+        select(TestCaseRatingBinding, RatingIndicator, RatingFunction)
+        .join(RatingIndicator, TestCaseRatingBinding.indicator_id == RatingIndicator.id)
+        .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+        .where(TestCaseRatingBinding.account_id == account_id,
+               TestCaseRatingBinding.test_case_id == case.id)
+    )).all()
+    return [{
+        "id": binding.id, "rule_version_id": binding.rule_version_id,
+        "indicator_id": binding.indicator_id, "is_primary": binding.is_primary,
+        "enabled": binding.enabled, "scenario_code": function.scenario_code,
+        "scenario_name": SCENARIO_LABELS.get(function.scenario_code, "未分类"),
+        "function_name": function.name, "level_code": indicator.level_code,
+        "indicator_name": indicator.name,
+    } for binding, indicator, function in saved]
 
 
 
