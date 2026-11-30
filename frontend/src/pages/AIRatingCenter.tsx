@@ -50,6 +50,8 @@ export default function AIRatingCenter() {
   const [expanded, setExpanded] = useState<string[]>([])
   const [message, setMessage] = useState('')
   const [selectedVersionId, setSelectedVersionId] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [editContent, setEditContent] = useState('')
 
   const rulesQuery = useQuery({
     queryKey: ['ai-rating-rule-sets'],
@@ -80,6 +82,36 @@ export default function AIRatingCenter() {
       setMessage('已创建新的评分规则草稿版本。')
     },
     onError: (error: any) => setMessage(error?.response?.data?.detail || '创建新版本失败'),
+  })
+
+  const saveContentMutation = useMutation({
+    mutationFn: () => {
+      let payload: any
+      try { payload = JSON.parse(editContent) } catch { throw new Error('JSON 格式错误，请检查编辑内容') }
+      return api.put(`/ratings/versions/${selectedVersionId}`, payload).then(r => r.data)
+    },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-version', selectedVersionId] }); queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setEditing(false); setMessage('评分规则草稿已保存。') },
+    onError: (error: any) => setMessage(error?.response?.data?.detail || error?.message || '保存规则失败'),
+  })
+  const updateRuleMutation = useMutation({
+    mutationFn: (input: { id: string; name: string; description: string }) => api.patch(`/ratings/rule-sets/${input.id}`, { name: input.name, description: input.description }).then(r => r.data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setMessage('规则集信息已更新。') },
+    onError: (error: any) => setMessage(error?.response?.data?.detail || '更新规则集失败'),
+  })
+  const archiveMutation = useMutation({
+    mutationFn: (id: string) => api.patch(`/ratings/rule-sets/${id}/archive`).then(r => r.data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setMessage('规则集已归档，历史记录保留。') },
+    onError: (error: any) => setMessage(error?.response?.data?.detail || '归档失败'),
+  })
+  const restoreMutation = useMutation({
+    mutationFn: (id: string) => api.patch(`/ratings/rule-sets/${id}/restore`).then(r => r.data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setMessage('规则集已恢复。') },
+    onError: (error: any) => setMessage(error?.response?.data?.detail || '恢复失败'),
+  })
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => api.delete(`/ratings/rule-sets/${id}`).then(r => r.data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setSelectedVersionId(''); setMessage('规则集已删除。') },
+    onError: (error: any) => { const detail = error?.response?.data?.detail; setMessage(typeof detail === 'string' ? detail : detail?.message || '规则集已被引用，不能删除，请归档。') },
   })
 
   const previewMutation = useMutation({
@@ -275,7 +307,12 @@ export default function AIRatingCenter() {
             {rulesQuery.data.map(rule => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
               <div className="min-w-0">
                 <div className="truncate text-sm font-semibold text-slate-800">{rule.name}</div>
-                <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.versions.length} 个版本</div>
+                <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.versions.length} 个版本 · {rule.status === 'archived' ? '已归档' : '启用中'}</div>
+                <div className="mt-2 flex flex-wrap gap-3">
+                  <button type="button" onClick={() => { const name = window.prompt('评分规则集名称', rule.name); if (name === null) return; const desc = window.prompt('评分规则集说明', rule.description || ''); if (desc !== null) updateRuleMutation.mutate({ id: rule.id, name, description: desc }) }} className="text-[11px] text-blue-700 hover:underline">编辑名称/说明</button>
+                  {rule.status === 'archived' ? <button type="button" onClick={() => restoreMutation.mutate(rule.id)} className="text-[11px] text-blue-700 hover:underline">恢复</button> : <button type="button" onClick={() => { if (window.confirm('归档后不能用于新的用例关联，已有历史记录保留。确认归档？')) archiveMutation.mutate(rule.id) }} className="text-[11px] text-amber-700 hover:underline">归档</button>}
+                  <button type="button" onClick={() => { if (window.confirm('只有未被用例关联且没有评分记录的规则集才能删除。确认尝试删除？')) deleteMutation.mutate(rule.id) }} className="text-[11px] text-rose-700 hover:underline">删除</button>
+                </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {rule.versions.map(version => <button key={version.id} type="button"
                     onClick={() => setSelectedVersionId(version.id)}
@@ -317,7 +354,22 @@ export default function AIRatingCenter() {
         {versionQuery.isLoading ? <div className="p-5 text-sm text-slate-400">正在读取版本内容…</div>
           : versionQuery.isError ? <div className="p-5 text-sm text-rose-600">无法读取评分规则版本</div>
           : versionQuery.data && <div className="space-y-4 p-5">
-            <div className="flex flex-wrap gap-2 text-xs text-slate-500">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-2 text-xs text-slate-500">
+                <span>版本 v{versionQuery.data.version}</span><span>·</span><span>{statusLabel[versionQuery.data.status] || versionQuery.data.status}</span>
+                <span>·</span><span>{versionQuery.data.source_filename || '手工配置'}</span>
+              </div>
+              {versionQuery.data.status === 'draft' && <button type="button" onClick={() => { setEditContent(JSON.stringify({ functions: versionQuery.data.functions }, null, 2)); setEditing(value => !value) }} className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50">{editing ? '关闭编辑器' : '编辑草稿内容'}</button>}
+            </div>
+            {editing && versionQuery.data.status === 'draft' && <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3">
+              <div className="text-sm font-semibold text-slate-800">草稿内容编辑器</div>
+              <p className="mt-1 text-xs text-slate-600">编辑完整 JSON：functions → indicators → dimensions → grades。各维度分别配置 S/A/B/C/D；发布时校验每个指标下维度权重合计为 100%。保存后仍为草稿。</p>
+              <textarea value={editContent} onChange={e => setEditContent(e.target.value)} rows={24} spellCheck={false} className="mt-3 w-full rounded-lg border border-slate-300 bg-white p-3 font-mono text-xs leading-5 text-slate-800 outline-none focus:border-blue-500" />
+              <div className="mt-3 flex justify-end gap-2">
+                <button type="button" onClick={() => setEditing(false)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-600">取消</button>
+                <button type="button" disabled={saveContentMutation.isPending} onClick={() => saveContentMutation.mutate()} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{saveContentMutation.isPending ? '保存中…' : '保存草稿内容'}</button>
+              </div>
+            </div>}
               <span>版本 v{versionQuery.data.version}</span>
               <span>·</span><span>{statusLabel[versionQuery.data.status] || versionQuery.data.status}</span>
               <span>·</span><span>{versionQuery.data.source_filename || '手工配置'}</span>
