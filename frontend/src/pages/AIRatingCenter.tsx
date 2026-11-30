@@ -15,7 +15,6 @@ type IndicatorRow = {
 type IndicatorPage = {
   items: IndicatorRow[]; page: number; page_size: number; total: number
   summary: { function_count: number; level_count: number; indicator_count: number; dimension_count: number }
-  levels: string[]
 }
 type IndicatorDetail = {
   id: string; function_id: string; function_name: string; scenario_code: string; scenario_name: string
@@ -363,8 +362,8 @@ export default function AIRatingCenter() {
                   </div>
                   <input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索等级或评分指标"
                     className="min-w-[180px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-blue-500" />
-                  <select value={levelFilter} onChange={e => setLevelFilter(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-2 text-xs text-slate-700">
-                    <option value="">全部等级</option>{indicatorsQuery.data?.levels.map(level => <option key={level} value={level}>{level}</option>)}</select>
+                  <input value={levelFilter} onChange={e => setLevelFilter(e.target.value)} placeholder="等级，如 L2"
+                    className="w-24 rounded-lg border border-slate-300 px-2 py-2 text-xs outline-none focus:border-blue-500" />
                 </div>
                 <div className="overflow-hidden rounded-lg border border-slate-200">
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-500">
