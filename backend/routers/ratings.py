@@ -790,7 +790,20 @@ async def preview_rating_excel(
         "dimension_count": parsed["dimension_count"],
         "weight_errors": parsed["weight_errors"],
         "can_import": not parsed["weight_errors"],
-        "content": parsed["content"],
+        # Preview is intentionally bounded. The import endpoint reparses the original
+        # workbook, while the published rule browser uses server-side pagination.
+        "indicators_preview": [
+            {
+                "function_name": function["name"],
+                "level_code": indicator["level_code"],
+                "name": indicator["name"],
+                "dimension_count": len(indicator["dimensions"]),
+                "weight_total": sum(dimension["weight_percent"] for dimension in indicator["dimensions"]),
+            }
+            for function in parsed["content"]["functions"]
+            for indicator in function["indicators"]
+        ][:100],
+        "preview_limit": 100,
     }
 
 
