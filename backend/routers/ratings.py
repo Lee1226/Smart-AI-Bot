@@ -253,6 +253,19 @@ async def archive_rule_set(rule_set_id: str, request: Request, db: AsyncSession 
     rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
     if rule_set.status == "archived":
         raise HTTPException(409, "该评分规则集已经归档")
+    running_evaluations = (await db.execute(
+        select(func.count(AIQualityEvaluation.id))
+        .join(RatingRuleVersion, AIQualityEvaluation.rule_version_id == RatingRuleVersion.id)
+        .where(
+            RatingRuleVersion.rule_set_id == rule_set.id,
+            AIQualityEvaluation.status.in_(("pending", "running")),
+        )
+    )).scalar_one()
+    if running_evaluations:
+        raise HTTPException(409, {
+            "message": "该规则集仍有待执行或正在执行的评分任务，请等待任务结束后再归档。",
+            "active_evaluation_count": running_evaluations,
+        })
     rule_set.status = "archived"
     rule_set.updated_at = datetime.utcnow()
     await db.commit()
@@ -336,7 +349,7 @@ async def create_version(rule_set_id: str, request: Request, db: AsyncSession = 
     )
     db.add(new_version)
     await db.flush()
-    # Copy the published hierarchy into an editable draft with new identities.
+    # Copy the latest immutable hierarchy into an editable draft with new identities.
     old_functions = (await db.execute(select(RatingFunction).where(
         RatingFunction.version_id == latest.id
     ).order_by(RatingFunction.sort_order))).scalars().all()
