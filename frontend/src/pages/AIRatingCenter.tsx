@@ -370,10 +370,6 @@ export default function AIRatingCenter() {
                 <button type="button" disabled={saveContentMutation.isPending} onClick={() => saveContentMutation.mutate()} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{saveContentMutation.isPending ? '保存中…' : '保存草稿内容'}</button>
               </div>
             </div>}
-              <span>版本 v{versionQuery.data.version}</span>
-              <span>·</span><span>{statusLabel[versionQuery.data.status] || versionQuery.data.status}</span>
-              <span>·</span><span>{versionQuery.data.source_filename || '手工配置'}</span>
-            </div>
             {versionQuery.data.functions.map((fn: any) => <div key={fn.id} className="overflow-hidden rounded-lg border border-slate-200">
               <div className="bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800">{fn.name}</div>
               {fn.indicators.map((ind: any) => <div key={ind.id} className="border-t border-slate-100 p-3">
