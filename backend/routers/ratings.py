@@ -179,6 +179,33 @@ async def list_rule_sets(request: Request, db: AsyncSession = Depends(get_db)):
     return output
 
 
+class RuleSetUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    description: str = ""
+
+
+@router.patch("/rule-sets/{rule_set_id}")
+async def update_rule_set(rule_set_id: str, body: RuleSetUpdate,
+                          request: Request, db: AsyncSession = Depends(get_db)):
+    require_role(request, "owner", "admin")
+    account_id = require_account_id(request)
+    rule_set = await _owned_rule_set(db, account_id, rule_set_id)
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "评分规则集名称不能为空")
+    duplicate = (await db.execute(select(RatingRuleSet.id).where(
+        RatingRuleSet.account_id == account_id, RatingRuleSet.name == name,
+        RatingRuleSet.id != rule_set.id
+    ))).scalar_one_or_none()
+    if duplicate:
+        raise HTTPException(409, "同一账户下已存在同名评分规则集")
+    rule_set.name = name
+    rule_set.description = body.description.strip()
+    rule_set.updated_at = datetime.utcnow()
+    await db.commit()
+    return {"id": rule_set.id, "name": rule_set.name, "description": rule_set.description}
+
+
 @router.patch("/rule-sets/{rule_set_id}/archive")
 async def archive_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     require_role(request, "owner", "admin")
