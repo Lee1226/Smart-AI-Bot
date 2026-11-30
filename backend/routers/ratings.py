@@ -118,7 +118,7 @@ async def _owned_content(db, account_id: str, content_id: str):
         )
     )).scalar_one_or_none()
     if not row:
-        raise HTTPException(404, "评分规则版本不存在")
+        raise HTTPException(404, "评分规则内容不存在")
     return row
 
 
@@ -174,9 +174,9 @@ async def list_rule_sets(
         base = base.where((RatingRuleSet.name.ilike(term)) | (RatingRuleSet.description.ilike(term)))
     if status == "active":
         base = base.where(RatingRuleSet.status == "active")
-    elif status in {"inactive", "archived"}:
+    elif status == "inactive":
         # Treat previously archived records as disabled without requiring a data migration.
-        base = base.where(RatingRuleSet.status.in_(("inactive", "archived")))
+        base = base.where(RatingRuleSet.status == "inactive")
     sort_column = RatingRuleSet.name if sort_by == "name" else RatingRuleSet.updated_at
     sort_expression = sort_column.asc() if sort_order == "asc" else sort_column.desc()
     total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
@@ -189,7 +189,7 @@ async def list_rule_sets(
         ).limit(1))).scalar_one_or_none()
         output.append({
             "id": row.id, "name": row.name, "description": row.description,
-            "status": "inactive" if row.status in {"inactive", "archived"} else "active",
+            "status": row.status,
             "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat(),
             "content_id": content.id if content else None,
         })
@@ -209,7 +209,7 @@ async def get_rule_set(rule_set_id: str, request: Request, db: AsyncSession = De
     ).limit(1))).scalar_one_or_none()
     return {
         "id": rule_set.id, "name": rule_set.name, "description": rule_set.description,
-        "status": "inactive" if rule_set.status in {"inactive", "archived"} else "active",
+        "status": rule_set.status,
         "created_at": rule_set.created_at.isoformat(), "updated_at": rule_set.updated_at.isoformat(),
         "content_id": content.id if content else None,
     }
@@ -239,10 +239,10 @@ async def update_rule_set(rule_set_id: str, body: RuleSetUpdate,
 
 @router.patch("/rule-sets/{rule_set_id}/disable")
 async def disable_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    """Disable a rule set for new evaluations without changing published contents or existing tasks."""
+    """Disable a rule set for new evaluations without affecting existing tasks or historical evaluations."""
     require_role(request, "owner", "admin")
     rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
-    if rule_set.status in {"inactive", "archived"}:
+    if rule_set.status == "inactive":
         raise HTTPException(409, "该评分规则集已经停用")
     rule_set.status = "inactive"
     rule_set.updated_at = datetime.utcnow()
@@ -252,7 +252,7 @@ async def disable_rule_set(rule_set_id: str, request: Request, db: AsyncSession 
 
 @router.patch("/rule-sets/{rule_set_id}/enable")
 async def enable_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    """Re-enable a rule set; all previously published contents become selectable again."""
+    """Re-enable a rule set; the current rule content becomes selectable for new evaluations again."""
     require_role(request, "owner", "admin")
     rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
     if rule_set.status == "active":
@@ -945,7 +945,7 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
     if len({b.indicator_id for b in bindings}) != len(bindings):
         raise HTTPException(422, "同一用例不能重复关联相同评分指标")
     if len({b.rule_content_id for b in bindings}) > 1:
-        raise HTTPException(422, "同一个用例的评分指标必须来自同一个规则版本")
+        raise HTTPException(422, "同一个用例的评分指标必须来自同一个规则集")
     if sum(1 for b in bindings if b.is_primary) > 1:
         raise HTTPException(422, "一个用例最多只能有一个主评分指标")
     for binding in bindings:
@@ -963,7 +963,7 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
             RatingFunction.content_id == content.id
         ))).scalar_one_or_none()
         if not indicator:
-            raise HTTPException(422, "评分指标不属于指定的评分规则版本")
+            raise HTTPException(422, "评分指标不属于指定的评分规则集")
     await db.execute(delete(TestCaseRatingBinding).where(
         TestCaseRatingBinding.account_id == account_id,
         TestCaseRatingBinding.test_case_id == case.id
