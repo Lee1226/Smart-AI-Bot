@@ -130,13 +130,14 @@ export default function AIRatingCenter() {
   useEffect(() => {
     if (!ruleSetId) return
     setSelectedRuleSetId(ruleSetId)
+    setSelectedVersionId('')
     setSelectedIndicatorId('')
     setCompareMode(false)
   }, [ruleSetId])
   useEffect(() => {
     const latest = ruleSetDetailQuery.data?.latest_version
-    if (!ruleSetId || !latest || ruleSetDetailQuery.data?.id !== ruleSetId) return
-    setSelectedVersionId(current => current || latest.id)
+    if (!ruleSetId || ruleSetDetailQuery.data?.id !== ruleSetId) return
+    setSelectedVersionId(latest?.id || '')
   }, [ruleSetId, ruleSetDetailQuery.data])
 
   useEffect(() => {
@@ -201,6 +202,7 @@ export default function AIRatingCenter() {
       queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] })
       queryClient.invalidateQueries({ queryKey: ['ai-rating-versions', ruleSetId] })
       setSelectedRuleSetId(ruleSetId); setSelectedVersionId(version.id); setSelectedIndicatorId(''); setMessage('已创建新的评分规则草稿版本。')
+      navigate(`/ratings/${ruleSetId}`)
     },
     onError: (error: any) => setMessage(error?.response?.data?.detail || '创建新版本失败'),
   })
@@ -445,9 +447,8 @@ export default function AIRatingCenter() {
             <div className="min-w-0 flex-1"><button type="button" onClick={() => navigate(`/ratings/${rule.id}`)} className="block max-w-full truncate text-left text-sm font-semibold text-slate-800 hover:text-blue-700">{rule.name}</button>
               <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.status === 'archived' ? '已归档' : '启用中'}{rule.updated_at ? ' · 更新于 ' + new Date(rule.updated_at).toLocaleDateString() : ''}</div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                {rule.latest_version && <button type="button" onClick={() => {
-                  setSelectedVersionId(rule.latest_version!.id); setSelectedRuleSetId(rule.id); setSelectedIndicatorId(''); setCompareMode(false)
-                }} className={`rounded-md px-2 py-1 text-[11px] ${selectedVersionId === rule.latest_version.id ? 'ring-2 ring-blue-300 ' : ''}${rule.latest_version.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                {rule.latest_version && <button type="button" onClick={() => navigate(`/ratings/${rule.id}`)}
+                  className={`rounded-md px-2 py-1 text-[11px] ${rule.latest_version.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
                   v{rule.latest_version.version} · {statusLabel[rule.latest_version.status] || rule.latest_version.status}
                 </button>}
                 {rule.latest_version?.status === 'published' && <button type="button" onClick={() => createVersionMutation.mutate(rule.id)}
