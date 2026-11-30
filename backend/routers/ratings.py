@@ -966,11 +966,6 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
     for binding in bindings:
         content = await _owned_content(db, account_id, binding.rule_content_id)
         rule_set = await _owned_rule_set(db, account_id, content.rule_set_id)
-        current_content = (await db.execute(select(RatingRuleContent.id).where(
-            RatingRuleContent.rule_set_id == rule_set.id
-        ).limit(1))).scalar_one_or_none()
-        if current_content != content.id:
-            raise HTTPException(422, "只能关联规则集当前的评分规则内容")
         if rule_set.status != "active":
             raise HTTPException(422, "已停用的评分规则集不能新增或修改用例关联；历史关联不受影响")
         indicator = (await db.execute(select(RatingIndicator).join(RatingFunction).where(
