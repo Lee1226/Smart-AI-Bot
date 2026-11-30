@@ -48,7 +48,7 @@ def test_dimension_rejects_empty_grade_criteria():
 
 def test_rule_content_supports_arbitrary_levels_and_multiple_dimensions():
     body = VersionContentInput(functions=[
-        FunctionInput(name="日程管理", indicators=[
+        FunctionInput(scenario_code="ai_life", name="日程管理", indicators=[
             IndicatorInput(level_code="L3", name="MOS评分", dimensions=[
                 DimensionInput(name="意图识别准确率", weight_percent=50, grades=valid_grades()),
                 DimensionInput(name="关键信息解析准确率", weight_percent=50, grades=valid_grades()),
