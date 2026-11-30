@@ -31,7 +31,8 @@ import AppManagement from './pages/AppManagement'
 import ExplorationCenter from './pages/ExplorationCenter'
 import SkillLibrary from './pages/SkillLibrary'
 import OpenPlatform from './pages/OpenPlatform'
-import OpenApiDocs from './pages/OpenApiDocs'\nimport AIRatingCenter from './pages/AIRatingCenter'
+import OpenApiDocs from './pages/OpenApiDocs'
+import AIRatingCenter from './pages/AIRatingCenter'
 
 type NavigationItem = { to: string; label: { zh: string; en: string }; icon: string; iconStyle: string; paths: string[]; children?: NavigationItem[] }
 const NAV_GROUPS: { label: { zh: string; en: string }; items: NavigationItem[] }[] = [
