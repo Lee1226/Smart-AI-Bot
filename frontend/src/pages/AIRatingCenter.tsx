@@ -48,11 +48,37 @@ export default function AIRatingCenter() {
   const [description, setDescription] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [expanded, setExpanded] = useState<string[]>([])
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState('')\n  const [selectedVersionId, setSelectedVersionId] = useState('')
 
   const rulesQuery = useQuery({
     queryKey: ['ai-rating-rule-sets'],
     queryFn: () => api.get<RatingRuleSet[]>('/ratings/rule-sets').then(r => r.data),
+  })
+
+  const versionQuery = useQuery({
+    queryKey: ['ai-rating-version', selectedVersionId],
+    queryFn: () => api.get<any>(`/ratings/versions/${selectedVersionId}`).then(r => r.data),
+    enabled: !!selectedVersionId,
+  })
+
+  const publishMutation = useMutation({
+    mutationFn: () => api.post(`/ratings/versions/${selectedVersionId}/publish`).then(r => r.data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] })
+      queryClient.invalidateQueries({ queryKey: ['ai-rating-version', selectedVersionId] })
+      setMessage('规则版本已发布，可以关联到测试用例。')
+    },
+    onError: (error: any) => setMessage(error?.response?.data?.detail || '发布失败，请检查规则完整性和权重合计'),
+  })
+
+  const createVersionMutation = useMutation({
+    mutationFn: (ruleSetId: string) => api.post(`/ratings/rule-sets/${ruleSetId}/versions`).then(r => r.data),
+    onSuccess: (version: RatingVersion) => {
+      queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] })
+      setSelectedVersionId(version.id)
+      setMessage('已创建新的评分规则草稿版本。')
+    },
+    onError: (error: any) => setMessage(error?.response?.data?.detail || '创建新版本失败'),
   })
 
   const previewMutation = useMutation({
@@ -234,16 +260,77 @@ export default function AIRatingCenter() {
                 <div className="truncate text-sm font-semibold text-slate-800">{rule.name}</div>
                 <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.versions.length} 个版本</div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  {rule.versions.map(version => <span key={version.id}
-                    className={`rounded-md px-2 py-1 text-[11px] ${version.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                  {rule.versions.map(version => <button key={version.id} type="button"
+                    onClick={() => setSelectedVersionId(version.id)}
+                    className={`rounded-md px-2 py-1 text-[11px] ${selectedVersionId === version.id ? 'ring-2 ring-blue-300 ' : ''}${version.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
                     v{version.version} · {statusLabel[version.status] || version.status}
                     {version.source_type === 'excel' ? ' · Excel' : ''}
-                  </span>)}
+                  </button>)}
+                  {rule.versions.some(version => version.status === 'published') &&
+                    <button type="button" onClick={() => createVersionMutation.mutate(rule.id)}
+                      disabled={createVersionMutation.isPending}
+                      className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+                      + 新建版本
+                    </button>}
                 </div>
               </div>
             </div>)}
           </div>}
       </section>
+
+      {selectedVersionId && <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div>
+            <h2 className="text-base font-semibold text-slate-800">评分规则版本详情</h2>
+            <p className="mt-1 text-xs text-slate-500">每个评分维度单独判定等级；指标总分按维度权重加权计算，不生成跨维度等级。</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setSelectedVersionId('')}
+              className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50">关闭</button>
+            {versionQuery.data?.status === 'draft' && <button type="button"
+              disabled={publishMutation.isPending}
+              onClick={() => {
+                if (window.confirm('发布后该版本将不可直接修改。确认发布？')) publishMutation.mutate()
+              }}
+              className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+              {publishMutation.isPending ? '发布中…' : '校验并发布版本'}
+            </button>}
+          </div>
+        </div>
+        {versionQuery.isLoading ? <div className="p-5 text-sm text-slate-400">正在读取版本内容…</div>
+          : versionQuery.isError ? <div className="p-5 text-sm text-rose-600">无法读取评分规则版本</div>
+          : versionQuery.data && <div className="space-y-4 p-5">
+            <div className="flex flex-wrap gap-2 text-xs text-slate-500">
+              <span>版本 v{versionQuery.data.version}</span>
+              <span>·</span><span>{statusLabel[versionQuery.data.status] || versionQuery.data.status}</span>
+              <span>·</span><span>{versionQuery.data.source_filename || '手工配置'}</span>
+            </div>
+            {versionQuery.data.functions.map((fn: any) => <div key={fn.id} className="overflow-hidden rounded-lg border border-slate-200">
+              <div className="bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800">{fn.name}</div>
+              {fn.indicators.map((ind: any) => <div key={ind.id} className="border-t border-slate-100 p-3">
+                <div className="mb-2 text-sm font-medium text-slate-700">{ind.level_code} · {ind.name}</div>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[650px] text-left text-xs">
+                    <thead><tr className="border-b border-slate-100 text-slate-500">
+                      <th className="py-2 pr-3 font-medium">评分维度</th>
+                      <th className="py-2 pr-3 font-medium">权重</th>
+                      <th className="py-2 pr-3 font-medium">等级</th>
+                      <th className="py-2 font-medium">评分规则</th>
+                    </tr></thead>
+                    <tbody>{ind.dimensions.map((dim: any) => <tr key={dim.id} className="border-b border-slate-50 align-top">
+                      <td className="py-2 pr-3 font-medium text-slate-700">{dim.name}</td>
+                      <td className="py-2 pr-3 tabular-nums text-slate-600">{dim.weight_percent}%</td>
+                      <td className="py-2 pr-3 whitespace-nowrap text-slate-600">{dim.grades.map((g: any) => g.code).join(' / ')}</td>
+                      <td className="py-2 text-slate-600">{dim.grades.map((g: any) =>
+                        <div key={g.code} className="mb-1"><span className="font-semibold text-slate-700">{g.code} ≥ {g.min_score}：</span>{g.criteria}</div>
+                      )}</td>
+                    </tr>)}</tbody>
+                  </table>
+                </div>
+              </div>)}
+            </div>)}
+          </div>}
+      </section>}
     </div>
   )
 }
