@@ -128,7 +128,7 @@ async def _owned_version(db, account_id: str, version_id: str):
 async def _version_detail(db, version):
     functions = (await db.execute(select(RatingFunction).where(
         RatingFunction.version_id == version.id
-    ).order_by(RatingFunction.sort_order, RatingFunction.name))).scalars().all()
+    ).order_by(RatingFunction.scenario_code, RatingFunction.sort_order, RatingFunction.name))).scalars().all()
     result = []
     for function in functions:
         indicators = (await db.execute(select(RatingIndicator).where(
@@ -554,13 +554,6 @@ async def list_version_indicators(
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
         .where(RatingFunction.version_id == version.id)
     )).scalar_one()
-    levels = (await db.execute(
-        select(RatingIndicator.level_code)
-        .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
-        .where(RatingFunction.version_id == version.id)
-        .distinct().order_by(RatingIndicator.level_code)
-    )).scalars().all()
-
     return {
         "items": [{
             "id": indicator.id,
@@ -583,7 +576,6 @@ async def list_version_indicators(
             "indicator_count": indicator_count,
             "dimension_count": dimension_count,
         },
-        "levels": levels,
     }
 
 
