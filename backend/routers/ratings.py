@@ -200,6 +200,20 @@ class RuleSetUpdate(BaseModel):
     description: str = ""
 
 
+@router.get("/rule-sets/{rule_set_id}")
+async def get_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
+    latest = (await db.execute(select(RatingRuleVersion).where(
+        RatingRuleVersion.rule_set_id == rule_set.id
+    ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
+    return {
+        "id": rule_set.id, "name": rule_set.name, "description": rule_set.description,
+        "status": rule_set.status, "created_at": rule_set.created_at.isoformat(),
+        "updated_at": rule_set.updated_at.isoformat(),
+        "latest_version": _version_out(latest) if latest else None,
+    }
+
+
 @router.patch("/rule-sets/{rule_set_id}")
 async def update_rule_set(rule_set_id: str, body: RuleSetUpdate,
                           request: Request, db: AsyncSession = Depends(get_db)):
