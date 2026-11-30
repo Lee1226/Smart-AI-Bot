@@ -1,0 +1,388 @@
+"""Account-scoped APIs for versioned AI rating rules.
+
+This phase manages rules and explicit TestCase bindings only. Evaluation execution
+is intentionally introduced after evidence extraction has been validated.
+"""
+import hashlib
+import json
+from datetime import datetime
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import select, delete, func
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from auth.access import require_account_id, require_role
+from db.database import AsyncSessionLocal
+from db.rating_models import (
+    RatingRuleSet, RatingRuleVersion, RatingFunction, RatingIndicator,
+    RatingDimension, RatingDimensionGrade, TestCaseRatingBinding,
+)
+from db.models import TestCase, TestSuite
+
+router = APIRouter(prefix="/api/ratings", tags=["AI ratings"])
+GRADE_ORDER = {"D": 0, "C": 1, "B": 2, "A": 3, "S": 4}
+
+
+async def get_db():
+    async with AsyncSessionLocal() as db:
+        yield db
+
+
+class RuleSetCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    description: str = ""
+
+
+class GradeInput(BaseModel):
+    code: str = Field(pattern="^[SABCD]$")
+    min_score: float = Field(ge=0, le=100)
+    criteria: str = Field(min_length=1)
+    sort_order: int = 0
+
+
+class DimensionInput(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    description: str = ""
+    weight_percent: int = Field(ge=0, le=100)
+    score_min: float = Field(default=0, ge=0, le=100)
+    score_max: float = Field(default=100, gt=0, le=100)
+    sort_order: int = 0
+    grades: list[GradeInput] = Field(min_length=5, max_length=5)
+
+    @model_validator(mode="after")
+    def validate_grades(self):
+        codes = [g.code for g in self.grades]
+        if set(codes) != set(GRADE_ORDER) or len(codes) != 5:
+            raise ValueError("每个维度必须且只能配置 S/A/B/C/D 五个等级")
+        if self.score_min >= self.score_max:
+            raise ValueError("维度最低分必须小于最高分")
+        ordered = sorted(self.grades, key=lambda g: g.min_score)
+        if ordered[0].min_score != self.score_min:
+            raise ValueError("最低等级阈值必须等于维度最低分")
+        if any(a.min_score >= b.min_score for a, b in zip(ordered, ordered[1:])):
+            raise ValueError("等级最低分阈值必须严格递增")
+        if any(g.min_score > self.score_max for g in ordered):
+            raise ValueError("等级阈值不能超过维度最高分")
+        return self
+
+
+class IndicatorInput(BaseModel):
+    level_code: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=160)
+    description: str = ""
+    sort_order: int = 0
+    dimensions: list[DimensionInput] = Field(min_length=1)
+
+
+class FunctionInput(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    description: str = ""
+    sort_order: int = 0
+    indicators: list[IndicatorInput] = Field(min_length=1)
+
+
+class VersionContentInput(BaseModel):
+    functions: list[FunctionInput] = Field(min_length=1)
+
+
+def _version_out(version):
+    return {
+        "id": version.id, "rule_set_id": version.rule_set_id,
+        "version": version.version, "status": version.status,
+        "source_type": version.source_type, "source_filename": version.source_filename,
+        "created_at": version.created_at.isoformat(),
+        "published_at": version.published_at.isoformat() if version.published_at else None,
+    }
+
+
+async def _owned_rule_set(db, account_id: str, rule_set_id: str):
+    row = (await db.execute(select(RatingRuleSet).where(
+        RatingRuleSet.id == rule_set_id, RatingRuleSet.account_id == account_id
+    ))).scalar_one_or_none()
+    if not row:
+        raise HTTPException(404, "评分规则集不存在")
+    return row
+
+
+async def _owned_version(db, account_id: str, version_id: str):
+    row = (await db.execute(
+        select(RatingRuleVersion).join(RatingRuleSet).where(
+            RatingRuleVersion.id == version_id, RatingRuleSet.account_id == account_id
+        )
+    )).scalar_one_or_none()
+    if not row:
+        raise HTTPException(404, "评分规则版本不存在")
+    return row
+
+
+async def _version_detail(db, version):
+    functions = (await db.execute(select(RatingFunction).where(
+        RatingFunction.version_id == version.id
+    ).order_by(RatingFunction.sort_order, RatingFunction.name))).scalars().all()
+    result = []
+    for function in functions:
+        indicators = (await db.execute(select(RatingIndicator).where(
+            RatingIndicator.function_id == function.id
+        ).order_by(RatingIndicator.sort_order, RatingIndicator.level_code, RatingIndicator.name))).scalars().all()
+        indicator_rows = []
+        for indicator in indicators:
+            dimensions = (await db.execute(select(RatingDimension).where(
+                RatingDimension.indicator_id == indicator.id
+            ).order_by(RatingDimension.sort_order, RatingDimension.name))).scalars().all()
+            dimension_rows = []
+            for dimension in dimensions:
+                grades = (await db.execute(select(RatingDimensionGrade).where(
+                    RatingDimensionGrade.dimension_id == dimension.id
+                ).order_by(RatingDimensionGrade.sort_order))).scalars().all()
+                dimension_rows.append({
+                    "id": dimension.id, "name": dimension.name, "description": dimension.description,
+                    "weight_percent": dimension.weight_percent, "score_min": float(dimension.score_min),
+                    "score_max": float(dimension.score_max), "sort_order": dimension.sort_order,
+                    "grades": [{"code": g.grade_code, "min_score": float(g.min_score),
+                                "criteria": g.criteria, "sort_order": g.sort_order} for g in grades],
+                })
+            indicator_rows.append({
+                "id": indicator.id, "level_code": indicator.level_code, "name": indicator.name,
+                "description": indicator.description, "sort_order": indicator.sort_order,
+                "dimensions": dimension_rows,
+            })
+        result.append({"id": function.id, "name": function.name, "description": function.description,
+                       "sort_order": function.sort_order, "indicators": indicator_rows})
+    return {**_version_out(version), "functions": result}
+
+
+@router.get("/rule-sets")
+async def list_rule_sets(request: Request, db: AsyncSession = Depends(get_db)):
+    account_id = require_account_id(request)
+    rows = (await db.execute(select(RatingRuleSet).where(
+        RatingRuleSet.account_id == account_id
+    ).order_by(RatingRuleSet.updated_at.desc()))).scalars().all()
+    output = []
+    for row in rows:
+        versions = (await db.execute(select(RatingRuleVersion).where(
+            RatingRuleVersion.rule_set_id == row.id
+        ).order_by(RatingRuleVersion.version.desc()))).scalars().all()
+        output.append({
+            "id": row.id, "name": row.name, "description": row.description, "status": row.status,
+            "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat(),
+            "versions": [_version_out(v) for v in versions],
+        })
+    return output
+
+
+@router.post("/rule-sets", status_code=201)
+async def create_rule_set(body: RuleSetCreate, request: Request, db: AsyncSession = Depends(get_db)):
+    require_role(request, "owner", "admin")
+    account_id = require_account_id(request)
+    name = body.name.strip()
+    exists = (await db.execute(select(RatingRuleSet.id).where(
+        RatingRuleSet.account_id == account_id, RatingRuleSet.name == name
+    ))).scalar_one_or_none()
+    if exists:
+        raise HTTPException(409, "同一账户下已存在同名评分规则集")
+    rule_set = RatingRuleSet(account_id=account_id, name=name, description=body.description.strip())
+    db.add(rule_set)
+    await db.flush()
+    version = RatingRuleVersion(rule_set_id=rule_set.id, version=1, status="draft")
+    db.add(version)
+    await db.commit()
+    return {"rule_set": {"id": rule_set.id, "name": rule_set.name, "description": rule_set.description},
+            "version": _version_out(version)}
+
+
+@router.post("/rule-sets/{rule_set_id}/versions", status_code=201)
+async def create_version(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    require_role(request, "owner", "admin")
+    rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
+    latest = (await db.execute(select(RatingRuleVersion).where(
+        RatingRuleVersion.rule_set_id == rule_set.id
+    ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
+    if not latest or latest.status != "published":
+        raise HTTPException(409, "只有存在已发布版本时才能从现有规则创建新版本")
+    new_version = RatingRuleVersion(
+        rule_set_id=rule_set.id, version=latest.version + 1,
+        status="draft", source_type="manual",
+    )
+    db.add(new_version)
+    await db.flush()
+    # Copy the published hierarchy into an editable draft with new identities.
+    old_functions = (await db.execute(select(RatingFunction).where(
+        RatingFunction.version_id == latest.id
+    ).order_by(RatingFunction.sort_order))).scalars().all()
+    for old_fn in old_functions:
+        fn = RatingFunction(version_id=new_version.id, name=old_fn.name,
+                            description=old_fn.description, sort_order=old_fn.sort_order)
+        db.add(fn); await db.flush()
+        old_inds = (await db.execute(select(RatingIndicator).where(
+            RatingIndicator.function_id == old_fn.id
+        ).order_by(RatingIndicator.sort_order))).scalars().all()
+        for old_ind in old_inds:
+            ind = RatingIndicator(function_id=fn.id, level_code=old_ind.level_code,
+                                  name=old_ind.name, description=old_ind.description,
+                                  sort_order=old_ind.sort_order)
+            db.add(ind); await db.flush()
+            old_dims = (await db.execute(select(RatingDimension).where(
+                RatingDimension.indicator_id == old_ind.id
+            ).order_by(RatingDimension.sort_order))).scalars().all()
+            for old_dim in old_dims:
+                dim = RatingDimension(indicator_id=ind.id, name=old_dim.name,
+                                      description=old_dim.description, weight_percent=old_dim.weight_percent,
+                                      score_min=old_dim.score_min, score_max=old_dim.score_max,
+                                      sort_order=old_dim.sort_order)
+                db.add(dim); await db.flush()
+                old_grades = (await db.execute(select(RatingDimensionGrade).where(
+                    RatingDimensionGrade.dimension_id == old_dim.id
+                ).order_by(RatingDimensionGrade.sort_order))).scalars().all()
+                for grade in old_grades:
+                    db.add(RatingDimensionGrade(dimension_id=dim.id, grade_code=grade.grade_code,
+                                                min_score=grade.min_score, criteria=grade.criteria,
+                                                sort_order=grade.sort_order))
+    await db.commit()
+    return _version_out(new_version)
+
+
+@router.get("/versions/{version_id}")
+async def get_version(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    version = await _owned_version(db, require_account_id(request), version_id)
+    return await _version_detail(db, version)
+
+
+@router.put("/versions/{version_id}")
+async def replace_version_content(version_id: str, body: VersionContentInput,
+                                  request: Request, db: AsyncSession = Depends(get_db)):
+    require_role(request, "owner", "admin")
+    version = await _owned_version(db, require_account_id(request), version_id)
+    if version.status != "draft":
+        raise HTTPException(409, "已发布版本不可修改，请创建新版本")
+    # Replace the complete draft hierarchy atomically; IDs are regenerated.
+    old_functions = (await db.execute(select(RatingFunction.id).where(
+        RatingFunction.version_id == version.id
+    ))).scalars().all()
+    if old_functions:
+        await db.execute(delete(RatingFunction).where(RatingFunction.id.in_(old_functions)))
+    for f in body.functions:
+        fn = RatingFunction(version_id=version.id, name=f.name.strip(),
+                            description=f.description.strip(), sort_order=f.sort_order)
+        db.add(fn); await db.flush()
+        for i in f.indicators:
+            ind = RatingIndicator(function_id=fn.id, level_code=i.level_code.strip(),
+                                  name=i.name.strip(), description=i.description.strip(),
+                                  sort_order=i.sort_order)
+            db.add(ind); await db.flush()
+            for d in i.dimensions:
+                dim = RatingDimension(indicator_id=ind.id, name=d.name.strip(),
+                                      description=d.description.strip(), weight_percent=d.weight_percent,
+                                      score_min=d.score_min, score_max=d.score_max, sort_order=d.sort_order)
+                db.add(dim); await db.flush()
+                for g in d.grades:
+                    db.add(RatingDimensionGrade(dimension_id=dim.id, grade_code=g.code,
+                                                min_score=g.min_score, criteria=g.criteria.strip(),
+                                                sort_order=g.sort_order))
+    payload = body.model_dump(mode="json")
+    version.content_hash = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    await db.commit()
+    return await _version_detail(db, version)
+
+
+@router.post("/versions/{version_id}/publish")
+async def publish_version(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    require_role(request, "owner", "admin")
+    version = await _owned_version(db, require_account_id(request), version_id)
+    if version.status != "draft":
+        raise HTTPException(409, "只有草稿版本可以发布")
+    detail = await _version_detail(db, version)
+    if not detail["functions"]:
+        raise HTTPException(422, "评分规则至少需要一个功能")
+    indicator_count = 0
+    for function in detail["functions"]:
+        if not function["indicators"]:
+            raise HTTPException(422, f"功能「{function['name']}」没有评分指标")
+        for indicator in function["indicators"]:
+            indicator_count += 1
+            dims = indicator["dimensions"]
+            if not dims:
+                raise HTTPException(422, f"评分指标「{indicator['name']}」没有评分维度")
+            total_weight = sum(d["weight_percent"] for d in dims)
+            if total_weight != 100:
+                raise HTTPException(422, f"评分指标「{indicator['name']}」的维度权重合计为 {total_weight}%，必须为 100%")
+            for dim in dims:
+                grades = dim["grades"]
+                if len(grades) != 5 or {g["code"] for g in grades} != set(GRADE_ORDER):
+                    raise HTTPException(422, f"维度「{dim['name']}」必须完整配置 S/A/B/C/D 五个等级")
+                ordered = sorted(grades, key=lambda g: g["min_score"])
+                if ordered[0]["min_score"] != dim["score_min"]:
+                    raise HTTPException(422, f"维度「{dim['name']}」的最低等级阈值必须等于最低分")
+                if any(a["min_score"] >= b["min_score"] for a, b in zip(ordered, ordered[1:])):
+                    raise HTTPException(422, f"维度「{dim['name']}」的等级阈值必须严格递增")
+                if any(g["min_score"] > dim["score_max"] or not g["criteria"].strip() for g in grades):
+                    raise HTTPException(422, f"维度「{dim['name']}」的等级规则不完整或阈值越界")
+    if indicator_count == 0:
+        raise HTTPException(422, "评分规则至少需要一个评分指标")
+    version.status = "published"
+    version.published_at = datetime.utcnow()
+    rule_set = await _owned_rule_set(db, require_account_id(request), version.rule_set_id)
+    rule_set.updated_at = datetime.utcnow()
+    await db.commit()
+    return _version_out(version)
+
+
+class BindingInput(BaseModel):
+    rule_version_id: str
+    indicator_id: str
+    is_primary: bool = False
+    enabled: bool = True
+
+
+@router.get("/test-cases/{test_case_id}/bindings")
+async def list_case_bindings(test_case_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    account_id = require_account_id(request)
+    case = (await db.execute(select(TestCase).join(TestSuite).where(
+        TestCase.id == test_case_id, TestSuite.account_id == account_id
+    ))).scalar_one_or_none()
+    if not case:
+        raise HTTPException(404, "测试用例不存在")
+    rows = (await db.execute(select(TestCaseRatingBinding).where(
+        TestCaseRatingBinding.account_id == account_id,
+        TestCaseRatingBinding.test_case_id == case.id
+    ))).scalars().all()
+    return [{"id": row.id, "rule_version_id": row.rule_version_id, "indicator_id": row.indicator_id,
+             "is_primary": row.is_primary, "enabled": row.enabled} for row in rows]
+
+
+@router.put("/test-cases/{test_case_id}/bindings")
+async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
+                                request: Request, db: AsyncSession = Depends(get_db)):
+    require_role(request, "owner", "admin")
+    account_id = require_account_id(request)
+    case = (await db.execute(select(TestCase).join(TestSuite).where(
+        TestCase.id == test_case_id, TestSuite.account_id == account_id
+    ))).scalar_one_or_none()
+    if not case:
+        raise HTTPException(404, "测试用例不存在")
+    if len({b.indicator_id for b in bindings}) != len(bindings):
+        raise HTTPException(422, "同一用例不能重复关联相同评分指标")
+    if sum(1 for b in bindings if b.is_primary) > 1:
+        raise HTTPException(422, "一个用例最多只能有一个主评分指标")
+    for binding in bindings:
+        version = await _owned_version(db, account_id, binding.rule_version_id)
+        if version.status != "published":
+            raise HTTPException(422, "测试用例只能关联已发布的评分规则版本")
+        indicator = (await db.execute(select(RatingIndicator).join(RatingFunction).where(
+            RatingIndicator.id == binding.indicator_id,
+            RatingFunction.version_id == version.id
+        ))).scalar_one_or_none()
+        if not indicator:
+            raise HTTPException(422, "评分指标不属于指定的评分规则版本")
+    await db.execute(delete(TestCaseRatingBinding).where(
+        TestCaseRatingBinding.account_id == account_id,
+        TestCaseRatingBinding.test_case_id == case.id
+    ))
+    rows = [TestCaseRatingBinding(account_id=account_id, test_case_id=case.id,
+                                  rule_version_id=b.rule_version_id, indicator_id=b.indicator_id,
+                                  is_primary=b.is_primary, enabled=b.enabled) for b in bindings]
+    db.add_all(rows)
+    await db.commit()
+    return [{"id": row.id, "rule_version_id": row.rule_version_id, "indicator_id": row.indicator_id,
+             "is_primary": row.is_primary, "enabled": row.enabled} for row in rows]
