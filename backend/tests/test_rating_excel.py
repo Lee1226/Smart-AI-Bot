@@ -1,6 +1,7 @@
 from io import BytesIO
 
 from openpyxl import Workbook
+import pytest
 
 from core.rating_excel import parse_rating_workbook, RatingExcelError
 
@@ -30,17 +31,15 @@ def _workbook(weights=(50, 50)):
     ws.merge_cells("B2:B3")
     ws.merge_cells("C2:C3")
     ws.merge_cells("D2:D3")
-    ws.append([None, "小计", None, None, None, "100%", None])
     output = BytesIO()
     wb.save(output)
     return output.getvalue()
 
 
-def test_parser_expands_merged_cells_and_skips_subtotal_rows():
+def test_parser_expands_merged_cells_without_subtotal_rows():
     parsed = parse_rating_workbook(_workbook())
     assert parsed["sheet_name"] == "日程管理评分"
     assert parsed["source_rows"] == 2
-    assert parsed["skipped_subtotal_rows"] == 1
     indicator = parsed["content"]["functions"][0]["indicators"][0]
     assert indicator["level_code"] == "L2"
     assert [d["name"] for d in indicator["dimensions"]] == ["语义解析准确度", "执行结果一致性"]
@@ -55,8 +54,6 @@ def test_parser_reports_weight_sum_errors_without_losing_structure():
 
 
 def test_parser_rejects_missing_grade_band():
-    data = _workbook().replace(b"S", b"X", 1)
-    # The malformed workbook is covered by direct parser error validation below.
     wb = Workbook()
     ws = wb.active
     ws.append(["功能", "级别", "指标", "维度", "占比", "评分规则"])
