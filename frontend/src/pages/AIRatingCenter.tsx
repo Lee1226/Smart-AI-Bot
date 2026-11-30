@@ -53,8 +53,6 @@ export default function AIRatingCenter() {
   const [levelFilter, setLevelFilter] = useState('')
   const [page, setPage] = useState(1)
   const [compareMode, setCompareMode] = useState(false)
-  const [editing, setEditing] = useState(false)
-  const [editContent, setEditContent] = useState('')
 
   const rulesQuery = useQuery({
     queryKey: ['ai-rating-rule-sets'],
@@ -64,11 +62,6 @@ export default function AIRatingCenter() {
     queryKey: ['ai-rating-version', selectedVersionId],
     queryFn: () => api.get<RatingVersion>(`/ratings/versions/${selectedVersionId}/summary`).then(r => r.data),
     enabled: !!selectedVersionId,
-  })
-  const fullVersionQuery = useQuery({
-    queryKey: ['ai-rating-version-full', selectedVersionId],
-    queryFn: () => api.get<any>(`/ratings/versions/${selectedVersionId}`).then(r => r.data),
-    enabled: !!selectedVersionId && editing,
   })
   const functionsQuery = useQuery({
     queryKey: ['ai-rating-functions', selectedVersionId, scenarioFilter, functionSearch],
@@ -101,12 +94,6 @@ export default function AIRatingCenter() {
     }).then(r => r.data),
     enabled: compareMode && !!detailQuery.data,
   })
-
-  useEffect(() => {
-    if (editing && fullVersionQuery.data) {
-      setEditContent(JSON.stringify({ functions: fullVersionQuery.data.functions }, null, 2))
-    }
-  }, [editing, fullVersionQuery.data])
 
   useEffect(() => {
     setScenarioFilter('')
@@ -143,15 +130,6 @@ export default function AIRatingCenter() {
       setSelectedVersionId(version.id); setSelectedIndicatorId(''); setMessage('已创建新的评分规则草稿版本。')
     },
     onError: (error: any) => setMessage(error?.response?.data?.detail || '创建新版本失败'),
-  })
-  const saveContentMutation = useMutation({
-    mutationFn: () => {
-      let payload: any
-      try { payload = JSON.parse(editContent) } catch { throw new Error('JSON 格式错误，请检查编辑内容') }
-      return api.put(`/ratings/versions/${selectedVersionId}`, payload).then(r => r.data)
-    },
-    onSuccess: () => { refreshRuleData(); setEditing(false); setMessage('评分规则草稿已保存。') },
-    onError: (error: any) => setMessage(error?.response?.data?.detail || error?.message || '保存规则失败'),
   })
   const updateRuleMutation = useMutation({
     mutationFn: (input: { id: string; name: string; description: string }) =>
@@ -296,7 +274,7 @@ export default function AIRatingCenter() {
               <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.versions.length} 个版本 · {rule.status === 'archived' ? '已归档' : '启用中'}</div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {rule.versions.map(version => <button key={version.id} type="button" onClick={() => {
-                  setSelectedVersionId(version.id); setSelectedIndicatorId(''); setEditing(false); setCompareMode(false)
+                  setSelectedVersionId(version.id); setSelectedIndicatorId(''); setCompareMode(false)
                 }} className={`rounded-md px-2 py-1 text-[11px] ${selectedVersionId === version.id ? 'ring-2 ring-blue-300 ' : ''}${version.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
                   v{version.version} · {statusLabel[version.status] || version.status}{version.source_type === 'excel' ? ' · Excel' : ''}</button>)}
                 {rule.versions.some(version => version.status === 'published') && <button type="button" onClick={() => createVersionMutation.mutate(rule.id)}
@@ -319,8 +297,6 @@ export default function AIRatingCenter() {
             <p className="mt-1 text-xs text-slate-500">指标列表负责定位，详情区按需加载评分维度和五级评分标准。</p></div>
           <div className="flex items-center gap-2">
             <span className={`rounded-md px-2 py-1 text-xs ${versionQuery.data?.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{versionQuery.data?.status ? (statusLabel[versionQuery.data.status] || versionQuery.data.status) : '加载版本…'}</span>
-            {versionQuery.data?.status === 'draft' && <button type="button" onClick={() => setEditing(value => !value)}
-              className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50">{editing ? '关闭编辑器' : '编辑草稿 JSON'}</button>}
             {versionQuery.data?.status === 'draft' && <button type="button" disabled={publishMutation.isPending}
               onClick={() => { if (window.confirm('发布后该版本将不可直接修改。确认发布？')) publishMutation.mutate() }}
               className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">{publishMutation.isPending ? '发布中…' : '校验并发布'}</button>}
@@ -332,18 +308,6 @@ export default function AIRatingCenter() {
             <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span>版本 v{versionQuery.data.version}</span><span>·</span><span>{versionQuery.data.source_filename || '手工配置'}</span>
             </div>
-            {editing && <div className="mb-5 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
-              <div className="text-sm font-semibold text-slate-800">草稿内容编辑器</div>
-              {fullVersionQuery.isLoading ? <p className="mt-2 text-xs text-slate-500">正在加载完整草稿内容…</p> : fullVersionQuery.isError ? <p className="mt-2 text-xs text-rose-600">完整草稿内容加载失败</p> : null}
-              <p className="mt-1 text-xs text-slate-600">完整结构：功能 → 智能等级 → 评分指标 → 评分维度 → S/A/B/C/D。保存后仍为草稿。</p>
-              <textarea value={editContent} onChange={e => setEditContent(e.target.value)} rows={20} spellCheck={false}
-                className="mt-3 w-full rounded-lg border border-slate-300 bg-white p-3 font-mono text-xs leading-5 text-slate-800 outline-none focus:border-blue-500" />
-              <div className="mt-3 flex justify-end gap-2">
-                <button type="button" onClick={() => setEditing(false)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-600">取消</button>
-                <button type="button" disabled={saveContentMutation.isPending} onClick={() => saveContentMutation.mutate()}
-                  className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{saveContentMutation.isPending ? '保存中…' : '保存草稿内容'}</button>
-              </div>
-            </div>}
             <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {[
                 ['功能', indicatorsQuery.data?.summary.function_count],
