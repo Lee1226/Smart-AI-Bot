@@ -223,22 +223,22 @@ export default function AIRatingCenter() {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setMessage('规则集信息已更新。') },
     onError: (error: any) => setMessage(error?.response?.data?.detail || '更新规则集失败'),
   })
-  const archiveMutation = useMutation({
-    mutationFn: (id: string) => api.patch(`/ratings/rule-sets/${id}/archive`).then(r => r.data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setMessage('规则集已归档，历史记录保留。') },
-    onError: (error: any) => { const detail = error?.response?.data?.detail; setMessage(typeof detail === 'string' ? detail : detail?.message || '归档失败') },
+  const disableMutation = useMutation({
+    mutationFn: (id: string) => api.patch(`/ratings/rule-sets/${id}/disable`).then(r => r.data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setMessage('规则集已停用，历史版本和记录保留。') },
+    onError: (error: any) => { const detail = error?.response?.data?.detail; setMessage(typeof detail === 'string' ? detail : detail?.message || '停用失败') },
   })
-  const restoreMutation = useMutation({
-    mutationFn: (id: string) => api.patch(`/ratings/rule-sets/${id}/restore`).then(r => r.data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setMessage('规则集已恢复。') },
-    onError: (error: any) => setMessage(error?.response?.data?.detail || '恢复失败'),
+  const enableMutation = useMutation({
+    mutationFn: (id: string) => api.patch(`/ratings/rule-sets/${id}/enable`).then(r => r.data),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setMessage('规则集已重新启用，已发布版本可以继续使用。') },
+    onError: (error: any) => setMessage(error?.response?.data?.detail || '启用失败'),
   })
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/ratings/rule-sets/${id}`).then(r => r.data),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setSelectedVersionId(''); setMessage('规则集已删除。') },
     onError: (error: any) => {
       const detail = error?.response?.data?.detail
-      setMessage(typeof detail === 'string' ? detail : detail?.message || '规则集已被引用，不能删除，请归档。')
+      setMessage(typeof detail === 'string' ? detail : detail?.message || '规则集已被引用，不能删除。')
     },
   })
   const previewMutation = useMutation({
@@ -353,7 +353,7 @@ export default function AIRatingCenter() {
           <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0">
             <h1 className="truncate text-xl font-semibold text-slate-900">{ruleSetDetailQuery.data?.name || '评分规则集'}</h1>
             <p className="mt-1 text-sm text-slate-500">{ruleSetDetailQuery.data?.description || '维护当前规则集的场景、功能、指标和评分标准。'}</p>
-          </div>{ruleSetDetailQuery.data?.status === 'archived' && <span className="rounded-md bg-slate-100 px-2.5 py-1.5 text-xs text-slate-600">已归档</span>}</div>
+          </div>{ruleSetDetailQuery.data?.status === 'inactive' && <span className="rounded-md bg-slate-100 px-2.5 py-1.5 text-xs text-slate-600">已归档</span>}</div>
           {ruleSetDetailQuery.isLoading && <div className="text-xs text-slate-400">正在加载规则集…</div>}
           {ruleSetDetailQuery.isError && <div className="rounded-lg border border-rose-200 bg-white p-3 text-sm text-rose-600">无法读取该规则集，请确认它存在且当前账户有访问权限。</div>}
         </div>
@@ -441,7 +441,7 @@ export default function AIRatingCenter() {
               className="min-w-[220px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-blue-500" />
             <select value={ruleSetStatus} onChange={e => { setRuleSetStatus(e.target.value); setRuleSetPage(1) }}
               className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs text-slate-700">
-              <option value="">全部状态</option><option value="active">启用中</option><option value="archived">已归档</option>
+              <option value="">全部状态</option><option value="active">启用中</option><option value="inactive">已停用</option>
             </select>
             <select value={ruleSetSort} onChange={e => { setRuleSetSort(e.target.value); setRuleSetPage(1) }}
               className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs text-slate-700">
@@ -456,7 +456,7 @@ export default function AIRatingCenter() {
           : !rulesQuery.data?.items.length ? <div className="p-8 text-center text-sm text-slate-400">尚无评分规则集，可新建规则集或通过 Excel 导入评分标准。</div>
           : <div className="divide-y divide-slate-100">{rulesQuery.data.items.map(rule => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
             <div className="min-w-0 flex-1"><button type="button" onClick={() => navigate(`/ratings/${rule.id}`)} className="block max-w-full truncate text-left text-sm font-semibold text-slate-800 hover:text-blue-700">{rule.name}</button>
-              <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.status === 'archived' ? '已归档' : '正常使用'}{rule.updated_at ? ' · 更新于 ' + new Date(rule.updated_at).toLocaleDateString() : ''}</div>
+              <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.status === 'inactive' ? '已停用' : '正常使用'}{rule.updated_at ? ' · 更新于 ' + new Date(rule.updated_at).toLocaleDateString() : ''}</div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {rule.latest_version && <button type="button" onClick={() => navigate(`/ratings/${rule.id}`)}
                   className={`rounded-md px-2 py-1 text-[11px] ${rule.latest_version.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
@@ -469,9 +469,9 @@ export default function AIRatingCenter() {
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" onClick={() => navigate(`/ratings/${rule.id}`)} className="text-[11px] font-semibold text-blue-700 hover:underline">打开工作台</button>
               {rule.status === 'active' && <button type="button" onClick={() => { const name = window.prompt('评分规则集名称', rule.name); if (name === null) return; const desc = window.prompt('评分规则集说明', rule.description || ''); if (desc !== null) updateRuleMutation.mutate({ id: rule.id, name, description: desc }) }} className="text-[11px] text-blue-700 hover:underline">编辑信息</button>}
-              {rule.status === 'archived'
-                ? <button type="button" onClick={() => restoreMutation.mutate(rule.id)} className="text-[11px] text-blue-700 hover:underline">恢复</button>
-                : <button type="button" onClick={() => { if (window.confirm('归档后不能用于新的用例关联，已有历史记录保留。确认归档？')) archiveMutation.mutate(rule.id) }} className="text-[11px] text-amber-700 hover:underline">归档</button>}
+              {rule.status === 'inactive'
+                ? <button type="button" onClick={() => enableMutation.mutate(rule.id)} className="text-[11px] text-blue-700 hover:underline">重新启用</button>
+                : <button type="button" onClick={() => { if (window.confirm('停用后不能创建新的AI评分任务，已有任务和历史记录不受影响。确认停用？')) disableMutation.mutate(rule.id) }} className="text-[11px] text-amber-700 hover:underline">停用</button>}
               <button type="button" onClick={() => { if (window.confirm('只有未被用例关联且没有评分记录的规则集才能删除。确认尝试删除？')) deleteMutation.mutate(rule.id) }} className="text-[11px] text-rose-700 hover:underline">删除</button>
             </div>
           </div>)}</div>}
