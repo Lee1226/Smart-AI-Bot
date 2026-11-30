@@ -82,7 +82,7 @@ export default function AIRatingCenter() {
     queryFn: () => api.get<RatingRuleSet>(`/ratings/rule-sets/${ruleSetId}`).then(r => r.data),
     enabled: isRuleSetDetail,
   })
-  const versionQuery = useQuery({
+  const contentQuery = useQuery({
     queryKey: ['ai-rating-content', selectedContentId],
     queryFn: () => api.get<RatingContent>(`/ratings/content/${selectedContentId}`).then(r => r.data),
     enabled: !!selectedContentId,
@@ -480,11 +480,11 @@ export default function AIRatingCenter() {
             }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">导出规则</button>
           </div>
         </div>
-        {versionQuery.isLoading ? <div className="p-5 text-sm text-slate-400">正在读取规则信息…</div>
-          : versionQuery.isError ? <div className="p-5 text-sm text-rose-600">无法读取评分规则</div>
-          : versionQuery.data && <div className="p-5">
+        {contentQuery.isLoading ? <div className="p-5 text-sm text-slate-400">正在读取规则信息…</div>
+          : contentQuery.isError ? <div className="p-5 text-sm text-rose-600">无法读取评分规则</div>
+          : contentQuery.data && <div className="p-5">
             <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span>当前评分规则</span><span>·</span><span>{versionQuery.data.source_filename || '手工配置'}</span>
+              <span>评分规则内容</span><span>·</span><span>{contentQuery.data.source_filename || '手工配置'}</span>
             </div>
             <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {[
