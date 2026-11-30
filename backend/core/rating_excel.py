@@ -14,7 +14,7 @@ from openpyxl import load_workbook
 
 HEADER_ALIASES = {
     "功能": {"功能", "业务功能"},
-    "级别": {"级别", "等级"},
+    "级别": {"级别", "等级", "智能等级"},
     "指标": {"指标", "评分指标"},
     "维度": {"维度", "评分维度"},
     "占比": {"占比", "权重", "权重（%）", "权重(%)"},
@@ -59,7 +59,7 @@ def _find_header(ws) -> tuple[int, dict[str, int]]:
                     found[key] = col_idx
         if all(key in found for key in HEADER_ALIASES):
             return row_idx, found
-    raise RatingExcelError("未找到完整表头，需要包含：功能、级别、指标、维度、占比、评分规则")
+    raise RatingExcelError("未找到完整表头，需要包含：功能、智能等级、评分指标、评分维度、占比、评分规则")
 
 
 def _parse_weight(value: str, row_num: int) -> int:
@@ -217,10 +217,13 @@ def parse_rating_workbook(data: bytes) -> dict:
                     f"「{function['name']} / {indicator['level_code']} / {indicator['name']}」"
                     f"维度权重合计 {total}%，应为 100%"
                 )
+    level_count = sum(len({item["level_code"] for item in function["indicators"]})
+                      for function in content["functions"])
     return {
         "sheet_name": ws.title,
         "source_rows": source_rows,
         "function_count": len(content["functions"]),
+        "level_count": level_count,
         "indicator_count": sum(len(f["indicators"]) for f in content["functions"]),
         "dimension_count": source_rows,
         "weight_errors": weight_errors,
