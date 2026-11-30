@@ -147,12 +147,28 @@ export default function AIRatingCenter() {
       </div>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-800">导入 Excel 评分标准</h2>
             <p className="mt-1 text-xs text-slate-500">支持合并单元格、L1/L2/L3 等级、维度权重及 S/A/B/C/D 分档规则。</p>
           </div>
-          <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-600">.xlsx / .xlsm</span>
+          <button type="button" onClick={async () => {
+            try {
+              const response = await api.get('/ratings/excel/template', { responseType: 'blob' })
+              const url = window.URL.createObjectURL(response.data)
+              const link = document.createElement('a')
+              link.href = url
+              link.download = 'ai_rating_rule_template.xlsx'
+              document.body.appendChild(link)
+              link.click()
+              link.remove()
+              window.URL.revokeObjectURL(url)
+            } catch {
+              setMessage('评分规则模板下载失败，请稍后重试')
+            }
+          }} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
+            下载 Excel 模板
+          </button>
         </div>
 
         <div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
