@@ -53,7 +53,11 @@ class RatingRuleVersion(Base):
 
 class RatingFunction(Base):
     __tablename__ = "rating_functions"
-    __table_args__ = (UniqueConstraint("version_id", "scenario_code", "name", name="uq_rating_function_version_scenario_name"),)
+    __table_args__ = (
+        UniqueConstraint("version_id", "scenario_code", "name", name="uq_rating_function_version_scenario_name"),
+        CheckConstraint("scenario_code IN ('ai_learning','ai_office','ai_life','ai_imaging','ai_social')",
+                        name="ck_rating_function_scenario"),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
     version_id: Mapped[str] = mapped_column(ForeignKey("rating_rule_versions.id", ondelete="CASCADE"), index=True)
