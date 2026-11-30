@@ -57,8 +57,13 @@ export default function AIRatingCenter() {
   })
   const versionQuery = useQuery({
     queryKey: ['ai-rating-version', selectedVersionId],
-    queryFn: () => api.get<any>(`/ratings/versions/${selectedVersionId}`).then(r => r.data),
+    queryFn: () => api.get<RatingVersion>(`/ratings/versions/${selectedVersionId}/summary`).then(r => r.data),
     enabled: !!selectedVersionId,
+  })
+  const fullVersionQuery = useQuery({
+    queryKey: ['ai-rating-version-full', selectedVersionId],
+    queryFn: () => api.get<any>(`/ratings/versions/${selectedVersionId}`).then(r => r.data),
+    enabled: !!selectedVersionId && editing,
   })
   const indicatorsQuery = useQuery({
     queryKey: ['ai-rating-indicators', selectedVersionId, query, functionFilter, levelFilter, page],
@@ -83,6 +88,12 @@ export default function AIRatingCenter() {
     }).then(r => r.data),
     enabled: compareMode && !!detailQuery.data,
   })
+
+  useEffect(() => {
+    if (editing && fullVersionQuery.data) {
+      setEditContent(JSON.stringify({ functions: fullVersionQuery.data.functions }, null, 2))
+    }
+  }, [editing, fullVersionQuery.data])
 
   useEffect(() => { setPage(1) }, [query, functionFilter, levelFilter, selectedVersionId])
   useEffect(() => {
@@ -281,9 +292,8 @@ export default function AIRatingCenter() {
             <p className="mt-1 text-xs text-slate-500">指标列表负责定位，详情区按需加载评分维度和五级评分标准。</p></div>
           <div className="flex items-center gap-2">
             <span className={`rounded-md px-2 py-1 text-xs ${versionQuery.data?.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{statusLabel[versionQuery.data?.status] || '加载版本…'}</span>
-            {versionQuery.data?.status === 'draft' && <button type="button" onClick={() => {
-              setEditContent(JSON.stringify({ functions: versionQuery.data.functions }, null, 2)); setEditing(value => !value)
-            }} className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50">{editing ? '关闭编辑器' : '编辑草稿 JSON'}</button>}
+            {versionQuery.data?.status === 'draft' && <button type="button" onClick={() => setEditing(value => !value)}
+              className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50">{editing ? '关闭编辑器' : '编辑草稿 JSON'}</button>}
             {versionQuery.data?.status === 'draft' && <button type="button" disabled={publishMutation.isPending}
               onClick={() => { if (window.confirm('发布后该版本将不可直接修改。确认发布？')) publishMutation.mutate() }}
               className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">{publishMutation.isPending ? '发布中…' : '校验并发布'}</button>}
@@ -297,6 +307,7 @@ export default function AIRatingCenter() {
             </div>
             {editing && <div className="mb-5 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
               <div className="text-sm font-semibold text-slate-800">草稿内容编辑器</div>
+              {fullVersionQuery.isLoading ? <p className="mt-2 text-xs text-slate-500">正在加载完整草稿内容…</p> : fullVersionQuery.isError ? <p className="mt-2 text-xs text-rose-600">完整草稿内容加载失败</p> : null}
               <p className="mt-1 text-xs text-slate-600">完整结构：功能 → 智能等级 → 评分指标 → 评分维度 → S/A/B/C/D。保存后仍为草稿。</p>
               <textarea value={editContent} onChange={e => setEditContent(e.target.value)} rows={20} spellCheck={false}
                 className="mt-3 w-full rounded-lg border border-slate-300 bg-white p-3 font-mono text-xs leading-5 text-slate-800 outline-none focus:border-blue-500" />
