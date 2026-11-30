@@ -8,7 +8,7 @@ import json
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select, delete, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,7 +19,7 @@ from db.rating_models import (
     RatingRuleSet, RatingRuleVersion, RatingFunction, RatingIndicator,
     RatingDimension, RatingDimensionGrade, TestCaseRatingBinding,
 )
-from db.models import TestCase, TestSuite
+from db.models import TestCase, TestSuite\nfrom core.rating_excel import parse_rating_workbook, RatingExcelError
 
 router = APIRouter(prefix="/api/ratings", tags=["AI ratings"])
 GRADE_ORDER = {"D": 0, "C": 1, "B": 2, "A": 3, "S": 4}
@@ -419,3 +419,130 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
     await db.commit()
     return [{"id": row.id, "rule_version_id": row.rule_version_id, "indicator_id": row.indicator_id,
              "is_primary": row.is_primary, "enabled": row.enabled} for row in rows]
+
+
+
+MAX_RATING_EXCEL_BYTES = 10 * 1024 * 1024
+
+
+async def _read_rating_excel(file: UploadFile) -> tuple[bytes, dict]:
+    filename = (file.filename or "").strip()
+    if not filename.lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(415, "仅支持 .xlsx 或 .xlsm 格式的 Excel 文件")
+    data = await file.read(MAX_RATING_EXCEL_BYTES + 1)
+    if not data:
+        raise HTTPException(400, "Excel 文件为空")
+    if len(data) > MAX_RATING_EXCEL_BYTES:
+        raise HTTPException(413, "Excel 文件不能超过 10 MB")
+    try:
+        parsed = parse_rating_workbook(data)
+    except RatingExcelError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    try:
+        VersionContentInput.model_validate(parsed["content"])
+    except Exception as exc:
+        raise HTTPException(422, f"Excel 结构校验失败：{exc}") from exc
+    return data, parsed
+
+
+@router.post("/excel/preview")
+async def preview_rating_excel(
+    request: Request,
+    file: UploadFile = File(...),
+):
+    require_account_id(request)
+    _, parsed = await _read_rating_excel(file)
+    return {
+        "filename": file.filename or "",
+        "sheet_name": parsed["sheet_name"],
+        "source_rows": parsed["source_rows"],
+        "skipped_subtotal_rows": parsed["skipped_subtotal_rows"],
+        "function_count": parsed["function_count"],
+        "indicator_count": parsed["indicator_count"],
+        "dimension_count": parsed["dimension_count"],
+        "weight_errors": parsed["weight_errors"],
+        "can_import": not parsed["weight_errors"],
+        "content": parsed["content"],
+    }
+
+
+@router.post("/excel/import", status_code=201)
+async def import_rating_excel(
+    request: Request,
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    description: str = Form(""),
+    db: AsyncSession = Depends(get_db),
+):
+    require_role(request, "owner", "admin")
+    account_id = require_account_id(request)
+    normalized_name = name.strip()
+    if not normalized_name or len(normalized_name) > 160:
+        raise HTTPException(422, "评分规则集名称不能为空且不能超过 160 个字符")
+    data, parsed = await _read_rating_excel(file)
+    if parsed["weight_errors"]:
+        raise HTTPException(422, {
+            "message": "评分维度权重合计不为 100%，请修正 Excel 后重新导入",
+            "weight_errors": parsed["weight_errors"],
+        })
+    exists = (await db.execute(select(RatingRuleSet.id).where(
+        RatingRuleSet.account_id == account_id, RatingRuleSet.name == normalized_name
+    ))).scalar_one_or_none()
+    if exists:
+        raise HTTPException(409, "同一账户下已存在同名评分规则集")
+
+    import hashlib
+    rule_set = RatingRuleSet(
+        account_id=account_id, name=normalized_name, description=description.strip()
+    )
+    db.add(rule_set)
+    await db.flush()
+    version = RatingRuleVersion(
+        rule_set_id=rule_set.id, version=1, status="draft",
+        source_type="excel", source_filename=(file.filename or "")[:255],
+        content_hash=hashlib.sha256(data).hexdigest(),
+    )
+    db.add(version)
+    await db.flush()
+
+    for f in parsed["content"]["functions"]:
+        function = RatingFunction(
+            version_id=version.id, name=f["name"], description=f["description"],
+            sort_order=f["sort_order"],
+        )
+        db.add(function)
+        await db.flush()
+        for i in f["indicators"]:
+            indicator = RatingIndicator(
+                function_id=function.id, level_code=i["level_code"], name=i["name"],
+                description=i["description"], sort_order=i["sort_order"],
+            )
+            db.add(indicator)
+            await db.flush()
+            for d in i["dimensions"]:
+                dimension = RatingDimension(
+                    indicator_id=indicator.id, name=d["name"], description=d["description"],
+                    weight_percent=d["weight_percent"], score_min=d["score_min"],
+                    score_max=d["score_max"], sort_order=d["sort_order"],
+                )
+                db.add(dimension)
+                await db.flush()
+                for g in d["grades"]:
+                    db.add(RatingDimensionGrade(
+                        dimension_id=dimension.id, grade_code=g["code"],
+                        min_score=g["min_score"], criteria=g["criteria"],
+                        sort_order=g["sort_order"],
+                    ))
+    await db.commit()
+    await db.refresh(version)
+    return {
+        "rule_set": {"id": rule_set.id, "name": rule_set.name, "description": rule_set.description},
+        "version": _version_out(version),
+        "import_summary": {
+            "sheet_name": parsed["sheet_name"], "source_rows": parsed["source_rows"],
+            "skipped_subtotal_rows": parsed["skipped_subtotal_rows"],
+            "function_count": parsed["function_count"],
+            "indicator_count": parsed["indicator_count"],
+            "dimension_count": parsed["dimension_count"],
+        },
+    }
