@@ -347,7 +347,7 @@ async def create_version(rule_set_id: str, request: Request, db: AsyncSession = 
     latest = (await db.execute(select(RatingRuleVersion).where(
         RatingRuleVersion.rule_set_id == rule_set.id
     ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
-    if not latest or latest.status != "published":
+    if not latest or latest.status not in {"published", "withdrawn"}:
         raise HTTPException(409, "只有已发布版本可以作为新版本的复制来源")
     new_version = RatingRuleVersion(
         rule_set_id=rule_set.id, version=latest.version + 1,
@@ -411,11 +411,11 @@ async def export_rating_version(version_id: str, request: Request, db: AsyncSess
 
 @router.patch("/versions/{version_id}/withdraw")
 async def withdraw_published_version(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    """Return an unused published version to draft so it can be edited again."""
+    """Return an unused published or legacy-withdrawn version to draft."""
     require_role(request, "owner", "admin")
     version = await _owned_version(db, require_account_id(request), version_id)
-    if version.status != "published":
-        raise HTTPException(409, "只有已发布版本可以撤回；草稿版本无需撤回")
+    if version.status not in {"published", "withdrawn"}:
+        raise HTTPException(409, "只有已发布或旧版已撤回的版本可以恢复为草稿")
     rule_set = (await db.execute(select(RatingRuleSet).where(
         RatingRuleSet.id == version.rule_set_id
     ))).scalar_one_or_none()
@@ -446,7 +446,7 @@ async def withdraw_published_version(version_id: str, request: Request, db: Asyn
     ))).scalar_one()
     if binding_count or evaluation_count:
         raise HTTPException(409, {
-            "message": "该版本已被测试用例关联或已有评分记录，不能撤回后直接修改。请新建版本，在新草稿中调整评分规则。",
+            "message": "该版本已被测试用例关联或已有评分记录，不能恢复为草稿后直接修改。请新建版本，在新草稿中调整评分规则。",
             "binding_count": binding_count,
             "evaluation_count": evaluation_count,
         })
