@@ -61,7 +61,7 @@ def test_rule_content_supports_arbitrary_levels_and_multiple_dimensions():
 
 def test_function_requires_one_of_the_five_scenarios():
     with pytest.raises(ValidationError):
-        FunctionInput(scenario_code="ai_life", name="日程管理", indicators=[
+        FunctionInput(name="日程管理", indicators=[
             IndicatorInput(level_code="L2", name="MOS评分", dimensions=[
                 DimensionInput(name="准确度", weight_percent=100, grades=valid_grades())
             ])
