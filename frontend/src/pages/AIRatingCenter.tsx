@@ -45,6 +45,7 @@ export default function AIRatingCenter() {
   const [preview, setPreview] = useState<Preview | null>(null)
   const [message, setMessage] = useState('')
   const [selectedVersionId, setSelectedVersionId] = useState('')
+  const [ruleSetPage, setRuleSetPage] = useState(1)
   const [selectedIndicatorId, setSelectedIndicatorId] = useState('')
   const [query, setQuery] = useState('')
   const [scenarioFilter, setScenarioFilter] = useState('')
@@ -62,7 +63,7 @@ export default function AIRatingCenter() {
 
   const rulesQuery = useQuery({
     queryKey: ['ai-rating-rule-sets'],
-    queryFn: () => api.get<RuleSetPage>('/ratings/rule-sets', { params: { page: 1, page_size: 20 } }).then(r => r.data),
+    queryFn: () => api.get<RuleSetPage>('/ratings/rule-sets', { params: { page: ruleSetPage, page_size: 20 } }).then(r => r.data),
   })
   const versionQuery = useQuery({
     queryKey: ['ai-rating-version', selectedVersionId],
@@ -198,6 +199,7 @@ export default function AIRatingCenter() {
     ['评分指标', preview.indicator_count], ['评分维度', preview.dimension_count],
   ] : [], [preview])
   const previewRows = preview?.indicators_preview || []
+  const totalRuleSetPages = Math.max(1, Math.ceil((rulesQuery.data?.total || 0) / 20))
   const isDraft = versionQuery.data?.status === 'draft'
   const selectedFunction = functionsQuery.data?.items.find(item => item.id === functionFilter)
   const closeEditor = () => { setEditor(null); setEditForm({}) }
@@ -370,7 +372,12 @@ export default function AIRatingCenter() {
               <button type="button" onClick={() => { if (window.confirm('只有未被用例关联且没有评分记录的规则集才能删除。确认尝试删除？')) deleteMutation.mutate(rule.id) }} className="text-[11px] text-rose-700 hover:underline">删除</button>
             </div>
           </div>)}</div>}
-        {rulesQuery.data && rulesQuery.data.total > rulesQuery.data.items.length && <div className="border-t border-slate-100 px-5 py-2 text-right text-[11px] text-slate-500">当前展示前 20 个规则集（共 {rulesQuery.data.total} 个）。</div>}
+        {rulesQuery.data && <div className="flex items-center justify-between border-t border-slate-100 px-5 py-2 text-[11px] text-slate-500">
+          <span>共 {rulesQuery.data.total} 个规则集</span><div className="flex items-center gap-2">
+            <button type="button" disabled={ruleSetPage <= 1} onClick={() => setRuleSetPage(p => p - 1)} className="rounded border border-slate-200 px-2 py-1 disabled:opacity-40">上一页</button>
+            <span>{ruleSetPage} / {totalRuleSetPages}</span>
+            <button type="button" disabled={ruleSetPage >= totalRuleSetPages} onClick={() => setRuleSetPage(p => p + 1)} className="rounded border border-slate-200 px-2 py-1 disabled:opacity-40">下一页</button>
+          </div></div>}
       </section>
 
       {selectedVersionId && <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
