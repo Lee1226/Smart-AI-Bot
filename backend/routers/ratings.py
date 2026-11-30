@@ -25,7 +25,7 @@ from db.rating_models import (
     RatingDimension, RatingDimensionGrade, TestCaseRatingBinding, AIQualityEvaluation,
 )
 from db.models import TestCase, TestSuite
-from core.rating_excel import parse_rating_workbook, RatingExcelError
+from core.rating_excel import (parse_rating_workbook, RatingExcelError, SCENARIOS, SCENARIO_LABELS, UNCLASSIFIED_SCENARIO)
 
 router = APIRouter(prefix="/api/ratings", tags=["AI ratings"])
 GRADE_ORDER = {"D": 0, "C": 1, "B": 2, "A": 3, "S": 4}
@@ -84,6 +84,7 @@ class IndicatorInput(BaseModel):
 
 
 class FunctionInput(BaseModel):
+    scenario_code: str = UNCLASSIFIED_SCENARIO
     name: str = Field(min_length=1, max_length=160)
     description: str = ""
     sort_order: int = 0
@@ -155,7 +156,9 @@ async def _version_detail(db, version):
                 "description": indicator.description, "sort_order": indicator.sort_order,
                 "dimensions": dimension_rows,
             })
-        result.append({"id": function.id, "name": function.name, "description": function.description,
+        result.append({"id": function.id, "scenario_code": function.scenario_code,
+                       "scenario_name": SCENARIO_LABELS.get(function.scenario_code, "未分类"),
+                       "name": function.name, "description": function.description,
                        "sort_order": function.sort_order, "indicators": indicator_rows})
     return {**_version_out(version), "functions": result}
 
@@ -292,7 +295,7 @@ async def create_version(rule_set_id: str, request: Request, db: AsyncSession = 
         RatingFunction.version_id == latest.id
     ).order_by(RatingFunction.sort_order))).scalars().all()
     for old_fn in old_functions:
-        fn = RatingFunction(version_id=new_version.id, name=old_fn.name,
+        fn = RatingFunction(version_id=new_version.id, scenario_code=old_fn.scenario_code, name=old_fn.name,
                             description=old_fn.description, sort_order=old_fn.sort_order)
         db.add(fn); await db.flush()
         old_inds = (await db.execute(select(RatingIndicator).where(
@@ -343,9 +346,12 @@ async def replace_version_content(version_id: str, body: VersionContentInput,
     if version.status != "draft":
         raise HTTPException(409, "已发布版本不可修改，请创建新版本")
     # Validate normalized names before touching the current draft.
-    function_names = [f.name.strip() for f in body.functions]
-    if any(not name for name in function_names) or len(function_names) != len(set(function_names)):
-        raise HTTPException(422, "功能名称不能为空且不能重复")
+    function_keys = [(f.scenario_code.strip(), f.name.strip()) for f in body.functions]
+    allowed_scenarios = set(SCENARIOS.values()) | {UNCLASSIFIED_SCENARIO}
+    if any(not name or scenario not in allowed_scenarios for scenario, name in function_keys):
+        raise HTTPException(422, "功能名称不能为空，且必须选择有效的评分场景")
+    if len(function_keys) != len(set(function_keys)):
+        raise HTTPException(422, "同一评分场景下功能名称不能重复")
     for function in body.functions:
         indicator_keys = [(i.level_code.strip(), i.name.strip()) for i in function.indicators]
         if any(not level or not name for level, name in indicator_keys) or len(indicator_keys) != len(set(indicator_keys)):
@@ -378,7 +384,7 @@ async def replace_version_content(version_id: str, body: VersionContentInput,
             ))
         await db.execute(delete(RatingFunction).where(RatingFunction.id.in_(old_function_ids)))
     for f in body.functions:
-        fn = RatingFunction(version_id=version.id, name=f.name.strip(),
+        fn = RatingFunction(version_id=version.id, scenario_code=f.scenario_code.strip(), name=f.name.strip(),
                             description=f.description.strip(), sort_order=f.sort_order)
         db.add(fn); await db.flush()
         for i in f.indicators:
@@ -444,12 +450,34 @@ async def publish_version(version_id: str, request: Request, db: AsyncSession = 
     return _version_out(version)
 
 
+@router.get("/versions/{version_id}/functions")
+async def search_version_functions(
+    version_id: str, request: Request, q: str = "", scenario_code: str = "",
+    page: int = 1, page_size: int = 20, db: AsyncSession = Depends(get_db),
+):
+    version = await _owned_version(db, require_account_id(request), version_id)
+    page, page_size = max(1, page), min(50, max(1, page_size))
+    query = select(RatingFunction).where(RatingFunction.version_id == version.id)
+    if scenario_code.strip():
+        query = query.where(RatingFunction.scenario_code == scenario_code.strip())
+    if q.strip():
+        query = query.where(RatingFunction.name.ilike(f"%{q.strip()}%"))
+    total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
+    functions = (await db.execute(query.order_by(RatingFunction.sort_order, RatingFunction.name)
+        .offset((page - 1) * page_size).limit(page_size))).scalars().all()
+    return {"items": [{"id": item.id, "name": item.name, "scenario_code": item.scenario_code,
+        "scenario_name": SCENARIO_LABELS.get(item.scenario_code, "未分类")} for item in functions],
+        "page": page, "page_size": page_size, "total": total}
+
+
 @router.get("/versions/{version_id}/indicators")
 async def list_version_indicators(
     version_id: str,
     request: Request,
     q: str = "",
     function_name: str = "",
+    function_id: str = "",
+    scenario_code: str = "",
     level_code: str = "",
     page: int = 1,
     page_size: int = 20,
@@ -471,7 +499,11 @@ async def list_version_indicators(
             | (RatingFunction.name.ilike(term))
             | (RatingIndicator.description.ilike(term))
         )
-    if function_name.strip():
+    if scenario_code.strip():
+        base = base.where(RatingFunction.scenario_code == scenario_code.strip())
+    if function_id.strip():
+        base = base.where(RatingFunction.id == function_id.strip())
+    elif function_name.strip():
         base = base.where(RatingFunction.name == function_name.strip())
     if level_code.strip():
         base = base.where(RatingIndicator.level_code == level_code.strip())
@@ -480,7 +512,7 @@ async def list_version_indicators(
         select(func.count()).select_from(base.subquery())
     )).scalar_one()
     rows = (await db.execute(
-        select(RatingIndicator, RatingFunction.name.label("function_name"))
+        select(RatingIndicator, RatingFunction.name.label("function_name"), RatingFunction.id.label("function_id"), RatingFunction.scenario_code.label("scenario_code"))
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
         .where(RatingIndicator.id.in_(base))
         .order_by(RatingFunction.sort_order, RatingFunction.name,
@@ -522,10 +554,6 @@ async def list_version_indicators(
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
         .where(RatingFunction.version_id == version.id)
     )).scalar_one()
-    functions = (await db.execute(
-        select(RatingFunction.name).where(RatingFunction.version_id == version.id)
-        .order_by(RatingFunction.sort_order, RatingFunction.name)
-    )).scalars().all()
     levels = (await db.execute(
         select(RatingIndicator.level_code)
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
@@ -536,14 +564,16 @@ async def list_version_indicators(
     return {
         "items": [{
             "id": indicator.id,
-            "function_name": function_name_value,
+            "function_name": function_name_value, "function_id": function_id_value,
+            "scenario_code": scenario_code_value,
+            "scenario_name": SCENARIO_LABELS.get(scenario_code_value, "未分类"),
             "level_code": indicator.level_code,
             "name": indicator.name,
             "description": indicator.description,
             "dimension_count": aggregates.get(indicator.id, {}).get("dimension_count", 0),
             "weight_total": aggregates.get(indicator.id, {}).get("weight_total", 0),
             "weight_valid": aggregates.get(indicator.id, {}).get("weight_total", 0) == 100,
-        } for indicator, function_name_value in rows],
+        } for indicator, function_name_value, function_id_value, scenario_code_value in rows],
         "page": page,
         "page_size": page_size,
         "total": total,
@@ -553,7 +583,6 @@ async def list_version_indicators(
             "indicator_count": indicator_count,
             "dimension_count": dimension_count,
         },
-        "functions": list(dict.fromkeys(functions)),
         "levels": levels,
     }
 
@@ -595,7 +624,9 @@ async def get_version_indicator(
             } for grade in grades],
         })
     return {
-        "id": indicator.id, "function_name": function.name,
+        "id": indicator.id, "function_id": function.id, "function_name": function.name,
+        "scenario_code": function.scenario_code,
+        "scenario_name": SCENARIO_LABELS.get(function.scenario_code, "未分类"),
         "level_code": indicator.level_code, "name": indicator.name,
         "description": indicator.description, "dimensions": dimension_rows,
         "weight_total": sum(dimension.weight_percent for dimension in dimensions),
@@ -606,7 +637,7 @@ async def get_version_indicator(
 async def compare_version_indicators(
     version_id: str,
     request: Request,
-    function_name: str,
+    function_id: str,
     indicator_name: str,
     db: AsyncSession = Depends(get_db),
 ):
@@ -617,7 +648,7 @@ async def compare_version_indicators(
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
         .where(
             RatingFunction.version_id == version.id,
-            RatingFunction.name == function_name,
+            RatingFunction.id == function_id,
             RatingIndicator.name == indicator_name,
         )
         .order_by(RatingIndicator.level_code)
@@ -630,7 +661,7 @@ async def compare_version_indicators(
         )
         comparisons.append(indicator)
     return {
-        "function_name": function_name,
+        "function_id": function_id,
         "indicator_name": indicator_name,
         "levels": comparisons,
     }
@@ -729,33 +760,35 @@ async def _read_rating_excel(file: UploadFile) -> tuple[bytes, dict]:
 async def download_rating_excel_template(request: Request):
     require_account_id(request)
     workbook = Workbook()
-    ws = workbook.active
-    ws.title = "评分规则"
     headers = ["序号", "功能", "智能等级", "评分指标", "评分维度", "权重", "评分规则"]
-    ws.append(headers)
-    ws.freeze_panes = "A2"
-    ws.auto_filter.ref = "A1:G1"
     widths = [10, 22, 12, 22, 24, 12, 76]
-    for index, width in enumerate(widths, start=1):
-        ws.column_dimensions[get_column_letter(index)].width = width
-    for cell in ws[1]:
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor="24476B")
-        cell.alignment = Alignment(horizontal="center", vertical="center")
-    ws.row_dimensions[1].height = 26
+    for index, scene_name in enumerate(SCENARIOS):
+        ws = workbook.active if index == 0 else workbook.create_sheet()
+        ws.title = scene_name
+        ws.append(headers)
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = "A1:G1"
+        for column, width in enumerate(widths, start=1):
+            ws.column_dimensions[get_column_letter(column)].width = width
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="24476B")
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws.row_dimensions[1].height = 26
 
     guide = workbook.create_sheet("填写说明")
     guide.append(["字段", "填写要求"])
     guidance = [
         ["序号", "可选，用于排序；同一评分指标的多条评分维度记录可留空后续行"],
-        ["功能", "必填，例如：日程管理"],
+        ["场景", "每个场景对应独立工作表：AI学习、AI办公、AI生活、AI影像、AI社交；请在对应工作表填写。"],
+        ["功能", "必填，例如：日程管理；同名功能可分别存在于不同场景。"],
         ["智能等级", "必填，例如：L1、L2、L3；不同智能等级分别配置独立的评分指标和维度"],
         ["评分指标", "必填，例如：MOS评分；在同一功能和智能等级下定义"],
         ["评分维度", "必填，每个维度单独占一行；维度归属于对应的评分指标"],
         ["权重", "必填，同一功能、智能等级、评分指标下所有维度权重合计必须为100%"],
         ["评分规则", "必填，每个维度分别填写S/A/B/C/D五档，格式见下方示例"],
         ["评分规则示例", "S（90-100分）：完全符合\nA（75-89分）：基本符合\nB（60-74分）：部分符合\nC（30-59分）：明显不足\nD（0-29分）：未完成"],
-        ["注意", "不要添加小计或合计行；每个评分维度独立一行；可合并功能、智能等级、评分指标单元格，也可重复填写相同内容。旧模板中的“级别”“指标”“维度”“占比”列名仍可识别。"],
+        ["注意", "不要添加小计或合计行；每个评分维度独立一行；可合并功能、智能等级、评分指标单元格，也可重复填写相同内容。每个场景工作表使用相同列结构。旧版单表“评分规则”仍可导入并标记为未分类。"],
     ]
     for row in guidance:
         guide.append(row)
@@ -788,7 +821,8 @@ async def preview_rating_excel(
     _, parsed = await _read_rating_excel(file)
     return {
         "filename": file.filename or "",
-        "sheet_name": parsed["sheet_name"],
+        "sheet_name": parsed["sheet_name"], "sheet_names": parsed["sheet_names"],
+        "scenario_summary": parsed["scenario_summary"],
         "source_rows": parsed["source_rows"],
         "function_count": parsed["function_count"],
         "level_count": parsed["level_count"],
@@ -800,6 +834,8 @@ async def preview_rating_excel(
         # workbook, while the published rule browser uses server-side pagination.
         "indicators_preview": [
             {
+                "scenario_code": function["scenario_code"],
+                "scenario_name": SCENARIO_LABELS.get(function["scenario_code"], "未分类"),
                 "function_name": function["name"],
                 "level_code": indicator["level_code"],
                 "name": indicator["name"],
@@ -854,7 +890,7 @@ async def import_rating_excel(
 
     for f in parsed["content"]["functions"]:
         function = RatingFunction(
-            version_id=version.id, name=f["name"], description=f["description"],
+            version_id=version.id, scenario_code=f["scenario_code"], name=f["name"], description=f["description"],
             sort_order=f["sort_order"],
         )
         db.add(function)
