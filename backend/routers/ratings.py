@@ -257,11 +257,28 @@ async def replace_version_content(version_id: str, body: VersionContentInput,
     if version.status != "draft":
         raise HTTPException(409, "已发布版本不可修改，请创建新版本")
     # Replace the complete draft hierarchy atomically; IDs are regenerated.
-    old_functions = (await db.execute(select(RatingFunction.id).where(
+    old_function_ids = (await db.execute(select(RatingFunction.id).where(
         RatingFunction.version_id == version.id
     ))).scalars().all()
-    if old_functions:
-        await db.execute(delete(RatingFunction).where(RatingFunction.id.in_(old_functions)))
+    if old_function_ids:
+        old_indicator_ids = (await db.execute(select(RatingIndicator.id).where(
+            RatingIndicator.function_id.in_(old_function_ids)
+        ))).scalars().all()
+        if old_indicator_ids:
+            old_dimension_ids = (await db.execute(select(RatingDimension.id).where(
+                RatingDimension.indicator_id.in_(old_indicator_ids)
+            ))).scalars().all()
+            if old_dimension_ids:
+                await db.execute(delete(RatingDimensionGrade).where(
+                    RatingDimensionGrade.dimension_id.in_(old_dimension_ids)
+                ))
+                await db.execute(delete(RatingDimension).where(
+                    RatingDimension.id.in_(old_dimension_ids)
+                ))
+            await db.execute(delete(RatingIndicator).where(
+                RatingIndicator.id.in_(old_indicator_ids)
+            ))
+        await db.execute(delete(RatingFunction).where(RatingFunction.id.in_(old_function_ids)))
     for f in body.functions:
         fn = RatingFunction(version_id=version.id, name=f.name.strip(),
                             description=f.description.strip(), sort_order=f.sort_order)
