@@ -179,7 +179,7 @@ async def init_db():
                 )).fetchall()]
                 has_new_unique = has_new_unique or cols == ["version_id", "scenario_code", "name"]
                 has_old_unique = has_old_unique or cols == ["version_id", "name"]
-            if has_old_unique and not has_new_unique:
+            if has_old_unique:
                 temporary = "rating_functions_scenario_migration"
                 await conn.exec_driver_sql(f'DROP TABLE IF EXISTS "{temporary}"')
                 ddl = str(CreateTable(RatingFunction.__table__).compile(dialect=conn.dialect))
