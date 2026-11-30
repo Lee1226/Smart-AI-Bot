@@ -25,7 +25,7 @@ from db.rating_models import (
     RatingDimension, RatingDimensionGrade, TestCaseRatingBinding, AIQualityEvaluation,
 )
 from db.models import TestCase, TestSuite
-from core.rating_excel import (parse_rating_workbook, build_rating_workbook, RatingExcelError, SCENARIOS, SCENARIO_LABELS)
+from core.rating_excel import (parse_rating_workbook, build_rating_workbook, RatingExcelError, SCENARIOS, SCENARIO_LABELS, EXPORT_HEADERS)
 
 router = APIRouter(prefix="/api/ratings", tags=["AI ratings"])
 GRADE_ORDER = {"D": 0, "C": 1, "B": 2, "A": 3, "S": 4}
@@ -1120,14 +1120,14 @@ async def _read_rating_excel(file: UploadFile) -> tuple[bytes, dict]:
 async def download_rating_excel_template(request: Request):
     require_account_id(request)
     workbook = Workbook()
-    headers = ["序号", "功能", "智能等级", "评分指标", "评分维度", "权重", "评分规则"]
-    widths = [10, 22, 12, 22, 24, 12, 76]
+    headers = EXPORT_HEADERS
+    widths = [8, 22, 30, 12, 22, 30, 24, 30, 12, 76]
     for index, scene_name in enumerate(SCENARIOS):
         ws = workbook.active if index == 0 else workbook.create_sheet()
         ws.title = scene_name
         ws.append(headers)
         ws.freeze_panes = "A2"
-        ws.auto_filter.ref = "A1:G1"
+        ws.auto_filter.ref = "A1:J1"
         for column, width in enumerate(widths, start=1):
             ws.column_dimensions[get_column_letter(column)].width = width
         for cell in ws[1]:
