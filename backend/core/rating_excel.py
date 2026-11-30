@@ -204,9 +204,26 @@ def parse_rating_workbook(data: bytes) -> dict:
     row_errors: list[str] = []
     source_rows = 0
     processed_sheets: list[str] = []
-    scenario_counts: dict[str, dict[str, int]] = {}
 
     try:
+        # Recognize the legacy one-sheet format by its complete header, even
+        # when an older workbook used a product-specific sheet title.
+        candidates = []
+        for candidate in workbook.worksheets:
+            if candidate.title == "填写说明" or candidate.title in SCENARIOS:
+                continue
+            try:
+                _find_header(candidate)
+                candidates.append(candidate)
+            except RatingExcelError:
+                pass
+        has_scenario_sheet = any(ws.title in SCENARIOS for ws in workbook.worksheets)
+        if has_scenario_sheet and candidates:
+            raise RatingExcelError("工作簿不能同时包含场景工作表和未命名场景的旧评分工作表，请保留一种结构")
+        if not has_scenario_sheet and len(candidates) > 1:
+            raise RatingExcelError("旧版 Excel 只能包含一个评分数据工作表；如需多场景，请使用五个标准场景工作表")
+        legacy_candidate = candidates[0] if candidates else None
+
         # New workbooks: each scenario has its own sheet. The old single-sheet
         # layout remains importable and is deliberately marked unclassified.
         for ws in workbook.worksheets:
@@ -214,17 +231,10 @@ def parse_rating_workbook(data: bytes) -> dict:
                 continue
             if ws.title in SCENARIOS:
                 scenario_code = SCENARIOS[ws.title]
-            elif ws.title == LEGACY_SHEET_NAME:
+            elif ws.title == LEGACY_SHEET_NAME or ws is legacy_candidate:
                 scenario_code = UNCLASSIFIED_SCENARIO
             else:
-                try:
-                    _find_header(ws)
-                except RatingExcelError:
-                    continue
-                raise RatingExcelError(
-                    f"工作表「{ws.title}」包含评分表头，但不是受支持的场景名称。"
-                    f"请使用：{'、'.join(SCENARIOS)}；旧版单表名称为「{LEGACY_SHEET_NAME}」"
-                )
+                continue
 
             try:
                 header_row, columns = _find_header(ws)
@@ -235,14 +245,7 @@ def parse_rating_workbook(data: bytes) -> dict:
                     raise RatingExcelError(f"工作表「{ws.title}」未找到完整评分表头")
                 continue
             processed_sheets.append(ws.title)
-            before = source_rows
             source_rows += _parse_sheet(ws, scenario_code, header_row, columns, functions, row_errors)
-            scenario_counts[scenario_code] = {
-                "source_rows": source_rows - before,
-                "function_count": len([f for f in functions.values() if f["scenario_code"] == scenario_code]),
-                "indicator_count": sum(len(f["indicators"]) for f in functions.values()
-                                       if f["scenario_code"] == scenario_code),
-            }
     finally:
         workbook.close()
 
