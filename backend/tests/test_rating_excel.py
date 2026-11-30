@@ -3,7 +3,7 @@ from io import BytesIO
 from openpyxl import Workbook
 import pytest
 
-from core.rating_excel import parse_rating_workbook, RatingExcelError
+from core.rating_excel import parse_rating_workbook, build_rating_workbook, RatingExcelError
 
 
 SCENES = ("AI学习", "AI办公", "AI生活", "AI影像", "AI社交")
@@ -114,3 +114,35 @@ def test_parser_requires_exactly_the_five_scenario_sheets_and_guide():
     wb.save(output)
     with pytest.raises(RatingExcelError, match="缺少工作表"):
         parse_rating_workbook(output.getvalue())
+
+
+
+def test_exported_workbook_round_trips_all_scenarios_and_descriptions():
+    parsed = parse_rating_workbook(_workbook())
+    function = parsed["content"]["functions"][0]
+    function["description"] = "功能说明"
+    indicator = function["indicators"][0]
+    indicator["description"] = "指标说明"
+    indicator["dimensions"][0]["description"] = "维度说明"
+
+    restored = parse_rating_workbook(build_rating_workbook(parsed["content"]))
+    assert restored["sheet_names"] == list(SCENES)
+    assert restored["function_count"] == 1
+    restored_function = restored["content"]["functions"][0]
+    assert restored_function["description"] == "功能说明"
+    restored_indicator = restored_function["indicators"][0]
+    assert restored_indicator["description"] == "指标说明"
+    assert restored_indicator["dimensions"][0]["description"] == "维度说明"
+    assert [grade["code"] for grade in restored_indicator["dimensions"][0]["grades"]] == ["D", "C", "B", "A", "S"]
+
+
+def test_export_keeps_same_named_functions_in_distinct_scenario_sheets():
+    parsed = parse_rating_workbook(_workbook())
+    source = parsed["content"]["functions"][0]
+    second = {**source, "scenario_code": "ai_office"}
+    parsed["content"]["functions"].append(second)
+
+    restored = parse_rating_workbook(build_rating_workbook(parsed["content"]))
+    assert [(item["scenario_code"], item["name"]) for item in restored["content"]["functions"]] == [
+        ("ai_learning", "日程管理"), ("ai_office", "日程管理")
+    ]

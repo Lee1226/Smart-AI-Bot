@@ -6,7 +6,9 @@ from collections import OrderedDict
 from io import BytesIO
 from typing import Any
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
 
 SCENARIOS = {
     "AI学习": "ai_learning",
@@ -17,6 +19,8 @@ SCENARIOS = {
 }
 SCENARIO_LABELS = {code: name for name, code in SCENARIOS.items()}
 HEADERS = ["功能", "智能等级", "评分指标", "评分维度", "权重", "评分规则"]
+OPTIONAL_HEADERS = ["功能说明", "指标说明", "维度说明"]
+EXPORT_HEADERS = ["序号", "功能", "功能说明", "智能等级", "评分指标", "指标说明", "评分维度", "维度说明", "权重", "评分规则"]
 GRADE_LINE = re.compile(
     r"^\s*([SABCD])\s*[（(]\s*(\d+(?:\.\d+)?)\s*[-－~～至]\s*"
     r"(\d+(?:\.\d+)?)\s*分?\s*[）)]\s*[:：]\s*(.*?)\s*$",
@@ -124,14 +128,16 @@ def _parse_grade_rules(raw: str, row_num: int, sheet_name: str) -> tuple[float, 
 def _parse_sheet(ws, scenario_code: str, header_row: int, columns: dict[str, int],
                  functions: OrderedDict, row_errors: list[str]) -> int:
     _expand_merged_cells(ws)
-    current = {"功能": "", "智能等级": "", "评分指标": ""}
+    current = {"功能": "", "功能说明": "", "智能等级": "", "评分指标": "", "指标说明": "", "维度说明": ""}
     source_rows = 0
 
     for row_num in range(header_row + 1, ws.max_row + 1):
         values = {key: _text(ws.cell(row_num, col).value) for key, col in columns.items()}
+        for optional in OPTIONAL_HEADERS:
+            values.setdefault(optional, "")
         if not any(values.values()):
             continue
-        for key in ("功能", "智能等级", "评分指标"):
+        for key in ("功能", "功能说明", "智能等级", "评分指标", "指标说明", "维度说明"):
             if values[key]:
                 current[key] = values[key]
             elif current[key]:
@@ -159,14 +165,14 @@ def _parse_sheet(ws, scenario_code: str, header_row: int, columns: dict[str, int
 
         function_key = (scenario_code, function_name)
         function = functions.setdefault(function_key, {
-            "scenario_code": scenario_code, "name": function_name, "description": "",
+            "scenario_code": scenario_code, "name": function_name, "description": values.get("功能说明", ""),
             "sort_order": len(functions), "indicators": []
         })
         indicator = next((item for item in function["indicators"]
                           if item["level_code"] == level_code and item["name"] == indicator_name), None)
         if indicator is None:
             indicator = {
-                "level_code": level_code, "name": indicator_name, "description": "",
+                "level_code": level_code, "name": indicator_name, "description": values.get("指标说明", ""),
                 "sort_order": len(function["indicators"]), "dimensions": []
             }
             function["indicators"].append(indicator)
@@ -175,7 +181,7 @@ def _parse_sheet(ws, scenario_code: str, header_row: int, columns: dict[str, int
             row_errors.append(f"工作表「{ws.title}」第 {row_num} 行：评分指标「{indicator_name}」下评分维度「{dimension_name}」重复")
             continue
         indicator["dimensions"].append({
-            "name": dimension_name, "description": "", "weight_percent": weight,
+            "name": dimension_name, "description": values.get("维度说明", ""), "weight_percent": weight,
             "score_min": score_min, "score_max": score_max,
             "sort_order": len(indicator["dimensions"]), "grades": grades,
         })
@@ -258,3 +264,90 @@ def parse_rating_workbook(data: bytes) -> dict:
         "weight_errors": weight_errors,
         "content": content,
     }
+
+
+
+def _format_number(value: float) -> str:
+    return str(int(value)) if float(value).is_integer() else f"{value:g}"
+
+
+def build_rating_workbook(content: dict) -> bytes:
+    """Serialize a normalized rule hierarchy into the canonical five-sheet workbook."""
+    workbook = Workbook()
+    for index, (sheet_name, scenario_code) in enumerate(SCENARIOS.items()):
+        ws = workbook.active if index == 0 else workbook.create_sheet()
+        ws.title = sheet_name
+        ws.append(EXPORT_HEADERS)
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = "A1:J1"
+        widths = [8, 22, 30, 12, 22, 30, 24, 30, 12, 76]
+        for column, width in enumerate(widths, start=1):
+            ws.column_dimensions[get_column_letter(column)].width = width
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="24476B")
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws.row_dimensions[1].height = 26
+        serial = 0
+        scene_functions = (item for item in content.get("functions", [])
+                           if item.get("scenario_code") == scenario_code)
+        for function in sorted(scene_functions, key=lambda item: (item.get("sort_order", 0), item.get("name", ""))):
+            indicators = sorted(function.get("indicators", []),
+                                key=lambda item: (item.get("sort_order", 0), item.get("level_code", ""), item.get("name", "")))
+            for indicator in indicators:
+                dimensions = sorted(indicator.get("dimensions", []),
+                                    key=lambda item: (item.get("sort_order", 0), item.get("name", "")))
+                for dimension in dimensions:
+                    serial += 1
+                    grades = {grade["code"]: grade for grade in dimension.get("grades", [])}
+                    if set(grades) != {"S", "A", "B", "C", "D"}:
+                        raise RatingExcelError(f"维度「{dimension.get('name', '')}」必须包含 S/A/B/C/D 五档评分标准")
+                    grade_lines = []
+                    for code in ("S", "A", "B", "C", "D"):
+                        lower = float(grades[code]["min_score"])
+                        if code == "S":
+                            upper = float(dimension.get("score_max", 100))
+                        else:
+                            next_code = {"D": "C", "C": "B", "B": "A", "A": "S"}[code]
+                            upper = float(grades[next_code]["min_score"]) - 1
+                        grade_lines.append(
+                            f"{code}（{_format_number(lower)}-{_format_number(upper)}分）：{grades[code]['criteria']}"
+                        )
+                    ws.append([
+                        serial, function.get("name", ""), function.get("description", ""),
+                        indicator.get("level_code", ""), indicator.get("name", ""),
+                        indicator.get("description", ""), dimension.get("name", ""),
+                        dimension.get("description", ""), f"{dimension.get('weight_percent', 0)}%",
+                        "\n".join(grade_lines),
+                    ])
+        for row in ws.iter_rows(min_row=2):
+            for cell in row:
+                cell.alignment = Alignment(vertical="top", wrap_text=True)
+            ws.row_dimensions[row[0].row].height = 96
+
+    guide = workbook.create_sheet("填写说明")
+    guide.append(["字段", "填写要求"])
+    guidance = [
+        ["场景", "每个场景对应独立工作表：AI学习、AI办公、AI生活、AI影像、AI社交。"],
+        ["功能 / 功能说明", "填写功能名称及其说明；同名功能可分别存在于不同场景。"],
+        ["智能等级", "例如 L1、L2、L3；不同等级分别配置独立评分指标。"],
+        ["评分指标 / 指标说明", "填写指标名称及说明；同名指标在不同智能等级下独立存在。"],
+        ["评分维度 / 维度说明", "每个维度单独占一行，填写维度名称及说明。"],
+        ["权重", "同一评分指标下所有维度权重合计必须为 100%。"],
+        ["评分规则", "每个维度分别填写 S/A/B/C/D 五档评分区间和描述。"],
+        ["注意", "导出文件可直接重新导入；不要添加小计或合计行。空场景工作表也会保留。"],
+    ]
+    for row in guidance:
+        guide.append(row)
+    guide.column_dimensions["A"].width = 24
+    guide.column_dimensions["B"].width = 100
+    for cell in guide[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="24476B")
+    for row in guide.iter_rows(min_row=2):
+        for cell in row:
+            cell.alignment = Alignment(vertical="top", wrap_text=True)
+    output = BytesIO()
+    workbook.save(output)
+    workbook.close()
+    return output.getvalue()

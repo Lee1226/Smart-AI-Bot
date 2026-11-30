@@ -25,7 +25,7 @@ from db.rating_models import (
     RatingDimension, RatingDimensionGrade, TestCaseRatingBinding, AIQualityEvaluation,
 )
 from db.models import TestCase, TestSuite
-from core.rating_excel import (parse_rating_workbook, RatingExcelError, SCENARIOS, SCENARIO_LABELS)
+from core.rating_excel import (parse_rating_workbook, build_rating_workbook, RatingExcelError, SCENARIOS, SCENARIO_LABELS)
 
 router = APIRouter(prefix="/api/ratings", tags=["AI ratings"])
 GRADE_ORDER = {"D": 0, "C": 1, "B": 2, "A": 3, "S": 4}
@@ -332,6 +332,34 @@ async def create_version(rule_set_id: str, request: Request, db: AsyncSession = 
                                                 sort_order=grade.sort_order))
     await db.commit()
     return _version_out(new_version)
+
+
+
+@router.get("/versions/{version_id}/export")
+async def export_rating_version(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Export one immutable rule version using the canonical five-scenario workbook."""
+    version = await _owned_version(db, require_account_id(request), version_id)
+    detail = await _version_detail(db, version)
+    try:
+        data = build_rating_workbook({"functions": detail["functions"]})
+    except RatingExcelError as exc:
+        raise HTTPException(422, f"评分规则无法导出：{exc}") from exc
+    filename = f"ai_rating_rules_v{version.version}.xlsx"
+    return StreamingResponse(
+        BytesIO(data),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/rule-sets/{rule_set_id}/versions")
+async def list_rule_set_versions(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
+    versions = (await db.execute(
+        select(RatingRuleVersion).where(RatingRuleVersion.rule_set_id == rule_set.id)
+        .order_by(RatingRuleVersion.version.desc())
+    )).scalars().all()
+    return {"items": [_version_out(version) for version in versions]}
 
 
 @router.get("/versions/{version_id}/summary")
