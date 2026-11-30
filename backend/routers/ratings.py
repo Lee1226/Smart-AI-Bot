@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth.access import require_account_id, require_role
 from db.database import AsyncSessionLocal
 from db.rating_models import (
-    RatingRuleSet, RatingRuleVersion, RatingFunction, RatingIndicator,
+    RatingRuleSet, RatingRuleContent, RatingFunction, RatingIndicator,
     RatingDimension, RatingDimensionGrade, TestCaseRatingBinding, AIQualityEvaluation,
 )
 from db.models import TestCase, TestSuite
@@ -91,15 +91,15 @@ class FunctionInput(BaseModel):
     indicators: list[IndicatorInput] = Field(min_length=1)
 
 
-class VersionContentInput(BaseModel):
+class RuleContentInput(BaseModel):
     functions: list[FunctionInput] = Field(min_length=1)
 
 
-def _version_out(version):
+def _content_out(content):
     # Internal content row; lifecycle metadata is not exposed.
-    return {"id": version.id, "rule_set_id": version.rule_set_id,
-            "source_type": version.source_type, "source_filename": version.source_filename,
-            "created_at": version.created_at.isoformat()}
+    return {"id": content.id, "rule_set_id": content.rule_set_id,
+            "source_type": content.source_type, "source_filename": content.source_filename,
+            "created_at": content.created_at.isoformat()}
 
 
 async def _owned_rule_set(db, account_id: str, rule_set_id: str):
@@ -111,10 +111,10 @@ async def _owned_rule_set(db, account_id: str, rule_set_id: str):
     return row
 
 
-async def _owned_version(db, account_id: str, version_id: str):
+async def _owned_content(db, account_id: str, content_id: str):
     row = (await db.execute(
-        select(RatingRuleVersion).join(RatingRuleSet).where(
-            RatingRuleVersion.id == version_id, RatingRuleSet.account_id == account_id
+        select(RatingRuleContent).join(RatingRuleSet).where(
+            RatingRuleContent.id == content_id, RatingRuleSet.account_id == account_id
         )
     )).scalar_one_or_none()
     if not row:
@@ -122,9 +122,9 @@ async def _owned_version(db, account_id: str, version_id: str):
     return row
 
 
-async def _version_detail(db, version):
+async def _content_detail(db, content):
     functions = (await db.execute(select(RatingFunction).where(
-        RatingFunction.version_id == version.id
+        RatingFunction.content_id == content.id
     ).order_by(RatingFunction.scenario_code, RatingFunction.sort_order, RatingFunction.name))).scalars().all()
     result = []
     for function in functions:
@@ -157,7 +157,7 @@ async def _version_detail(db, version):
                        "scenario_name": SCENARIO_LABELS[function.scenario_code],
                        "name": function.name, "description": function.description,
                        "sort_order": function.sort_order, "indicators": indicator_rows})
-    return {**_version_out(version), "functions": result}
+    return {**_content_out(content), "functions": result}
 
 
 @router.get("/rule-sets")
@@ -184,9 +184,9 @@ async def list_rule_sets(
         .offset((page - 1) * page_size).limit(page_size))).scalars().all()
     output = []
     for row in rows:
-        content = (await db.execute(select(RatingRuleVersion).where(
-            RatingRuleVersion.rule_set_id == row.id
-        ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
+        content = (await db.execute(select(RatingRuleContent).where(
+            RatingRuleContent.rule_set_id == row.id
+        ).limit(1))).scalar_one_or_none()
         output.append({
             "id": row.id, "name": row.name, "description": row.description,
             "status": "inactive" if row.status in {"inactive", "archived"} else "active",
@@ -204,9 +204,9 @@ class RuleSetUpdate(BaseModel):
 @router.get("/rule-sets/{rule_set_id}")
 async def get_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
-    content = (await db.execute(select(RatingRuleVersion).where(
-        RatingRuleVersion.rule_set_id == rule_set.id
-    ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
+    content = (await db.execute(select(RatingRuleContent).where(
+        RatingRuleContent.rule_set_id == rule_set.id
+    ).limit(1))).scalar_one_or_none()
     return {
         "id": rule_set.id, "name": rule_set.name, "description": rule_set.description,
         "status": "inactive" if rule_set.status in {"inactive", "archived"} else "active",
@@ -239,7 +239,7 @@ async def update_rule_set(rule_set_id: str, body: RuleSetUpdate,
 
 @router.patch("/rule-sets/{rule_set_id}/disable")
 async def disable_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    """Disable a rule set for new evaluations without changing published versions or existing tasks."""
+    """Disable a rule set for new evaluations without changing published contents or existing tasks."""
     require_role(request, "owner", "admin")
     rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
     if rule_set.status in {"inactive", "archived"}:
@@ -252,7 +252,7 @@ async def disable_rule_set(rule_set_id: str, request: Request, db: AsyncSession 
 
 @router.patch("/rule-sets/{rule_set_id}/enable")
 async def enable_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    """Re-enable a rule set; all previously published versions become selectable again."""
+    """Re-enable a rule set; all previously published contents become selectable again."""
     require_role(request, "owner", "admin")
     rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
     if rule_set.status == "active":
@@ -283,24 +283,23 @@ async def copy_rule_set(rule_set_id: str, body: RuleSetCopy, request: Request,
     ))).scalar_one_or_none()
     if duplicate:
         raise HTTPException(409, "同一账户下已存在同名评分规则集")
-    source_content = (await db.execute(select(RatingRuleVersion).where(
-        RatingRuleVersion.rule_set_id == source.id
-    ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
+    source_content = (await db.execute(select(RatingRuleContent).where(
+        RatingRuleContent.rule_set_id == source.id
+    ).limit(1))).scalar_one_or_none()
     if not source_content:
         raise HTTPException(409, "原规则集没有可复制的规则内容")
     target = RatingRuleSet(account_id=account_id, name=name, description=source.description,
                            status=source.status)
     db.add(target)
     await db.flush()
-    target_content = RatingRuleVersion(rule_set_id=target.id, version=1, status="published",
-                                       source_type="copy")
+    target_content = RatingRuleContent(rule_set_id=target.id, source_type="copy")
     db.add(target_content)
     await db.flush()
     old_functions = (await db.execute(select(RatingFunction).where(
-        RatingFunction.version_id == source_content.id
+        RatingFunction.content_id == source_content.id
     ).order_by(RatingFunction.sort_order))).scalars().all()
     for old_fn in old_functions:
-        fn = RatingFunction(version_id=target_content.id, scenario_code=old_fn.scenario_code,
+        fn = RatingFunction(content_id=target_content.id, scenario_code=old_fn.scenario_code,
                             name=old_fn.name, description=old_fn.description,
                             sort_order=old_fn.sort_order)
         db.add(fn); await db.flush()
@@ -341,15 +340,15 @@ async def delete_rule_set(rule_set_id: str, request: Request, db: AsyncSession =
     require_role(request, "owner", "admin")
     account_id = require_account_id(request)
     rule_set = await _owned_rule_set(db, account_id, rule_set_id)
-    version_ids = (await db.execute(select(RatingRuleVersion.id).where(
-        RatingRuleVersion.rule_set_id == rule_set.id
+    content_ids = (await db.execute(select(RatingRuleContent.id).where(
+        RatingRuleContent.rule_set_id == rule_set.id
     ))).scalars().all()
-    if version_ids:
+    if content_ids:
         binding_count = (await db.execute(select(func.count(TestCaseRatingBinding.id)).where(
-            TestCaseRatingBinding.rule_version_id.in_(version_ids)
+            TestCaseRatingBinding.rule_content_id.in_(content_ids)
         ))).scalar_one()
         evaluation_count = (await db.execute(select(func.count(AIQualityEvaluation.id)).where(
-            AIQualityEvaluation.rule_version_id.in_(version_ids)
+            AIQualityEvaluation.rule_content_id.in_(content_ids)
         ))).scalar_one()
         if binding_count or evaluation_count:
             raise HTTPException(409, {
@@ -375,18 +374,18 @@ async def create_rule_set(body: RuleSetCreate, request: Request, db: AsyncSessio
     rule_set = RatingRuleSet(account_id=account_id, name=name, description=body.description.strip())
     db.add(rule_set)
     await db.flush()
-    content = RatingRuleVersion(rule_set_id=rule_set.id, version=1, status="published")
+    content = RatingRuleContent(rule_set_id=rule_set.id)
     db.add(content)
     await db.commit()
     return {"rule_set": {"id": rule_set.id, "name": rule_set.name, "description": rule_set.description},
             "content_id": content.id}
 
 
-@router.get("/content/{version_id}/export")
-async def export_rating_version(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+@router.get("/content/{content_id}/export")
+async def export_rating_content(content_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     """Export the current rule-set content using the canonical five-scenario workbook."""
-    version = await _owned_version(db, require_account_id(request), version_id)
-    detail = await _version_detail(db, version)
+    content = await _owned_content(db, require_account_id(request), content_id)
+    detail = await _content_detail(db, content)
     try:
         data = build_rating_workbook({"functions": detail["functions"]})
     except RatingExcelError as exc:
@@ -399,20 +398,20 @@ async def export_rating_version(version_id: str, request: Request, db: AsyncSess
     )
 
 
-@router.get("/content/{version_id}")
-async def get_version(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    version = await _owned_version(db, require_account_id(request), version_id)
-    return await _version_detail(db, version)
+@router.get("/content/{content_id}")
+async def get_content(content_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    content = await _owned_content(db, require_account_id(request), content_id)
+    return await _content_detail(db, content)
 
 
-@router.get("/content/{version_id}/functions")
-async def search_version_functions(
-    version_id: str, request: Request, q: str = "", scenario_code: str = "",
+@router.get("/content/{content_id}/functions")
+async def search_content_functions(
+    content_id: str, request: Request, q: str = "", scenario_code: str = "",
     page: int = 1, page_size: int = 20, db: AsyncSession = Depends(get_db),
 ):
-    version = await _owned_version(db, require_account_id(request), version_id)
+    content = await _owned_content(db, require_account_id(request), content_id)
     page, page_size = max(1, page), min(50, max(1, page_size))
-    query = select(RatingFunction).where(RatingFunction.version_id == version.id)
+    query = select(RatingFunction).where(RatingFunction.content_id == content.id)
     if scenario_code.strip():
         query = query.where(RatingFunction.scenario_code == scenario_code.strip())
     if q.strip():
@@ -426,9 +425,9 @@ async def search_version_functions(
         "page": page, "page_size": page_size, "total": total}
 
 
-@router.get("/content/{version_id}/indicators")
-async def list_version_indicators(
-    version_id: str,
+@router.get("/content/{content_id}/indicators")
+async def list_content_indicators(
+    content_id: str,
     request: Request,
     q: str = "",
     function_name: str = "",
@@ -440,13 +439,13 @@ async def list_version_indicators(
     db: AsyncSession = Depends(get_db),
 ):
     """Paginated indicator browser; dimensions and grade criteria are loaded on demand."""
-    version = await _owned_version(db, require_account_id(request), version_id)
+    content = await _owned_content(db, require_account_id(request), content_id)
     page = max(1, page)
     page_size = min(100, max(1, page_size))
 
     base = select(RatingIndicator.id).join(
         RatingFunction, RatingIndicator.function_id == RatingFunction.id
-    ).where(RatingFunction.version_id == version.id)
+    ).where(RatingFunction.content_id == content.id)
     if q.strip():
         term = f"%{q.strip()}%"
         base = base.where(
@@ -492,23 +491,23 @@ async def list_version_indicators(
                       for row in aggregate_rows}
 
     function_count = (await db.execute(
-        select(func.count(RatingFunction.id)).where(RatingFunction.version_id == version.id)
+        select(func.count(RatingFunction.id)).where(RatingFunction.content_id == content.id)
     )).scalar_one()
     indicator_count = (await db.execute(
         select(func.count(RatingIndicator.id))
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
-        .where(RatingFunction.version_id == version.id)
+        .where(RatingFunction.content_id == content.id)
     )).scalar_one()
     dimension_count = (await db.execute(
         select(func.count(RatingDimension.id))
         .join(RatingIndicator, RatingDimension.indicator_id == RatingIndicator.id)
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
-        .where(RatingFunction.version_id == version.id)
+        .where(RatingFunction.content_id == content.id)
     )).scalar_one()
     level_count = (await db.execute(
         select(func.count(func.distinct(RatingIndicator.level_code)))
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
-        .where(RatingFunction.version_id == version.id)
+        .where(RatingFunction.content_id == content.id)
     )).scalar_one()
     return {
         "items": [{
@@ -535,18 +534,18 @@ async def list_version_indicators(
     }
 
 
-@router.get("/content/{version_id}/indicators/{indicator_id}")
-async def get_version_indicator(
-    version_id: str,
+@router.get("/content/{content_id}/indicators/{indicator_id}")
+async def get_content_indicator(
+    content_id: str,
     indicator_id: str,
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    version = await _owned_version(db, require_account_id(request), version_id)
+    content = await _owned_content(db, require_account_id(request), content_id)
     row = (await db.execute(
         select(RatingIndicator, RatingFunction)
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
-        .where(RatingIndicator.id == indicator_id, RatingFunction.version_id == version.id)
+        .where(RatingIndicator.id == indicator_id, RatingFunction.content_id == content.id)
     )).one_or_none()
     if not row:
         raise HTTPException(404, "评分指标不存在")
@@ -581,21 +580,21 @@ async def get_version_indicator(
     }
 
 
-@router.get("/content/{version_id}/compare")
-async def compare_version_indicators(
-    version_id: str,
+@router.get("/content/{content_id}/compare")
+async def compare_content_indicators(
+    content_id: str,
     request: Request,
     function_id: str,
     indicator_name: str,
     db: AsyncSession = Depends(get_db),
 ):
     """Compare same-named indicators across levels within one function."""
-    version = await _owned_version(db, require_account_id(request), version_id)
+    content = await _owned_content(db, require_account_id(request), content_id)
     rows = (await db.execute(
         select(RatingIndicator.id)
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
         .where(
-            RatingFunction.version_id == version.id,
+            RatingFunction.content_id == content.id,
             RatingFunction.id == function_id,
             RatingIndicator.name == indicator_name,
         )
@@ -604,8 +603,8 @@ async def compare_version_indicators(
     comparisons = []
     for indicator_id in rows:
         # Reuse the same ownership and detail serialization path.
-        indicator = await get_version_indicator(
-            version_id, indicator_id, request, db
+        indicator = await get_content_indicator(
+            content_id, indicator_id, request, db
         )
         comparisons.append(indicator)
     return {
@@ -630,23 +629,23 @@ class IndicatorCreateInput(BaseModel):
     sort_order: int = 0
 
 
-@router.post("/content/{version_id}/functions", status_code=201)
+@router.post("/content/{content_id}/functions", status_code=201)
 async def create_rating_function(
-    version_id: str, body: FunctionCreateInput, request: Request,
+    content_id: str, body: FunctionCreateInput, request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
-    version = await _owned_version(db, require_account_id(request), version_id)
+    content = await _owned_content(db, require_account_id(request), content_id)
     name = body.name.strip()
     duplicate = (await db.execute(select(RatingFunction.id).where(
-        RatingFunction.version_id == version.id,
+        RatingFunction.content_id == content.id,
         RatingFunction.scenario_code == body.scenario_code,
         RatingFunction.name == name,
     ))).scalar_one_or_none()
     if duplicate:
         raise HTTPException(409, "该场景下已存在同名功能")
     function = RatingFunction(
-        version_id=version.id, scenario_code=body.scenario_code,
+        content_id=content.id, scenario_code=body.scenario_code,
         name=name, description=body.description.strip(), sort_order=body.sort_order,
     )
     db.add(function)
@@ -658,15 +657,15 @@ async def create_rating_function(
             "sort_order": function.sort_order}
 
 
-@router.post("/content/{version_id}/functions/{function_id}/indicators", status_code=201)
+@router.post("/content/{content_id}/functions/{function_id}/indicators", status_code=201)
 async def create_rating_indicator(
-    version_id: str, function_id: str, body: IndicatorCreateInput,
+    content_id: str, function_id: str, body: IndicatorCreateInput,
     request: Request, db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
-    version = await _owned_version(db, require_account_id(request), version_id)
+    content = await _owned_content(db, require_account_id(request), content_id)
     function = (await db.execute(select(RatingFunction).where(
-        RatingFunction.id == function_id, RatingFunction.version_id == version.id
+        RatingFunction.id == function_id, RatingFunction.content_id == content.id
     ))).scalar_one_or_none()
     if not function:
         raise HTTPException(404, "功能不存在")
@@ -689,16 +688,16 @@ async def create_rating_indicator(
             "description": indicator.description, "sort_order": indicator.sort_order}
 
 
-@router.post("/content/{version_id}/indicators/{indicator_id}/dimensions", status_code=201)
+@router.post("/content/{content_id}/indicators/{indicator_id}/dimensions", status_code=201)
 async def create_rating_dimension(
-    version_id: str, indicator_id: str, body: DimensionInput,
+    content_id: str, indicator_id: str, body: DimensionInput,
     request: Request, db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
-    version = await _owned_version(db, require_account_id(request), version_id)
+    content = await _owned_content(db, require_account_id(request), content_id)
     indicator = (await db.execute(select(RatingIndicator)
         .join(RatingFunction)
-        .where(RatingIndicator.id == indicator_id, RatingFunction.version_id == version.id)
+        .where(RatingIndicator.id == indicator_id, RatingFunction.content_id == content.id)
     )).scalar_one_or_none()
     if not indicator:
         raise HTTPException(404, "评分指标不存在")
@@ -742,20 +741,20 @@ class IndicatorUpdateInput(BaseModel):
     sort_order: int = 0
 
 
-@router.patch("/content/{version_id}/functions/{function_id}")
+@router.patch("/content/{content_id}/functions/{function_id}")
 async def update_rating_function(
-    version_id: str, function_id: str, body: FunctionUpdateInput,
+    content_id: str, function_id: str, body: FunctionUpdateInput,
     request: Request, db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
-    version = await _owned_version(db, require_account_id(request), version_id)
+    content = await _owned_content(db, require_account_id(request), content_id)
     function = (await db.execute(select(RatingFunction).where(
-        RatingFunction.id == function_id, RatingFunction.version_id == version.id
+        RatingFunction.id == function_id, RatingFunction.content_id == content.id
     ))).scalar_one_or_none()
     if not function:
         raise HTTPException(404, "功能不存在")
     duplicate = (await db.execute(select(RatingFunction.id).where(
-        RatingFunction.version_id == version.id,
+        RatingFunction.content_id == content.id,
         RatingFunction.scenario_code == body.scenario_code,
         RatingFunction.name == body.name.strip(),
         RatingFunction.id != function.id,
@@ -773,16 +772,16 @@ async def update_rating_function(
             "sort_order": function.sort_order}
 
 
-@router.patch("/content/{version_id}/indicators/{indicator_id}")
+@router.patch("/content/{content_id}/indicators/{indicator_id}")
 async def update_rating_indicator(
-    version_id: str, indicator_id: str, body: IndicatorUpdateInput,
+    content_id: str, indicator_id: str, body: IndicatorUpdateInput,
     request: Request, db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
-    version = await _owned_version(db, require_account_id(request), version_id)
+    content = await _owned_content(db, require_account_id(request), content_id)
     row = (await db.execute(select(RatingIndicator, RatingFunction)
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
-        .where(RatingIndicator.id == indicator_id, RatingFunction.version_id == version.id)
+        .where(RatingIndicator.id == indicator_id, RatingFunction.content_id == content.id)
     )).one_or_none()
     if not row:
         raise HTTPException(404, "评分指标不存在")
@@ -805,18 +804,18 @@ async def update_rating_indicator(
             "description": indicator.description, "sort_order": indicator.sort_order}
 
 
-@router.put("/content/{version_id}/dimensions/{dimension_id}")
+@router.put("/content/{content_id}/dimensions/{dimension_id}")
 async def replace_rating_dimension(
-    version_id: str, dimension_id: str, body: DimensionInput,
+    content_id: str, dimension_id: str, body: DimensionInput,
     request: Request, db: AsyncSession = Depends(get_db),
 ):
-    """Update one dimension and its five grade criteria without replacing the version."""
+    """Update one dimension and its five grade criteria without replacing the content."""
     require_role(request, "owner", "admin")
-    version = await _owned_version(db, require_account_id(request), version_id)
+    content = await _owned_content(db, require_account_id(request), content_id)
     row = (await db.execute(select(RatingDimension, RatingIndicator, RatingFunction)
         .join(RatingIndicator, RatingDimension.indicator_id == RatingIndicator.id)
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
-        .where(RatingDimension.id == dimension_id, RatingFunction.version_id == version.id)
+        .where(RatingDimension.id == dimension_id, RatingFunction.content_id == content.id)
     )).one_or_none()
     if not row:
         raise HTTPException(404, "评分维度不存在")
@@ -849,15 +848,15 @@ async def replace_rating_dimension(
             "score_min": float(dimension.score_min), "score_max": float(dimension.score_max)}
 
 
-@router.delete("/content/{version_id}/functions/{function_id}")
+@router.delete("/content/{content_id}/functions/{function_id}")
 async def delete_rating_function(
-    version_id: str, function_id: str, request: Request,
+    content_id: str, function_id: str, request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
-    version = await _owned_version(db, require_account_id(request), version_id)
+    content = await _owned_content(db, require_account_id(request), content_id)
     function = (await db.execute(select(RatingFunction).where(
-        RatingFunction.id == function_id, RatingFunction.version_id == version.id
+        RatingFunction.id == function_id, RatingFunction.content_id == content.id
     ))).scalar_one_or_none()
     if not function:
         raise HTTPException(404, "功能不存在")
@@ -866,15 +865,15 @@ async def delete_rating_function(
     return {"deleted": True}
 
 
-@router.delete("/content/{version_id}/indicators/{indicator_id}")
+@router.delete("/content/{content_id}/indicators/{indicator_id}")
 async def delete_rating_indicator(
-    version_id: str, indicator_id: str, request: Request,
+    content_id: str, indicator_id: str, request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
-    version = await _owned_version(db, require_account_id(request), version_id)
+    content = await _owned_content(db, require_account_id(request), content_id)
     indicator = (await db.execute(select(RatingIndicator).join(RatingFunction)
-        .where(RatingIndicator.id == indicator_id, RatingFunction.version_id == version.id)
+        .where(RatingIndicator.id == indicator_id, RatingFunction.content_id == content.id)
     )).scalar_one_or_none()
     if not indicator:
         raise HTTPException(404, "评分指标不存在")
@@ -883,16 +882,16 @@ async def delete_rating_indicator(
     return {"deleted": True}
 
 
-@router.delete("/content/{version_id}/dimensions/{dimension_id}")
+@router.delete("/content/{content_id}/dimensions/{dimension_id}")
 async def delete_rating_dimension(
-    version_id: str, dimension_id: str, request: Request,
+    content_id: str, dimension_id: str, request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
-    version = await _owned_version(db, require_account_id(request), version_id)
+    content = await _owned_content(db, require_account_id(request), content_id)
     dimension = (await db.execute(select(RatingDimension)
         .join(RatingIndicator).join(RatingFunction)
-        .where(RatingDimension.id == dimension_id, RatingFunction.version_id == version.id)
+        .where(RatingDimension.id == dimension_id, RatingFunction.content_id == content.id)
     )).scalar_one_or_none()
     if not dimension:
         raise HTTPException(404, "评分维度不存在")
@@ -902,7 +901,7 @@ async def delete_rating_dimension(
 
 
 class BindingInput(BaseModel):
-    rule_version_id: str
+    rule_content_id: str
     indicator_id: str
     is_primary: bool = False
     enabled: bool = True
@@ -924,7 +923,7 @@ async def list_case_bindings(test_case_id: str, request: Request, db: AsyncSessi
                TestCaseRatingBinding.test_case_id == case.id)
     )).all()
     return [{
-        "id": binding.id, "rule_version_id": binding.rule_version_id,
+        "id": binding.id, "rule_content_id": binding.rule_content_id,
         "indicator_id": binding.indicator_id, "is_primary": binding.is_primary,
         "enabled": binding.enabled, "scenario_code": function.scenario_code,
         "scenario_name": SCENARIO_LABELS[function.scenario_code],
@@ -945,23 +944,23 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
         raise HTTPException(404, "测试用例不存在")
     if len({b.indicator_id for b in bindings}) != len(bindings):
         raise HTTPException(422, "同一用例不能重复关联相同评分指标")
-    if len({b.rule_version_id for b in bindings}) > 1:
+    if len({b.rule_content_id for b in bindings}) > 1:
         raise HTTPException(422, "同一个用例的评分指标必须来自同一个规则版本")
     if sum(1 for b in bindings if b.is_primary) > 1:
         raise HTTPException(422, "一个用例最多只能有一个主评分指标")
     for binding in bindings:
-        version = await _owned_version(db, account_id, binding.rule_version_id)
-        rule_set = await _owned_rule_set(db, account_id, version.rule_set_id)
-        current_content = (await db.execute(select(RatingRuleVersion.id).where(
-            RatingRuleVersion.rule_set_id == rule_set.id
-        ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
-        if current_content != version.id:
+        content = await _owned_content(db, account_id, binding.rule_content_id)
+        rule_set = await _owned_rule_set(db, account_id, content.rule_set_id)
+        current_content = (await db.execute(select(RatingRuleContent.id).where(
+            RatingRuleContent.rule_set_id == rule_set.id
+        ).limit(1))).scalar_one_or_none()
+        if current_content != content.id:
             raise HTTPException(422, "只能关联规则集当前的评分规则内容")
         if rule_set.status != "active":
             raise HTTPException(422, "已停用的评分规则集不能新增或修改用例关联；历史关联不受影响")
         indicator = (await db.execute(select(RatingIndicator).join(RatingFunction).where(
             RatingIndicator.id == binding.indicator_id,
-            RatingFunction.version_id == version.id
+            RatingFunction.content_id == content.id
         ))).scalar_one_or_none()
         if not indicator:
             raise HTTPException(422, "评分指标不属于指定的评分规则版本")
@@ -970,7 +969,7 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
         TestCaseRatingBinding.test_case_id == case.id
     ))
     rows = [TestCaseRatingBinding(account_id=account_id, test_case_id=case.id,
-                                  rule_version_id=b.rule_version_id, indicator_id=b.indicator_id,
+                                  rule_content_id=b.rule_content_id, indicator_id=b.indicator_id,
                                   is_primary=b.is_primary, enabled=b.enabled) for b in bindings]
     db.add_all(rows)
     await db.commit()
@@ -982,7 +981,7 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
                TestCaseRatingBinding.test_case_id == case.id)
     )).all()
     return [{
-        "id": binding.id, "rule_version_id": binding.rule_version_id,
+        "id": binding.id, "rule_content_id": binding.rule_content_id,
         "indicator_id": binding.indicator_id, "is_primary": binding.is_primary,
         "enabled": binding.enabled, "scenario_code": function.scenario_code,
         "scenario_name": SCENARIO_LABELS[function.scenario_code],
@@ -1009,7 +1008,7 @@ async def _read_rating_excel(file: UploadFile) -> tuple[bytes, dict]:
     except RatingExcelError as exc:
         raise HTTPException(422, str(exc)) from exc
     try:
-        VersionContentInput.model_validate(parsed["content"])
+        RuleContentInput.model_validate(parsed["content"])
     except Exception as exc:
         raise HTTPException(422, f"Excel 结构校验失败：{exc}") from exc
     return data, parsed
@@ -1139,17 +1138,17 @@ async def import_rating_excel(
     )
     db.add(rule_set)
     await db.flush()
-    version = RatingRuleVersion(
-        rule_set_id=rule_set.id, version=1, status="published",
+    content = RatingRuleContent(
+        rule_set_id=rule_set.id,
         source_type="excel", source_filename=(file.filename or "")[:255],
         content_hash=hashlib.sha256(data).hexdigest(),
     )
-    db.add(version)
+    db.add(content)
     await db.flush()
 
     for f in parsed["content"]["functions"]:
         function = RatingFunction(
-            version_id=version.id, scenario_code=f["scenario_code"], name=f["name"], description=f["description"],
+            content_id=content.id, scenario_code=f["scenario_code"], name=f["name"], description=f["description"],
             sort_order=f["sort_order"],
         )
         db.add(function)
@@ -1176,10 +1175,10 @@ async def import_rating_excel(
                         sort_order=g["sort_order"],
                     ))
     await db.commit()
-    await db.refresh(version)
+    await db.refresh(content)
     return {
         "rule_set": {"id": rule_set.id, "name": rule_set.name, "description": rule_set.description},
-        "content_id": version.id,
+        "content_id": content.id,
         "import_summary": {
             "sheet_names": parsed["sheet_names"],
             "scenario_summary": parsed["scenario_summary"],
