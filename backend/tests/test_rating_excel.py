@@ -90,3 +90,50 @@ def test_parser_rejects_missing_grade_band():
     wb.save(output)
     with pytest.raises(RatingExcelError, match="缺少等级"):
         parse_rating_workbook(output.getvalue())
+
+
+def _scenario_workbook():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "AI学习"
+    for scene in ("AI学习", "AI办公", "AI生活", "AI影像", "AI社交"):
+        sheet = wb[scene] if scene in wb.sheetnames else wb.create_sheet(scene)
+        sheet.append(["序号", "功能", "智能等级", "评分指标", "评分维度", "权重", "评分规则"])
+    wb["AI学习"].append([1, "语音助手", "L2", "响应质量", "准确性", "100%", _grade_text()])
+    wb["AI办公"].append([1, "语音助手", "L2", "响应质量", "准确性", "100%", _grade_text()])
+    wb.create_sheet("填写说明").append(["字段", "填写要求"])
+    output = BytesIO()
+    wb.save(output)
+    return output.getvalue()
+
+
+def test_scenario_sheets_keep_same_named_functions_separate():
+    parsed = parse_rating_workbook(_scenario_workbook())
+    functions = parsed["content"]["functions"]
+    assert parsed["function_count"] == 2
+    assert [(item["scenario_code"], item["name"]) for item in functions] == [
+        ("ai_learning", "语音助手"), ("ai_office", "语音助手")
+    ]
+    assert len(parsed["scenario_summary"]) == 5
+    assert parsed["scenario_summary"][0]["function_count"] == 1
+    assert parsed["scenario_summary"][1]["function_count"] == 1
+
+
+def test_legacy_named_sheet_is_imported_as_unclassified():
+    parsed = parse_rating_workbook(_workbook())
+    function = parsed["content"]["functions"][0]
+    assert function["scenario_code"] == "unclassified"
+    assert parsed["scenario_summary"][-1]["scenario_name"] == "未分类"
+
+
+def test_scenario_workbook_rejects_extra_legacy_data_sheet():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "AI学习"
+    ws.append(["序号", "功能", "智能等级", "评分指标", "评分维度", "权重", "评分规则"])
+    old = wb.create_sheet("评分规则")
+    old.append(["序号", "功能", "智能等级", "评分指标", "评分维度", "权重", "评分规则"])
+    output = BytesIO()
+    wb.save(output)
+    with pytest.raises(RatingExcelError, match="不能同时包含场景工作表"):
+        parse_rating_workbook(output.getvalue())
