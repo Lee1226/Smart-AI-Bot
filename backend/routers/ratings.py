@@ -1,4 +1,4 @@
-"""Account-scoped APIs for versioned AI rating rules.
+"""Account-scoped APIs for AI rating rule sets.
 
 This phase manages rules and explicit TestCase bindings only. Evaluation execution
 is intentionally introduced after evidence extraction has been validated.
@@ -96,13 +96,10 @@ class VersionContentInput(BaseModel):
 
 
 def _version_out(version):
-    return {
-        "id": version.id, "rule_set_id": version.rule_set_id,
-        "version": version.version, "status": version.status,
-        "source_type": version.source_type, "source_filename": version.source_filename,
-        "created_at": version.created_at.isoformat(),
-        "published_at": version.published_at.isoformat() if version.published_at else None,
-    }
+    # Internal content row; lifecycle metadata is not exposed.
+    return {"id": version.id, "rule_set_id": version.rule_set_id,
+            "source_type": version.source_type, "source_filename": version.source_filename,
+            "created_at": version.created_at.isoformat()}
 
 
 async def _owned_rule_set(db, account_id: str, rule_set_id: str):
@@ -123,17 +120,6 @@ async def _owned_version(db, account_id: str, version_id: str):
     if not row:
         raise HTTPException(404, "评分规则版本不存在")
     return row
-
-
-async def _require_active_rule_set_for_version(db, version):
-    rule_set = (await db.execute(select(RatingRuleSet).where(
-        RatingRuleSet.id == version.rule_set_id
-    ))).scalar_one_or_none()
-    if not rule_set:
-        raise HTTPException(404, "评分规则集不存在")
-    if rule_set.status not in {"active"}:
-        raise HTTPException(409, "已停用的评分规则集不可修改或发布，请先重新启用")
-    return rule_set
 
 
 async def _version_detail(db, version):
@@ -198,13 +184,14 @@ async def list_rule_sets(
         .offset((page - 1) * page_size).limit(page_size))).scalars().all()
     output = []
     for row in rows:
-        latest = (await db.execute(select(RatingRuleVersion).where(
+        content = (await db.execute(select(RatingRuleVersion).where(
             RatingRuleVersion.rule_set_id == row.id
         ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
         output.append({
-            "id": row.id, "name": row.name, "description": row.description, "status": "inactive" if row.status in {"inactive", "archived"} else "active",
+            "id": row.id, "name": row.name, "description": row.description,
+            "status": "inactive" if row.status in {"inactive", "archived"} else "active",
             "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat(),
-            "latest_version": _version_out(latest) if latest else None,
+            "content_id": content.id if content else None,
         })
     return {"items": output, "page": page, "page_size": page_size, "total": total}
 
@@ -217,14 +204,14 @@ class RuleSetUpdate(BaseModel):
 @router.get("/rule-sets/{rule_set_id}")
 async def get_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
-    latest = (await db.execute(select(RatingRuleVersion).where(
+    content = (await db.execute(select(RatingRuleVersion).where(
         RatingRuleVersion.rule_set_id == rule_set.id
     ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
     return {
         "id": rule_set.id, "name": rule_set.name, "description": rule_set.description,
-        "status": "inactive" if rule_set.status in {"inactive", "archived"} else "active", "created_at": rule_set.created_at.isoformat(),
-        "updated_at": rule_set.updated_at.isoformat(),
-        "latest_version": _version_out(latest) if latest else None,
+        "status": "inactive" if rule_set.status in {"inactive", "archived"} else "active",
+        "created_at": rule_set.created_at.isoformat(), "updated_at": rule_set.updated_at.isoformat(),
+        "content_id": content.id if content else None,
     }
 
 
@@ -234,8 +221,6 @@ async def update_rule_set(rule_set_id: str, body: RuleSetUpdate,
     require_role(request, "owner", "admin")
     account_id = require_account_id(request)
     rule_set = await _owned_rule_set(db, account_id, rule_set_id)
-    if rule_set.status != "active":
-        raise HTTPException(409, "已停用的评分规则集不可编辑，请先重新启用")
     name = body.name.strip()
     if not name:
         raise HTTPException(422, "评分规则集名称不能为空")
@@ -278,6 +263,79 @@ async def enable_rule_set(rule_set_id: str, request: Request, db: AsyncSession =
     return {"id": rule_set.id, "status": "active"}
 
 
+
+
+class RuleSetCopy(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+
+
+@router.post("/rule-sets/{rule_set_id}/copy", status_code=201)
+async def copy_rule_set(rule_set_id: str, body: RuleSetCopy, request: Request,
+                        db: AsyncSession = Depends(get_db)):
+    require_role(request, "owner", "admin")
+    account_id = require_account_id(request)
+    source = await _owned_rule_set(db, account_id, rule_set_id)
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "评分规则集名称不能为空")
+    duplicate = (await db.execute(select(RatingRuleSet.id).where(
+        RatingRuleSet.account_id == account_id, RatingRuleSet.name == name
+    ))).scalar_one_or_none()
+    if duplicate:
+        raise HTTPException(409, "同一账户下已存在同名评分规则集")
+    source_content = (await db.execute(select(RatingRuleVersion).where(
+        RatingRuleVersion.rule_set_id == source.id
+    ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
+    if not source_content:
+        raise HTTPException(409, "原规则集没有可复制的规则内容")
+    target = RatingRuleSet(account_id=account_id, name=name, description=source.description,
+                           status=source.status)
+    db.add(target)
+    await db.flush()
+    target_content = RatingRuleVersion(rule_set_id=target.id, version=1, status="published",
+                                       source_type="copy")
+    db.add(target_content)
+    await db.flush()
+    old_functions = (await db.execute(select(RatingFunction).where(
+        RatingFunction.version_id == source_content.id
+    ).order_by(RatingFunction.sort_order))).scalars().all()
+    for old_fn in old_functions:
+        fn = RatingFunction(version_id=target_content.id, scenario_code=old_fn.scenario_code,
+                            name=old_fn.name, description=old_fn.description,
+                            sort_order=old_fn.sort_order)
+        db.add(fn); await db.flush()
+        old_inds = (await db.execute(select(RatingIndicator).where(
+            RatingIndicator.function_id == old_fn.id
+        ).order_by(RatingIndicator.sort_order))).scalars().all()
+        for old_ind in old_inds:
+            ind = RatingIndicator(function_id=fn.id, level_code=old_ind.level_code,
+                                  name=old_ind.name, description=old_ind.description,
+                                  sort_order=old_ind.sort_order)
+            db.add(ind); await db.flush()
+            old_dims = (await db.execute(select(RatingDimension).where(
+                RatingDimension.indicator_id == old_ind.id
+            ).order_by(RatingDimension.sort_order))).scalars().all()
+            for old_dim in old_dims:
+                dim = RatingDimension(indicator_id=ind.id, name=old_dim.name,
+                                      description=old_dim.description,
+                                      weight_percent=old_dim.weight_percent,
+                                      score_min=old_dim.score_min, score_max=old_dim.score_max,
+                                      sort_order=old_dim.sort_order)
+                db.add(dim); await db.flush()
+                old_grades = (await db.execute(select(RatingDimensionGrade).where(
+                    RatingDimensionGrade.dimension_id == old_dim.id
+                ).order_by(RatingDimensionGrade.sort_order))).scalars().all()
+                for grade in old_grades:
+                    db.add(RatingDimensionGrade(
+                        dimension_id=dim.id, grade_code=grade.grade_code,
+                        min_score=grade.min_score, criteria=grade.criteria,
+                        sort_order=grade.sort_order,
+                    ))
+    await db.commit()
+    return {"rule_set": {"id": target.id, "name": target.name,
+                         "description": target.description, "status": target.status},
+            "content_id": target_content.id}
+
 @router.delete("/rule-sets/{rule_set_id}")
 async def delete_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     require_role(request, "owner", "admin")
@@ -317,83 +375,23 @@ async def create_rule_set(body: RuleSetCreate, request: Request, db: AsyncSessio
     rule_set = RatingRuleSet(account_id=account_id, name=name, description=body.description.strip())
     db.add(rule_set)
     await db.flush()
-    version = RatingRuleVersion(rule_set_id=rule_set.id, version=1, status="draft")
-    db.add(version)
+    content = RatingRuleVersion(rule_set_id=rule_set.id, version=1, status="published")
+    db.add(content)
     await db.commit()
     return {"rule_set": {"id": rule_set.id, "name": rule_set.name, "description": rule_set.description},
-            "version": _version_out(version)}
+            "content_id": content.id}
 
 
-@router.post("/rule-sets/{rule_set_id}/versions", status_code=201)
-async def create_version(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    require_role(request, "owner", "admin")
-    rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
-    if rule_set.status != "active":
-        raise HTTPException(409, "已停用的评分规则集不能创建新版本，请先重新启用")
-    existing_draft = (await db.execute(select(RatingRuleVersion.id).where(
-        RatingRuleVersion.rule_set_id == rule_set.id,
-        RatingRuleVersion.status == "draft",
-    ).limit(1))).scalar_one_or_none()
-    if existing_draft:
-        raise HTTPException(409, "当前已有草稿版本，请先完成发布或删除草稿")
-    latest = (await db.execute(select(RatingRuleVersion).where(
-        RatingRuleVersion.rule_set_id == rule_set.id
-    ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
-    if not latest or latest.status not in {"published", "withdrawn"}:
-        raise HTTPException(409, "只有已发布版本可以作为新版本的复制来源")
-    new_version = RatingRuleVersion(
-        rule_set_id=rule_set.id, version=latest.version + 1,
-        status="draft", source_type="manual",
-    )
-    db.add(new_version)
-    await db.flush()
-    # Copy the latest immutable hierarchy into an editable draft with new identities.
-    old_functions = (await db.execute(select(RatingFunction).where(
-        RatingFunction.version_id == latest.id
-    ).order_by(RatingFunction.sort_order))).scalars().all()
-    for old_fn in old_functions:
-        fn = RatingFunction(version_id=new_version.id, scenario_code=old_fn.scenario_code, name=old_fn.name,
-                            description=old_fn.description, sort_order=old_fn.sort_order)
-        db.add(fn); await db.flush()
-        old_inds = (await db.execute(select(RatingIndicator).where(
-            RatingIndicator.function_id == old_fn.id
-        ).order_by(RatingIndicator.sort_order))).scalars().all()
-        for old_ind in old_inds:
-            ind = RatingIndicator(function_id=fn.id, level_code=old_ind.level_code,
-                                  name=old_ind.name, description=old_ind.description,
-                                  sort_order=old_ind.sort_order)
-            db.add(ind); await db.flush()
-            old_dims = (await db.execute(select(RatingDimension).where(
-                RatingDimension.indicator_id == old_ind.id
-            ).order_by(RatingDimension.sort_order))).scalars().all()
-            for old_dim in old_dims:
-                dim = RatingDimension(indicator_id=ind.id, name=old_dim.name,
-                                      description=old_dim.description, weight_percent=old_dim.weight_percent,
-                                      score_min=old_dim.score_min, score_max=old_dim.score_max,
-                                      sort_order=old_dim.sort_order)
-                db.add(dim); await db.flush()
-                old_grades = (await db.execute(select(RatingDimensionGrade).where(
-                    RatingDimensionGrade.dimension_id == old_dim.id
-                ).order_by(RatingDimensionGrade.sort_order))).scalars().all()
-                for grade in old_grades:
-                    db.add(RatingDimensionGrade(dimension_id=dim.id, grade_code=grade.grade_code,
-                                                min_score=grade.min_score, criteria=grade.criteria,
-                                                sort_order=grade.sort_order))
-    await db.commit()
-    return _version_out(new_version)
-
-
-
-@router.get("/versions/{version_id}/export")
+@router.get("/content/{version_id}/export")
 async def export_rating_version(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    """Export one immutable rule version using the canonical five-scenario workbook."""
+    """Export the current rule-set content using the canonical five-scenario workbook."""
     version = await _owned_version(db, require_account_id(request), version_id)
     detail = await _version_detail(db, version)
     try:
         data = build_rating_workbook({"functions": detail["functions"]})
     except RatingExcelError as exc:
         raise HTTPException(422, f"评分规则无法导出：{exc}") from exc
-    filename = f"ai_rating_rules_v{version.version}.xlsx"
+    filename = "ai_rating_rules.xlsx"
     return StreamingResponse(
         BytesIO(data),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -401,190 +399,13 @@ async def export_rating_version(version_id: str, request: Request, db: AsyncSess
     )
 
 
-@router.patch("/versions/{version_id}/withdraw")
-async def withdraw_published_version(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    """Withdraw any published version independently; preserve immutable referenced versions."""
-    require_role(request, "owner", "admin")
-    version = await _owned_version(db, require_account_id(request), version_id)
-    if version.status not in {"published", "withdrawn"}:
-        raise HTTPException(409, "只有已发布或已撤回的版本可以执行此操作")
-    rule_set = (await db.execute(select(RatingRuleSet).where(
-        RatingRuleSet.id == version.rule_set_id
-    ))).scalar_one_or_none()
-    if not rule_set:
-        raise HTTPException(404, "评分规则集不存在")
-    if rule_set.status != "active":
-        raise HTTPException(409, "已停用的评分规则集不能撤回发布，请先重新启用")
-    # Every published version can be withdrawn independently, regardless of
-    # whether newer versions or another draft already exist.
-    binding_count = (await db.execute(select(func.count(TestCaseRatingBinding.id)).where(
-        TestCaseRatingBinding.rule_version_id == version.id
-    ))).scalar_one()
-    evaluation_count = (await db.execute(select(func.count(AIQualityEvaluation.id)).where(
-        AIQualityEvaluation.rule_version_id == version.id
-    ))).scalar_one()
-    other_draft = (await db.execute(select(RatingRuleVersion.id).where(
-        RatingRuleVersion.rule_set_id == rule_set.id,
-        RatingRuleVersion.status == "draft",
-        RatingRuleVersion.id != version.id,
-    ).limit(1))).scalar_one_or_none()
-
-    # If the version has been referenced, or another draft already occupies
-    # the editable slot, keep this version withdrawn and immutable. Otherwise
-    # an unused version can safely return to draft for direct editing.
-    if version.status == "withdrawn":
-        if binding_count or evaluation_count:
-            raise HTTPException(409, "该版本已有测试用例或评分记录，必须保持只读；请基于该版本创建新草稿")
-        if other_draft:
-            raise HTTPException(409, "当前已有其他草稿，请先完成该草稿")
-        version.status = "draft"
-        version.published_at = None
-    elif binding_count or evaluation_count or other_draft:
-        version.status = "withdrawn"
-    else:
-        version.status = "draft"
-        version.published_at = None
-    rule_set.updated_at = datetime.utcnow()
-    await db.commit()
-    return _version_out(version)
-
-
-@router.get("/rule-sets/{rule_set_id}/versions")
-async def list_rule_set_versions(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
-    versions = (await db.execute(
-        select(RatingRuleVersion).where(RatingRuleVersion.rule_set_id == rule_set.id)
-        .order_by(RatingRuleVersion.version.desc())
-    )).scalars().all()
-    return {"items": [_version_out(version) for version in versions]}
-
-
-@router.get("/versions/{version_id}/summary")
-async def get_version_summary(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    version = await _owned_version(db, require_account_id(request), version_id)
-    return _version_out(version)
-
-
-@router.get("/versions/{version_id}")
+@router.get("/content/{version_id}")
 async def get_version(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     version = await _owned_version(db, require_account_id(request), version_id)
     return await _version_detail(db, version)
 
 
-@router.put("/versions/{version_id}")
-async def replace_version_content(version_id: str, body: VersionContentInput,
-                                  request: Request, db: AsyncSession = Depends(get_db)):
-    require_role(request, "owner", "admin")
-    version = await _owned_version(db, require_account_id(request), version_id)
-    if version.status != "draft":
-        raise HTTPException(409, "非草稿版本不可修改，请创建新版本")
-    await _require_active_rule_set_for_version(db, version)
-    # Validate normalized names before touching the current draft.
-    function_keys = [(f.scenario_code.strip(), f.name.strip()) for f in body.functions]
-    allowed_scenarios = set(SCENARIOS.values())
-    if any(not name or scenario not in allowed_scenarios for scenario, name in function_keys):
-        raise HTTPException(422, "功能名称不能为空，且必须选择有效的评分场景")
-    if len(function_keys) != len(set(function_keys)):
-        raise HTTPException(422, "同一评分场景下功能名称不能重复")
-    for function in body.functions:
-        indicator_keys = [(i.level_code.strip(), i.name.strip()) for i in function.indicators]
-        if any(not level or not name for level, name in indicator_keys) or len(indicator_keys) != len(set(indicator_keys)):
-            raise HTTPException(422, f"功能「{function.name}」中的智能等级和评分指标名称不能为空且组合不能重复")
-        for indicator in function.indicators:
-            dimension_names = [d.name.strip() for d in indicator.dimensions]
-            if any(not name for name in dimension_names) or len(dimension_names) != len(set(dimension_names)):
-                raise HTTPException(422, f"评分指标「{indicator.name}」中的维度名称不能为空且不能重复")
-    # Replace the complete draft hierarchy atomically; IDs are regenerated.
-    old_function_ids = (await db.execute(select(RatingFunction.id).where(
-        RatingFunction.version_id == version.id
-    ))).scalars().all()
-    if old_function_ids:
-        old_indicator_ids = (await db.execute(select(RatingIndicator.id).where(
-            RatingIndicator.function_id.in_(old_function_ids)
-        ))).scalars().all()
-        if old_indicator_ids:
-            old_dimension_ids = (await db.execute(select(RatingDimension.id).where(
-                RatingDimension.indicator_id.in_(old_indicator_ids)
-            ))).scalars().all()
-            if old_dimension_ids:
-                await db.execute(delete(RatingDimensionGrade).where(
-                    RatingDimensionGrade.dimension_id.in_(old_dimension_ids)
-                ))
-                await db.execute(delete(RatingDimension).where(
-                    RatingDimension.id.in_(old_dimension_ids)
-                ))
-            await db.execute(delete(RatingIndicator).where(
-                RatingIndicator.id.in_(old_indicator_ids)
-            ))
-        await db.execute(delete(RatingFunction).where(RatingFunction.id.in_(old_function_ids)))
-    for f in body.functions:
-        fn = RatingFunction(version_id=version.id, scenario_code=f.scenario_code.strip(), name=f.name.strip(),
-                            description=f.description.strip(), sort_order=f.sort_order)
-        db.add(fn); await db.flush()
-        for i in f.indicators:
-            ind = RatingIndicator(function_id=fn.id, level_code=i.level_code.strip(),
-                                  name=i.name.strip(), description=i.description.strip(),
-                                  sort_order=i.sort_order)
-            db.add(ind); await db.flush()
-            for d in i.dimensions:
-                dim = RatingDimension(indicator_id=ind.id, name=d.name.strip(),
-                                      description=d.description.strip(), weight_percent=d.weight_percent,
-                                      score_min=d.score_min, score_max=d.score_max, sort_order=d.sort_order)
-                db.add(dim); await db.flush()
-                for g in d.grades:
-                    db.add(RatingDimensionGrade(dimension_id=dim.id, grade_code=g.code,
-                                                min_score=g.min_score, criteria=g.criteria.strip(),
-                                                sort_order=g.sort_order))
-    payload = body.model_dump(mode="json")
-    version.content_hash = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
-    await db.commit()
-    return await _version_detail(db, version)
-
-
-@router.post("/versions/{version_id}/publish")
-async def publish_version(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    require_role(request, "owner", "admin")
-    version = await _owned_version(db, require_account_id(request), version_id)
-    if version.status != "draft":
-        raise HTTPException(409, "只有草稿版本可以发布")
-    rule_set = await _require_active_rule_set_for_version(db, version)
-    detail = await _version_detail(db, version)
-    if not detail["functions"]:
-        raise HTTPException(422, "评分规则至少需要一个功能")
-    indicator_count = 0
-    for function in detail["functions"]:
-        if not function["indicators"]:
-            raise HTTPException(422, f"功能「{function['name']}」没有评分指标")
-        for indicator in function["indicators"]:
-            indicator_count += 1
-            dims = indicator["dimensions"]
-            if not dims:
-                raise HTTPException(422, f"评分指标「{indicator['name']}」没有评分维度")
-            total_weight = sum(d["weight_percent"] for d in dims)
-            if total_weight != 100:
-                raise HTTPException(422, f"评分指标「{indicator['name']}」的维度权重合计为 {total_weight}%，必须为 100%")
-            for dim in dims:
-                grades = dim["grades"]
-                if len(grades) != 5 or {g["code"] for g in grades} != set(GRADE_ORDER):
-                    raise HTTPException(422, f"维度「{dim['name']}」必须完整配置 S/A/B/C/D 五个等级")
-                by_grade = {g["code"]: g for g in grades}
-                ordered = [by_grade[code] for code in ("D", "C", "B", "A", "S")]
-                if ordered[0]["min_score"] != dim["score_min"]:
-                    raise HTTPException(422, f"维度「{dim['name']}」的 D 等级阈值必须等于最低分")
-                if any(a["min_score"] >= b["min_score"] for a, b in zip(ordered, ordered[1:])):
-                    raise HTTPException(422, f"维度「{dim['name']}」的等级阈值必须按 D、C、B、A、S 严格递增")
-                if any(g["min_score"] > dim["score_max"] or not g["criteria"].strip() for g in grades):
-                    raise HTTPException(422, f"维度「{dim['name']}」的等级规则不完整或阈值越界")
-    if indicator_count == 0:
-        raise HTTPException(422, "评分规则至少需要一个评分指标")
-    version.status = "published"
-    version.published_at = datetime.utcnow()
-    rule_set.updated_at = datetime.utcnow()
-    await db.commit()
-    return _version_out(version)
-
-
-@router.get("/versions/{version_id}/functions")
+@router.get("/content/{version_id}/functions")
 async def search_version_functions(
     version_id: str, request: Request, q: str = "", scenario_code: str = "",
     page: int = 1, page_size: int = 20, db: AsyncSession = Depends(get_db),
@@ -605,7 +426,7 @@ async def search_version_functions(
         "page": page, "page_size": page_size, "total": total}
 
 
-@router.get("/versions/{version_id}/indicators")
+@router.get("/content/{version_id}/indicators")
 async def list_version_indicators(
     version_id: str,
     request: Request,
@@ -714,7 +535,7 @@ async def list_version_indicators(
     }
 
 
-@router.get("/versions/{version_id}/indicators/{indicator_id}")
+@router.get("/content/{version_id}/indicators/{indicator_id}")
 async def get_version_indicator(
     version_id: str,
     indicator_id: str,
@@ -760,7 +581,7 @@ async def get_version_indicator(
     }
 
 
-@router.get("/versions/{version_id}/compare")
+@router.get("/content/{version_id}/compare")
 async def compare_version_indicators(
     version_id: str,
     request: Request,
@@ -809,16 +630,13 @@ class IndicatorCreateInput(BaseModel):
     sort_order: int = 0
 
 
-@router.post("/versions/{version_id}/functions", status_code=201)
+@router.post("/content/{version_id}/functions", status_code=201)
 async def create_rating_function(
     version_id: str, body: FunctionCreateInput, request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
     version = await _owned_version(db, require_account_id(request), version_id)
-    if version.status != "draft":
-        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
-    await _require_active_rule_set_for_version(db, version)
     name = body.name.strip()
     duplicate = (await db.execute(select(RatingFunction.id).where(
         RatingFunction.version_id == version.id,
@@ -840,16 +658,13 @@ async def create_rating_function(
             "sort_order": function.sort_order}
 
 
-@router.post("/versions/{version_id}/functions/{function_id}/indicators", status_code=201)
+@router.post("/content/{version_id}/functions/{function_id}/indicators", status_code=201)
 async def create_rating_indicator(
     version_id: str, function_id: str, body: IndicatorCreateInput,
     request: Request, db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
     version = await _owned_version(db, require_account_id(request), version_id)
-    if version.status != "draft":
-        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
-    await _require_active_rule_set_for_version(db, version)
     function = (await db.execute(select(RatingFunction).where(
         RatingFunction.id == function_id, RatingFunction.version_id == version.id
     ))).scalar_one_or_none()
@@ -874,16 +689,13 @@ async def create_rating_indicator(
             "description": indicator.description, "sort_order": indicator.sort_order}
 
 
-@router.post("/versions/{version_id}/indicators/{indicator_id}/dimensions", status_code=201)
+@router.post("/content/{version_id}/indicators/{indicator_id}/dimensions", status_code=201)
 async def create_rating_dimension(
     version_id: str, indicator_id: str, body: DimensionInput,
     request: Request, db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
     version = await _owned_version(db, require_account_id(request), version_id)
-    if version.status != "draft":
-        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
-    await _require_active_rule_set_for_version(db, version)
     indicator = (await db.execute(select(RatingIndicator)
         .join(RatingFunction)
         .where(RatingIndicator.id == indicator_id, RatingFunction.version_id == version.id)
@@ -930,16 +742,13 @@ class IndicatorUpdateInput(BaseModel):
     sort_order: int = 0
 
 
-@router.patch("/versions/{version_id}/functions/{function_id}")
+@router.patch("/content/{version_id}/functions/{function_id}")
 async def update_rating_function(
     version_id: str, function_id: str, body: FunctionUpdateInput,
     request: Request, db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
     version = await _owned_version(db, require_account_id(request), version_id)
-    if version.status != "draft":
-        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
-    await _require_active_rule_set_for_version(db, version)
     function = (await db.execute(select(RatingFunction).where(
         RatingFunction.id == function_id, RatingFunction.version_id == version.id
     ))).scalar_one_or_none()
@@ -964,16 +773,13 @@ async def update_rating_function(
             "sort_order": function.sort_order}
 
 
-@router.patch("/versions/{version_id}/indicators/{indicator_id}")
+@router.patch("/content/{version_id}/indicators/{indicator_id}")
 async def update_rating_indicator(
     version_id: str, indicator_id: str, body: IndicatorUpdateInput,
     request: Request, db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
     version = await _owned_version(db, require_account_id(request), version_id)
-    if version.status != "draft":
-        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
-    await _require_active_rule_set_for_version(db, version)
     row = (await db.execute(select(RatingIndicator, RatingFunction)
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
         .where(RatingIndicator.id == indicator_id, RatingFunction.version_id == version.id)
@@ -999,7 +805,7 @@ async def update_rating_indicator(
             "description": indicator.description, "sort_order": indicator.sort_order}
 
 
-@router.put("/versions/{version_id}/dimensions/{dimension_id}")
+@router.put("/content/{version_id}/dimensions/{dimension_id}")
 async def replace_rating_dimension(
     version_id: str, dimension_id: str, body: DimensionInput,
     request: Request, db: AsyncSession = Depends(get_db),
@@ -1007,9 +813,6 @@ async def replace_rating_dimension(
     """Update one dimension and its five grade criteria without replacing the version."""
     require_role(request, "owner", "admin")
     version = await _owned_version(db, require_account_id(request), version_id)
-    if version.status != "draft":
-        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
-    await _require_active_rule_set_for_version(db, version)
     row = (await db.execute(select(RatingDimension, RatingIndicator, RatingFunction)
         .join(RatingIndicator, RatingDimension.indicator_id == RatingIndicator.id)
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
@@ -1046,16 +849,13 @@ async def replace_rating_dimension(
             "score_min": float(dimension.score_min), "score_max": float(dimension.score_max)}
 
 
-@router.delete("/versions/{version_id}/functions/{function_id}")
+@router.delete("/content/{version_id}/functions/{function_id}")
 async def delete_rating_function(
     version_id: str, function_id: str, request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
     version = await _owned_version(db, require_account_id(request), version_id)
-    if version.status != "draft":
-        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
-    await _require_active_rule_set_for_version(db, version)
     function = (await db.execute(select(RatingFunction).where(
         RatingFunction.id == function_id, RatingFunction.version_id == version.id
     ))).scalar_one_or_none()
@@ -1066,16 +866,13 @@ async def delete_rating_function(
     return {"deleted": True}
 
 
-@router.delete("/versions/{version_id}/indicators/{indicator_id}")
+@router.delete("/content/{version_id}/indicators/{indicator_id}")
 async def delete_rating_indicator(
     version_id: str, indicator_id: str, request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
     version = await _owned_version(db, require_account_id(request), version_id)
-    if version.status != "draft":
-        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
-    await _require_active_rule_set_for_version(db, version)
     indicator = (await db.execute(select(RatingIndicator).join(RatingFunction)
         .where(RatingIndicator.id == indicator_id, RatingFunction.version_id == version.id)
     )).scalar_one_or_none()
@@ -1086,16 +883,13 @@ async def delete_rating_indicator(
     return {"deleted": True}
 
 
-@router.delete("/versions/{version_id}/dimensions/{dimension_id}")
+@router.delete("/content/{version_id}/dimensions/{dimension_id}")
 async def delete_rating_dimension(
     version_id: str, dimension_id: str, request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     require_role(request, "owner", "admin")
     version = await _owned_version(db, require_account_id(request), version_id)
-    if version.status != "draft":
-        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
-    await _require_active_rule_set_for_version(db, version)
     dimension = (await db.execute(select(RatingDimension)
         .join(RatingIndicator).join(RatingFunction)
         .where(RatingDimension.id == dimension_id, RatingFunction.version_id == version.id)
@@ -1157,9 +951,12 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
         raise HTTPException(422, "一个用例最多只能有一个主评分指标")
     for binding in bindings:
         version = await _owned_version(db, account_id, binding.rule_version_id)
-        if version.status != "published":
-            raise HTTPException(422, "测试用例只能关联已发布的评分规则版本")
         rule_set = await _owned_rule_set(db, account_id, version.rule_set_id)
+        current_content = (await db.execute(select(RatingRuleVersion.id).where(
+            RatingRuleVersion.rule_set_id == rule_set.id
+        ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
+        if current_content != version.id:
+            raise HTTPException(422, "只能关联规则集当前的评分规则内容")
         if rule_set.status != "active":
             raise HTTPException(422, "已停用的评分规则集不能新增或修改用例关联；历史关联不受影响")
         indicator = (await db.execute(select(RatingIndicator).join(RatingFunction).where(
@@ -1343,7 +1140,7 @@ async def import_rating_excel(
     db.add(rule_set)
     await db.flush()
     version = RatingRuleVersion(
-        rule_set_id=rule_set.id, version=1, status="draft",
+        rule_set_id=rule_set.id, version=1, status="published",
         source_type="excel", source_filename=(file.filename or "")[:255],
         content_hash=hashlib.sha256(data).hexdigest(),
     )
@@ -1382,7 +1179,7 @@ async def import_rating_excel(
     await db.refresh(version)
     return {
         "rule_set": {"id": rule_set.id, "name": rule_set.name, "description": rule_set.description},
-        "version": _version_out(version),
+        "content_id": version.id,
         "import_summary": {
             "sheet_names": parsed["sheet_names"],
             "scenario_summary": parsed["scenario_summary"],
