@@ -9,6 +9,11 @@ from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
+from fastapi.responses import StreamingResponse
+from io import BytesIO
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment
+from openpyxl.utils import get_column_letter
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select, delete, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -446,6 +451,60 @@ async def _read_rating_excel(file: UploadFile) -> tuple[bytes, dict]:
     return data, parsed
 
 
+@router.get("/excel/template")
+async def download_rating_excel_template(request: Request):
+    require_account_id(request)
+    workbook = Workbook()
+    ws = workbook.active
+    ws.title = "评分规则"
+    headers = ["序号", "功能", "级别", "指标", "维度", "占比", "评分规则"]
+    ws.append(headers)
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = "A1:G1"
+    widths = [10, 22, 12, 22, 24, 12, 76]
+    for index, width in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(index)].width = width
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="24476B")
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[1].height = 26
+
+    guide = workbook.create_sheet("填写说明")
+    guide.append(["字段", "填写要求"])
+    guidance = [
+        ["序号", "可选，用于排序；同一指标的多条维度记录可留空后续行"],
+        ["功能", "必填，例如：日程管理"],
+        ["级别", "必填，例如：L1、L2、L3；不同级别分别配置"],
+        ["指标", "必填，例如：MOS评分"],
+        ["维度", "必填，每个维度单独占一行"],
+        ["占比", "必填，同一功能、级别、指标下所有维度权重合计必须为100%"],
+        ["评分规则", "必填，每个维度分别填写S/A/B/C/D五档，格式见下方示例"],
+        ["评分规则示例", "S（90-100分）：完全符合\nA（75-89分）：基本符合\nB（60-74分）：部分符合\nC（30-59分）：明显不足\nD（0-29分）：未完成"],
+        ["注意", "不要添加小计或合计行；每个评分维度独立一行；可合并功能、级别、指标单元格，也可重复填写相同内容。"],
+    ]
+    for row in guidance:
+        guide.append(row)
+    guide.column_dimensions["A"].width = 20
+    guide.column_dimensions["B"].width = 100
+    for cell in guide[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="24476B")
+    for row in guide.iter_rows(min_row=2):
+        for cell in row:
+            cell.alignment = Alignment(vertical="top", wrap_text=True)
+    guide.row_dimensions[9].height = 32
+
+    output = BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    return StreamingResponse(
+        output,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=ai_rating_rule_template.xlsx"},
+    )
+
+
 @router.post("/excel/preview")
 async def preview_rating_excel(
     request: Request,
@@ -457,7 +516,6 @@ async def preview_rating_excel(
         "filename": file.filename or "",
         "sheet_name": parsed["sheet_name"],
         "source_rows": parsed["source_rows"],
-        "skipped_subtotal_rows": parsed["skipped_subtotal_rows"],
         "function_count": parsed["function_count"],
         "indicator_count": parsed["indicator_count"],
         "dimension_count": parsed["dimension_count"],
@@ -541,7 +599,6 @@ async def import_rating_excel(
         "version": _version_out(version),
         "import_summary": {
             "sheet_name": parsed["sheet_name"], "source_rows": parsed["source_rows"],
-            "skipped_subtotal_rows": parsed["skipped_subtotal_rows"],
             "function_count": parsed["function_count"],
             "indicator_count": parsed["indicator_count"],
             "dimension_count": parsed["dimension_count"],
