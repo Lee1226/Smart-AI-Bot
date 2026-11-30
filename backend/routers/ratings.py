@@ -164,22 +164,30 @@ async def _version_detail(db, version):
 
 
 @router.get("/rule-sets")
-async def list_rule_sets(request: Request, db: AsyncSession = Depends(get_db)):
+async def list_rule_sets(
+    request: Request, q: str = "", page: int = 1, page_size: int = 20,
+    db: AsyncSession = Depends(get_db),
+):
     account_id = require_account_id(request)
-    rows = (await db.execute(select(RatingRuleSet).where(
-        RatingRuleSet.account_id == account_id
-    ).order_by(RatingRuleSet.updated_at.desc()))).scalars().all()
+    page, page_size = max(1, page), min(50, max(1, page_size))
+    base = select(RatingRuleSet).where(RatingRuleSet.account_id == account_id)
+    if q.strip():
+        term = f"%{q.strip()}%"
+        base = base.where((RatingRuleSet.name.ilike(term)) | (RatingRuleSet.description.ilike(term)))
+    total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
+    rows = (await db.execute(base.order_by(RatingRuleSet.updated_at.desc())
+        .offset((page - 1) * page_size).limit(page_size))).scalars().all()
     output = []
     for row in rows:
-        versions = (await db.execute(select(RatingRuleVersion).where(
+        latest = (await db.execute(select(RatingRuleVersion).where(
             RatingRuleVersion.rule_set_id == row.id
-        ).order_by(RatingRuleVersion.version.desc()))).scalars().all()
+        ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
         output.append({
             "id": row.id, "name": row.name, "description": row.description, "status": row.status,
             "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat(),
-            "versions": [_version_out(v) for v in versions],
+            "latest_version": _version_out(latest) if latest else None,
         })
-    return output
+    return {"items": output, "page": page, "page_size": page_size, "total": total}
 
 
 class RuleSetUpdate(BaseModel):
