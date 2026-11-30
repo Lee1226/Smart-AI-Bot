@@ -43,6 +43,7 @@ def _expand_merged_cells(ws) -> None:
     for merged_range in list(ws.merged_cells.ranges):
         min_col, min_row, max_col, max_row = merged_range.bounds
         value = ws.cell(min_row, min_col).value
+        ws.unmerge_cells(str(merged_range))
         for row in range(min_row, max_row + 1):
             for col in range(min_col, max_col + 1):
                 ws.cell(row, col).value = value
