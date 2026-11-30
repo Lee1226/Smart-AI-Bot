@@ -26,6 +26,21 @@ async def init_db():
     from db import audio_models  # noqa: F401
     from db import rating_models  # noqa: F401
     async with engine.begin() as conn:
+        # The rating rules are an empty, newly introduced subsystem. When its
+        # schema predates mandatory scenarios, reset only rating-owned tables
+        # and let metadata create the canonical schema below.
+        rating_table = (await conn.execute(text(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='rating_functions'"
+        ))).scalar_one_or_none()
+        if rating_table and "ck_rating_function_scenario" not in rating_table:
+            for table in (
+                "ai_quality_evidence", "ai_quality_dimension_results",
+                "ai_quality_evaluations", "test_case_rating_bindings",
+                "rating_dimension_grades", "rating_dimensions",
+                "rating_indicators", "rating_functions",
+                "rating_rule_versions", "rating_rule_sets",
+            ):
+                await conn.exec_driver_sql(f'DROP TABLE IF EXISTS "{table}"')
         await conn.run_sync(Base.metadata.create_all)
 
         # ── Auto-migrate: add new columns to existing tables ─────────────
