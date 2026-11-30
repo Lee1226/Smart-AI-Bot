@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
 
@@ -6,7 +7,7 @@ type RatingVersion = {
   id: string; version: number; status: 'draft' | 'published' | 'archived'
   source_type: string; source_filename: string; created_at: string; published_at?: string | null
 }
-type RatingRuleSet = { id: string; name: string; description: string; status: string; latest_version: RatingVersion | null }
+type RatingRuleSet = { id: string; name: string; description: string; status: string; created_at?: string; updated_at?: string; latest_version: RatingVersion | null }
 type RuleSetPage = { items: RatingRuleSet[]; page: number; page_size: number; total: number }
 type IndicatorRow = {
   id: string; function_id: string; function_name: string; scenario_code: string; scenario_name: string
@@ -39,6 +40,10 @@ const PAGE_SIZE = 20
 
 export default function AIRatingCenter() {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const ruleSetId = location.pathname.match(/^\/ratings\/([^/]+)$/)?.[1] || ''
+  const isRuleSetDetail = !!ruleSetId
   const [file, setFile] = useState<File | null>(null)
   const [ruleName, setRuleName] = useState('')
   const [description, setDescription] = useState('')
@@ -52,6 +57,9 @@ export default function AIRatingCenter() {
   const [ruleSetSort, setRuleSetSort] = useState('updated_at')
   const [ruleSetSortOrder, setRuleSetSortOrder] = useState('desc')
   const [selectedRuleSetId, setSelectedRuleSetId] = useState('')
+  const [showCreateDialog, setShowCreateDialog] = useState(false)
+  const [newRuleSetName, setNewRuleSetName] = useState('')
+  const [newRuleSetDescription, setNewRuleSetDescription] = useState('')
   const [selectedIndicatorId, setSelectedIndicatorId] = useState('')
   const [query, setQuery] = useState('')
   const [scenarioFilter, setScenarioFilter] = useState('')
@@ -71,6 +79,11 @@ export default function AIRatingCenter() {
       q: debouncedRuleSetSearch || undefined, status: ruleSetStatus || undefined,
       sort_by: ruleSetSort, sort_order: ruleSetSortOrder, page: ruleSetPage, page_size: 20,
     } }).then(r => r.data),
+  })
+  const ruleSetDetailQuery = useQuery({
+    queryKey: ['ai-rating-rule-set', ruleSetId],
+    queryFn: () => api.get<RatingRuleSet>(`/ratings/rule-sets/${ruleSetId}`).then(r => r.data),
+    enabled: isRuleSetDetail,
   })
   const versionsQuery = useQuery({
     queryKey: ['ai-rating-versions', selectedRuleSetId],
@@ -115,6 +128,18 @@ export default function AIRatingCenter() {
   })
 
   useEffect(() => {
+    if (!ruleSetId) return
+    setSelectedRuleSetId(ruleSetId)
+    setSelectedIndicatorId('')
+    setCompareMode(false)
+  }, [ruleSetId])
+  useEffect(() => {
+    const latest = ruleSetDetailQuery.data?.latest_version
+    if (!ruleSetId || !latest || ruleSetDetailQuery.data?.id !== ruleSetId) return
+    setSelectedVersionId(current => current || latest.id)
+  }, [ruleSetId, ruleSetDetailQuery.data])
+
+  useEffect(() => {
     const timer = window.setTimeout(() => { setDebouncedRuleSetSearch(ruleSetSearch.trim()); setRuleSetPage(1) }, 250)
     return () => window.clearTimeout(timer)
   }, [ruleSetSearch])
@@ -150,6 +175,27 @@ export default function AIRatingCenter() {
     mutationFn: () => api.post(`/ratings/versions/${selectedVersionId}/publish`).then(r => r.data),
     onSuccess: () => { refreshRuleData(); setMessage('规则版本已发布，可以关联到测试用例。') },
     onError: (error: any) => setMessage(error?.response?.data?.detail || '发布失败，请检查规则完整性和权重合计'),
+  })
+  const createRuleSetMutation = useMutation({
+    mutationFn: () => api.post('/ratings/rule-sets', {
+      name: newRuleSetName.trim(), description: newRuleSetDescription.trim(),
+    }).then(r => r.data),
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] })
+      setShowCreateDialog(false)
+      setNewRuleSetName('')
+      setNewRuleSetDescription('')
+      const id = data?.rule_set?.id
+      const versionId = data?.version?.id
+      if (id && versionId) {
+        setSelectedRuleSetId(id)
+        setSelectedVersionId(versionId)
+        navigate(`/ratings/${id}`)
+      } else {
+        setMessage('规则集已创建，但未能读取新版本信息，请从列表重新打开。')
+      }
+    },
+    onError: (error: any) => setMessage(error?.response?.data?.detail || '创建规则集失败'),
   })
   const createVersionMutation = useMutation({
     mutationFn: (ruleSetId: string) => api.post(`/ratings/rule-sets/${ruleSetId}/versions`).then(r => r.data),
@@ -198,10 +244,15 @@ export default function AIRatingCenter() {
       const form = new FormData(); form.append('file', file); form.append('name', ruleName.trim()); form.append('description', description.trim())
       return api.post('/ratings/excel/import', form).then(r => r.data)
     },
-    onSuccess: () => {
+    onSuccess: (data: any) => {
       setMessage('评分规则已导入为草稿版本。检查规则内容后即可发布。')
       setFile(null); setPreview(null); setDescription('')
       queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] })
+      if (data?.rule_set?.id && data?.version?.id) {
+        setSelectedRuleSetId(data.rule_set.id)
+        setSelectedVersionId(data.version.id)
+        navigate(`/ratings/${data.rule_set.id}`)
+      }
     },
     onError: (error: any) => {
       const detail = error?.response?.data?.detail
@@ -285,152 +336,20 @@ export default function AIRatingCenter() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">AI 评分中心</h1>
-          <p className="mt-1 text-sm text-slate-500">版本化管理评分标准，按场景和评分指标浏览规则、查看维度标准并比较智能等级。</p>
-        </div>
-        <div className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-700">评分结果独立于测试执行 PASS / FAIL</div>
-      </div>
-
-      <details className="rounded-xl border border-slate-200 bg-white shadow-sm"><summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-slate-700">Excel 批量导入与模板 <span className="ml-2 text-xs font-normal text-slate-400">按需展开</span></summary><div className="border-t border-slate-100 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="text-base font-semibold text-slate-800">导入 Excel 评分标准</h2>
-            <p className="mt-1 text-xs text-slate-500">支持合并单元格、智能等级、维度权重及 S/A/B/C/D 分档规则。</p></div>
-          <button type="button" onClick={async () => {
-            try {
-              const response = await api.get('/ratings/excel/template', { responseType: 'blob' })
-              const url = window.URL.createObjectURL(response.data); const link = document.createElement('a')
-              link.href = url; link.download = 'ai_rating_rule_template.xlsx'; document.body.appendChild(link)
-              link.click(); link.remove(); window.URL.revokeObjectURL(url)
-            } catch { setMessage('评分规则模板下载失败，请稍后重试') }
-          }} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">下载 Excel 模板</button>
-        </div>
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-600">评分规则集名称</span>
-            <input value={ruleName} onChange={e => setRuleName(e.target.value)} maxLength={160} placeholder="例如：日程管理 AI 质量评分标准"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></label>
-          <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-600">说明（可选）</span>
-            <input value={description} onChange={e => setDescription(e.target.value)} placeholder="评分标准适用范围或版本说明"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" /></label>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
-            <span>选择 Excel 文件</span><input type="file" accept=".xlsx,.xlsm" className="sr-only" onChange={e => {
-              const selected = e.target.files?.[0] || null; setFile(selected); setPreview(null); setMessage('')
-              if (selected) previewMutation.mutate(selected)
-            }} /></label>
-          <span className="min-w-0 truncate text-xs text-slate-500">{file?.name || '尚未选择文件'}</span>
-          {previewMutation.isPending && <span className="text-xs text-blue-600">正在解析并校验…</span>}
-          {file && <button type="button" onClick={() => { setFile(null); setPreview(null); setMessage('') }} className="text-xs text-slate-500 hover:text-slate-800">清除</button>}
-        </div>
-        {preview && <>
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-            {totals.map(([label, value]) => <div key={label} className="rounded-lg bg-slate-50 px-3 py-2">
-              <div className="text-[11px] text-slate-500">{label}</div><div className="mt-1 truncate text-sm font-semibold text-slate-800">{value}</div></div>)}
-          </div>
-          <p className="mt-3 text-xs text-slate-500">识别 {preview.source_rows} 条评分维度记录；每个场景工作表独立归类，最终合并为同一规则版本。</p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{preview.scenario_summary.map(scene => <div key={scene.scenario_code} className="rounded-lg border border-slate-200 px-3 py-2">
-            <div className="text-xs font-semibold text-slate-700">{scene.scenario_name}</div>
-            <div className="mt-1 text-[11px] text-slate-500">{scene.function_count} 个功能 · {scene.indicator_count} 个指标 · {scene.dimension_count} 个维度</div>
-          </div>)}</div>
-          {preview.weight_errors.length > 0 && <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
-            <div className="text-sm font-semibold text-amber-800">权重校验未通过</div>
-            <ul className="mt-1 list-disc pl-5 text-xs text-amber-800">{preview.weight_errors.map(error => <li key={error}>{error}</li>)}</ul></div>}
-          <div className="mt-4 overflow-hidden rounded-lg border border-slate-200">
-            <div className="bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600">指标预览 · {previewRows.length} 条</div>
-            <div className="max-h-72 overflow-auto divide-y divide-slate-100">
-              {previewRows.slice(0, 100).map((item, index) => <div key={index} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                <div className="min-w-0"><span className="text-slate-500">{item.scenario_name} / {item.function_name} / {item.level_code}</span><span className="ml-2 font-medium text-slate-800">{item.name}</span></div>
-                <span className={item.weight_total === 100 ? 'text-emerald-700' : 'text-amber-700'}>{item.dimension_count} 个维度 · 权重 {item.weight_total}%</span>
-              </div>)}
-              {preview.indicator_count > previewRows.length && <div className="px-3 py-2 text-xs text-slate-500">当前仅返回前 {preview.preview_limit} 条预览记录以控制响应体积；完整规则将在导入后通过分页工作台检索。</div>}
+      {isRuleSetDetail ? (
+        <div className="space-y-4">
+          <button type="button" onClick={() => navigate('/ratings' + location.search)}
+            className="inline-flex items-center gap-2 text-xs font-medium text-slate-500 hover:text-blue-700">
+            <span aria-hidden="true">←</span> 返回评分规则集
+          </button>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="truncate text-xl font-semibold text-slate-900">{ruleSetDetailQuery.data?.name || '评分规则集'}</h1>
+              <p className="mt-1 text-sm text-slate-500">{ruleSetDetailQuery.data?.description || '维护当前规则集的场景、功能、指标和评分标准。'}</p>
             </div>
-          </div>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-            <p className="text-xs text-slate-500">导入后生成第 1 版草稿，不会自动发布或绑定用例。</p>
-            <button type="button" disabled={!preview.can_import || !ruleName.trim() || importMutation.isPending}
-              onClick={() => importMutation.mutate()} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">
-              {importMutation.isPending ? '正在导入…' : '确认导入为草稿'}</button>
-          </div>
-        </>}
-      </div></details>
-
-      {message && <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">{message}</div>}
-
-      <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-100 px-5 py-4">
-          <h2 className="text-base font-semibold text-slate-800">评分规则集</h2>
-          <p className="mt-1 text-xs text-slate-500">选择规则集版本后，在下方工作台按场景、功能、智能等级和评分指标检索规则。</p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <input value={ruleSetSearch} onChange={e => setRuleSetSearch(e.target.value)} placeholder="搜索规则集名称或说明"
-              className="min-w-[220px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-blue-500" />
-            <select value={ruleSetStatus} onChange={e => { setRuleSetStatus(e.target.value); setRuleSetPage(1) }}
-              className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs text-slate-700">
-              <option value="">全部状态</option><option value="active">启用中</option><option value="archived">已归档</option>
-            </select>
-            <select value={ruleSetSort} onChange={e => { setRuleSetSort(e.target.value); setRuleSetPage(1) }}
-              className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs text-slate-700">
-              <option value="updated_at">按更新时间</option><option value="name">按名称</option>
-            </select>
-            <button type="button" onClick={() => setRuleSetSortOrder(v => v === 'desc' ? 'asc' : 'desc')}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700">{ruleSetSortOrder === 'desc' ? '降序' : '升序'}</button>
-          </div>
-        </div>
-        {rulesQuery.isLoading ? <div className="p-5 text-sm text-slate-400">正在加载评分规则…</div>
-          : rulesQuery.isError ? <div className="p-5 text-sm text-rose-600">评分规则加载失败</div>
-          : !rulesQuery.data?.items.length ? <div className="p-8 text-center text-sm text-slate-400">尚无评分规则，请先导入 Excel 评分标准。</div>
-          : <div className="divide-y divide-slate-100">{rulesQuery.data.items.map(rule => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-            <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold text-slate-800">{rule.name}</div>
-              <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.status === 'archived' ? '已归档' : '启用中'}</div>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                {rule.latest_version && <button type="button" onClick={() => {
-                  setSelectedVersionId(rule.latest_version!.id); setSelectedRuleSetId(rule.id); setSelectedIndicatorId(''); setCompareMode(false)
-                }} className={`rounded-md px-2 py-1 text-[11px] ${selectedVersionId === rule.latest_version.id ? 'ring-2 ring-blue-300 ' : ''}${rule.latest_version.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                  v{rule.latest_version.version} · {statusLabel[rule.latest_version.status] || rule.latest_version.status}
-                </button>}
-                {rule.latest_version?.status === 'published' && <button type="button" onClick={() => createVersionMutation.mutate(rule.id)}
-                  disabled={createVersionMutation.isPending} className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50">+ 新建草稿版本</button>}
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => { const name = window.prompt('评分规则集名称', rule.name); if (name === null) return; const desc = window.prompt('评分规则集说明', rule.description || ''); if (desc !== null) updateRuleMutation.mutate({ id: rule.id, name, description: desc }) }} className="text-[11px] text-blue-700 hover:underline">编辑信息</button>
-              {rule.status === 'archived'
-                ? <button type="button" onClick={() => restoreMutation.mutate(rule.id)} className="text-[11px] text-blue-700 hover:underline">恢复</button>
-                : <button type="button" onClick={() => { if (window.confirm('归档后不能用于新的用例关联，已有历史记录保留。确认归档？')) archiveMutation.mutate(rule.id) }} className="text-[11px] text-amber-700 hover:underline">归档</button>}
-              <button type="button" onClick={() => { if (window.confirm('只有未被用例关联且没有评分记录的规则集才能删除。确认尝试删除？')) deleteMutation.mutate(rule.id) }} className="text-[11px] text-rose-700 hover:underline">删除</button>
-            </div>
-          </div>)}</div>}
-        {rulesQuery.data && <div className="flex items-center justify-between border-t border-slate-100 px-5 py-2 text-[11px] text-slate-500">
-          <span>共 {rulesQuery.data.total} 个规则集</span><div className="flex items-center gap-2">
-            <button type="button" disabled={ruleSetPage <= 1} onClick={() => setRuleSetPage(p => p - 1)} className="rounded border border-slate-200 px-2 py-1 disabled:opacity-40">上一页</button>
-            <span>{ruleSetPage} / {totalRuleSetPages}</span>
-            <button type="button" disabled={ruleSetPage >= totalRuleSetPages} onClick={() => setRuleSetPage(p => p + 1)} className="rounded border border-slate-200 px-2 py-1 disabled:opacity-40">下一页</button>
-          </div></div>}
-      </section>
-
-      {selectedVersionId && <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-          <div><h2 className="text-base font-semibold text-slate-800">评分规则工作台</h2>
-            <p className="mt-1 text-xs text-slate-500">指标列表负责定位，详情区按需加载评分维度和五级评分标准。</p></div>
-          <div className="flex flex-wrap items-center gap-2">
-            {selectedRuleSetId && <select value={selectedVersionId} onChange={e => { setSelectedVersionId(e.target.value); setSelectedIndicatorId(''); setCompareMode(false) }}
-              className="max-w-[220px] rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-700" aria-label="选择规则版本">
-              {(versionsQuery.data?.items || []).map(v => <option key={v.id} value={v.id}>v{v.version} · {statusLabel[v.status] || v.status}</option>)}
-            </select>}
-            <button type="button" disabled={!selectedVersionId} onClick={async () => {
-              try {
-                const response = await api.get('/ratings/versions/' + selectedVersionId + '/export', { responseType: 'blob' })
-                const url = window.URL.createObjectURL(response.data)
-                const link = document.createElement('a'); link.href = url
-                const version = versionsQuery.data?.items.find(v => v.id === selectedVersionId) || versionQuery.data
-                const ruleSetName = rulesQuery.data?.items.find(item => item.id === selectedRuleSetId)?.name || 'AI评分规则'
-                link.download = ruleSetName.replace(/[\\/:*?"<>|]/g, '_') + '_v' + (version?.version || 'unknown') + '_' + (version?.status || 'version') + '.xlsx'
-                document.body.appendChild(link); link.click(); link.remove()
-                window.URL.revokeObjectURL(url)
-              } catch (error: any) { setMessage(error?.response?.data?.detail || '评分规则导出失败，请稍后重试') }
-            }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">导出当前版本</button>
-            <span className={`rounded-md px-2 py-1 text-xs ${versionQuery.data?.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{versionQuery.data?.status ? (statusLabel[versionQuery.data.status] || versionQuery.data.status) : '加载版本…'}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              {ruleSetDetailQuery.data?.status === 'archived' && <span className="rounded-md bg-slate-100 px-2.5 py-1.5 text-xs text-slate-600">已归档</span>}
+              <span className={`rounded-md px-2 py-1 text-xs ${versionQuery.data?.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{versionQuery.data?.status ? (statusLabel[versionQuery.data.status] || versionQuery.data.status) : '加载版本…'}</span>
             {versionQuery.data?.status === 'draft' && <button type="button" disabled={publishMutation.isPending}
               onClick={() => { if (window.confirm('发布后该版本将不可直接修改。确认发布？')) publishMutation.mutate() }}
               className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">{publishMutation.isPending ? '发布中…' : '校验并发布'}</button>}
@@ -569,6 +488,15 @@ export default function AIRatingCenter() {
           </div>}
       </section>}
 
+      {showCreateDialog && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-3" onMouseDown={e => { if (e.target === e.currentTarget) setShowCreateDialog(false) }}>
+        <form onSubmit={e => { e.preventDefault(); createRuleSetMutation.mutate() }} className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl">
+          <div className="flex items-center justify-between"><h3 className="text-base font-semibold text-slate-900">新建评分规则集</h3><button type="button" onClick={() => setShowCreateDialog(false)} className="text-xl text-slate-400">×</button></div>
+          <label className="mt-4 block text-xs font-medium text-slate-600">规则集名称<input autoFocus required maxLength={160} value={newRuleSetName} onChange={e => setNewRuleSetName(e.target.value)} placeholder="例如：手机 AI 能力评分标准" className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"/></label>
+          <label className="mt-3 block text-xs font-medium text-slate-600">说明（可选）<textarea rows={3} value={newRuleSetDescription} onChange={e => setNewRuleSetDescription(e.target.value)} placeholder="描述规则集的适用范围" className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"/></label>
+          <p className="mt-3 text-[11px] text-slate-500">创建后进入空白草稿，可在工作台逐项添加场景、功能和评分指标。</p>
+          <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setShowCreateDialog(false)} className="rounded-md border border-slate-300 px-3 py-2 text-xs">取消</button><button type="submit" disabled={!newRuleSetName.trim() || createRuleSetMutation.isPending} className="rounded-md bg-blue-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">{createRuleSetMutation.isPending ? '创建中…' : '创建并进入工作台'}</button></div>
+        </form>
+      </div>}
       {editor && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-3" onMouseDown={e => { if (e.target === e.currentTarget) closeEditor() }}>
         <form onSubmit={e => { e.preventDefault(); saveRuleMutation.mutate() }} className="max-h-[92vh] w-full max-w-2xl overflow-auto rounded-xl bg-white p-5 shadow-2xl">
           <div className="flex items-center justify-between gap-3"><h3 className="text-base font-semibold text-slate-900">{editor.mode === 'create' ? '新增' : '编辑'}{editor.kind === 'function' ? '功能' : editor.kind === 'indicator' ? '评分指标' : '评分维度'}</h3>
