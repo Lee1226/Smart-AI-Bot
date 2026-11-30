@@ -423,8 +423,8 @@ export default function AIRatingCenter() {
       {!isRuleSetDetail && (
       <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 px-5 py-4">
-          <h2 className="text-base font-semibold text-slate-800">评分规则集</h2>
-          <p className="mt-1 text-xs text-slate-500">选择规则集版本后，在下方工作台按场景、功能、智能等级和评分指标检索规则。</p>
+          <h2 className="text-base font-semibold text-slate-800">规则集列表</h2>
+          <p className="mt-1 text-xs text-slate-500">选择规则集进入独立工作台，管理其场景规则与版本。</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <input value={ruleSetSearch} onChange={e => setRuleSetSearch(e.target.value)} placeholder="搜索规则集名称或说明"
               className="min-w-[220px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-blue-500" />
@@ -442,7 +442,7 @@ export default function AIRatingCenter() {
         </div>
         {rulesQuery.isLoading ? <div className="p-5 text-sm text-slate-400">正在加载评分规则…</div>
           : rulesQuery.isError ? <div className="p-5 text-sm text-rose-600">评分规则加载失败</div>
-          : !rulesQuery.data?.items.length ? <div className="p-8 text-center text-sm text-slate-400">尚无评分规则，请先导入 Excel 评分标准。</div>
+          : !rulesQuery.data?.items.length ? <div className="p-8 text-center text-sm text-slate-400">尚无评分规则集，可新建规则集或通过 Excel 导入评分标准。</div>
           : <div className="divide-y divide-slate-100">{rulesQuery.data.items.map(rule => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
             <div className="min-w-0 flex-1"><button type="button" onClick={() => navigate(`/ratings/${rule.id}`)} className="block max-w-full truncate text-left text-sm font-semibold text-slate-800 hover:text-blue-700">{rule.name}</button>
               <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.status === 'archived' ? '已归档' : '启用中'}{rule.updated_at ? ' · 更新于 ' + new Date(rule.updated_at).toLocaleDateString() : ''}</div>
