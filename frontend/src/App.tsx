@@ -31,7 +31,7 @@ import AppManagement from './pages/AppManagement'
 import ExplorationCenter from './pages/ExplorationCenter'
 import SkillLibrary from './pages/SkillLibrary'
 import OpenPlatform from './pages/OpenPlatform'
-import OpenApiDocs from './pages/OpenApiDocs'
+import OpenApiDocs from './pages/OpenApiDocs'\nimport AIRatingCenter from './pages/AIRatingCenter'
 
 type NavigationItem = { to: string; label: { zh: string; en: string }; icon: string; iconStyle: string; paths: string[]; children?: NavigationItem[] }
 const NAV_GROUPS: { label: { zh: string; en: string }; items: NavigationItem[] }[] = [
@@ -53,6 +53,9 @@ const NAV_GROUPS: { label: { zh: string; en: string }; items: NavigationItem[] }
   { label: { zh: 'AI 探索', en: 'AI exploration' }, items: [
     { to: '/exploration', label: { zh: 'AI 探索中心', en: 'Exploration center' }, icon: '✧', iconStyle: 'from-cyan-400 to-violet-600', paths: ['/exploration'] },
     { to: '/skills', label: { zh: '技能库', en: 'Skill library' }, icon: '◇', iconStyle: 'from-violet-400 to-fuchsia-600', paths: ['/skills'] },
+  ] },
+  { label: { zh: 'AI 质量评估', en: 'AI quality' }, items: [
+    { to: '/ratings', label: { zh: 'AI 评分中心', en: 'AI rating center' }, icon: '◎', iconStyle: 'from-emerald-500 to-teal-600', paths: ['/ratings'] },
   ] },
   { label: { zh: '开放能力', en: 'Open platform' }, items: [
     { to: '/open-platform', label: { zh: '开放平台', en: 'Open platform' }, icon: '⇧', iconStyle: 'from-blue-500 to-cyan-600', paths: ['/open-platform'], children: [
@@ -345,6 +348,7 @@ function AppLayout() {
               <Route path="/exploration/knowledge" element={<ExplorationCenter />} />
               <Route path="/exploration/plans" element={<ExplorationCenter />} />
               <Route path="/skills" element={<SkillLibrary />} />
+              <Route path="/ratings" element={<AIRatingCenter />} />
               <Route path="/quick" element={<PageTabs section="execution"><QuickRun /></PageTabs>} />
               <Route path="/recorder" element={<PageTabs section="cases"><Recorder /></PageTabs>} />
               <Route path="/execution-plans" element={<PageTabs section="cases"><ExecutionPlanStudio /></PageTabs>} />
