@@ -131,8 +131,8 @@ async def _require_active_rule_set_for_version(db, version):
     ))).scalar_one_or_none()
     if not rule_set:
         raise HTTPException(404, "评分规则集不存在")
-    if rule_set.status != "active":
-        raise HTTPException(409, "已归档的评分规则集不可修改或发布；请先恢复规则集")
+    if rule_set.status not in {"active"}:
+        raise HTTPException(409, "已停用的评分规则集不可修改或发布，请先重新启用")
     return rule_set
 
 
@@ -186,8 +186,11 @@ async def list_rule_sets(
     if q.strip():
         term = f"%{q.strip()}%"
         base = base.where((RatingRuleSet.name.ilike(term)) | (RatingRuleSet.description.ilike(term)))
-    if status in {"active", "archived"}:
-        base = base.where(RatingRuleSet.status == status)
+    if status == "active":
+        base = base.where(RatingRuleSet.status == "active")
+    elif status in {"inactive", "archived"}:
+        # Treat previously archived records as disabled without requiring a data migration.
+        base = base.where(RatingRuleSet.status.in_(("inactive", "archived")))
     sort_column = RatingRuleSet.name if sort_by == "name" else RatingRuleSet.updated_at
     sort_expression = sort_column.asc() if sort_order == "asc" else sort_column.desc()
     total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
@@ -199,7 +202,7 @@ async def list_rule_sets(
             RatingRuleVersion.rule_set_id == row.id
         ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
         output.append({
-            "id": row.id, "name": row.name, "description": row.description, "status": row.status,
+            "id": row.id, "name": row.name, "description": row.description, "status": "inactive" if row.status in {"inactive", "archived"} else "active",
             "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat(),
             "latest_version": _version_out(latest) if latest else None,
         })
@@ -219,7 +222,7 @@ async def get_rule_set(rule_set_id: str, request: Request, db: AsyncSession = De
     ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
     return {
         "id": rule_set.id, "name": rule_set.name, "description": rule_set.description,
-        "status": rule_set.status, "created_at": rule_set.created_at.isoformat(),
+        "status": "inactive" if rule_set.status in {"inactive", "archived"} else "active", "created_at": rule_set.created_at.isoformat(),
         "updated_at": rule_set.updated_at.isoformat(),
         "latest_version": _version_out(latest) if latest else None,
     }
@@ -232,7 +235,7 @@ async def update_rule_set(rule_set_id: str, body: RuleSetUpdate,
     account_id = require_account_id(request)
     rule_set = await _owned_rule_set(db, account_id, rule_set_id)
     if rule_set.status != "active":
-        raise HTTPException(409, "已归档的评分规则集不可编辑，请先恢复规则集")
+        raise HTTPException(409, "已停用的评分规则集不可编辑，请先重新启用")
     name = body.name.strip()
     if not name:
         raise HTTPException(422, "评分规则集名称不能为空")
@@ -249,41 +252,30 @@ async def update_rule_set(rule_set_id: str, body: RuleSetUpdate,
     return {"id": rule_set.id, "name": rule_set.name, "description": rule_set.description}
 
 
-@router.patch("/rule-sets/{rule_set_id}/archive")
-async def archive_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+@router.patch("/rule-sets/{rule_set_id}/disable")
+async def disable_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Disable a rule set for new evaluations without changing published versions or existing tasks."""
     require_role(request, "owner", "admin")
     rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
-    if rule_set.status == "archived":
-        raise HTTPException(409, "该评分规则集已经归档")
-    running_evaluations = (await db.execute(
-        select(func.count(AIQualityEvaluation.id))
-        .join(RatingRuleVersion, AIQualityEvaluation.rule_version_id == RatingRuleVersion.id)
-        .where(
-            RatingRuleVersion.rule_set_id == rule_set.id,
-            AIQualityEvaluation.status.in_(("pending", "running")),
-        )
-    )).scalar_one()
-    if running_evaluations:
-        raise HTTPException(409, {
-            "message": "该规则集仍有待执行或正在执行的评分任务，请等待任务结束后再归档。",
-            "active_evaluation_count": running_evaluations,
-        })
-    rule_set.status = "archived"
+    if rule_set.status in {"inactive", "archived"}:
+        raise HTTPException(409, "该评分规则集已经停用")
+    rule_set.status = "inactive"
     rule_set.updated_at = datetime.utcnow()
     await db.commit()
-    return {"id": rule_set.id, "status": rule_set.status}
+    return {"id": rule_set.id, "status": "inactive"}
 
 
-@router.patch("/rule-sets/{rule_set_id}/restore")
-async def restore_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+@router.patch("/rule-sets/{rule_set_id}/enable")
+async def enable_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Re-enable a rule set; all previously published versions become selectable again."""
     require_role(request, "owner", "admin")
     rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
     if rule_set.status == "active":
-        raise HTTPException(409, "该评分规则集当前未归档")
+        raise HTTPException(409, "该评分规则集当前已经启用")
     rule_set.status = "active"
     rule_set.updated_at = datetime.utcnow()
     await db.commit()
-    return {"id": rule_set.id, "status": rule_set.status}
+    return {"id": rule_set.id, "status": "active"}
 
 
 @router.delete("/rule-sets/{rule_set_id}")
@@ -303,7 +295,7 @@ async def delete_rule_set(rule_set_id: str, request: Request, db: AsyncSession =
         ))).scalar_one()
         if binding_count or evaluation_count:
             raise HTTPException(409, {
-                "message": "该评分规则已被用例关联或已有评分记录，不能彻底删除，请归档规则集。",
+                "message": "该评分规则已被用例关联或已有评分记录，不能彻底删除。",
                 "binding_count": binding_count,
                 "evaluation_count": evaluation_count,
             })
@@ -337,7 +329,7 @@ async def create_version(rule_set_id: str, request: Request, db: AsyncSession = 
     require_role(request, "owner", "admin")
     rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
     if rule_set.status != "active":
-        raise HTTPException(409, "已归档的评分规则集不能创建新版本，请先恢复规则集")
+        raise HTTPException(409, "已停用的评分规则集不能创建新版本，请先重新启用")
     existing_draft = (await db.execute(select(RatingRuleVersion.id).where(
         RatingRuleVersion.rule_set_id == rule_set.id,
         RatingRuleVersion.status == "draft",
@@ -422,7 +414,7 @@ async def withdraw_published_version(version_id: str, request: Request, db: Asyn
     if not rule_set:
         raise HTTPException(404, "评分规则集不存在")
     if rule_set.status != "active":
-        raise HTTPException(409, "已归档的评分规则集不能撤回发布，请先恢复规则集")
+        raise HTTPException(409, "已停用的评分规则集不能撤回发布，请先重新启用")
     latest = (await db.execute(select(RatingRuleVersion).where(
         RatingRuleVersion.rule_set_id == rule_set.id
     ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
@@ -1170,7 +1162,7 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
             raise HTTPException(422, "测试用例只能关联已发布的评分规则版本")
         rule_set = await _owned_rule_set(db, account_id, version.rule_set_id)
         if rule_set.status != "active":
-            raise HTTPException(422, "已归档的评分规则集不能新增或修改用例关联；历史关联不受影响")
+            raise HTTPException(422, "已停用的评分规则集不能新增或修改用例关联；历史关联不受影响")
         indicator = (await db.execute(select(RatingIndicator).join(RatingFunction).where(
             RatingIndicator.id == binding.indicator_id,
             RatingFunction.version_id == version.id
