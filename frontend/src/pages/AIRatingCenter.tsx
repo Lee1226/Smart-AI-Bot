@@ -108,7 +108,17 @@ export default function AIRatingCenter() {
     }
   }, [editing, fullVersionQuery.data])
 
-  useEffect(() => { setPage(1) }, [query, scenarioFilter, functionFilter, levelFilter, selectedVersionId])
+  useEffect(() => {
+    setScenarioFilter('')
+    setFunctionFilter('')
+    setFunctionSearch('')
+    setLevelFilter('')
+    setQuery('')
+    setSelectedIndicatorId('')
+    setShowFunctionResults(false)
+    setPage(1)
+  }, [selectedVersionId])
+  useEffect(() => { setPage(1) }, [query, scenarioFilter, functionFilter, levelFilter])
   useEffect(() => {
     if (indicatorsQuery.data?.items.length && !indicatorsQuery.data.items.some(item => item.id === selectedIndicatorId)) {
       setSelectedIndicatorId(indicatorsQuery.data.items[0].id)
@@ -347,7 +357,7 @@ export default function AIRatingCenter() {
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
               <div className="min-w-0">
                 <div className="mb-3 flex flex-wrap gap-2">
-                  <select value={scenarioFilter} onChange={e => { setScenarioFilter(e.target.value); setFunctionFilter(''); setFunctionSearch('') }} className="rounded-lg border border-slate-300 px-2 py-2 text-xs text-slate-700">
+                  <select value={scenarioFilter} onChange={e => { setScenarioFilter(e.target.value); setFunctionFilter(''); setFunctionSearch(''); setShowFunctionResults(false) }} className="rounded-lg border border-slate-300 px-2 py-2 text-xs text-slate-700">
                     <option value="">全部场景</option><option value="ai_learning">AI学习</option><option value="ai_office">AI办公</option><option value="ai_life">AI生活</option><option value="ai_imaging">AI影像</option><option value="ai_social">AI社交</option><option value="unclassified">未分类</option>
                   </select>
                   <div className="relative min-w-[160px] flex-1">
