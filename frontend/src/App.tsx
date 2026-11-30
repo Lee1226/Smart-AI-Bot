@@ -349,7 +349,7 @@ function AppLayout() {
               <Route path="/exploration/knowledge" element={<ExplorationCenter />} />
               <Route path="/exploration/plans" element={<ExplorationCenter />} />
               <Route path="/skills" element={<SkillLibrary />} />
-              <Route path="/ratings" element={<AIRatingCenter />} />
+              <Route path="/ratings/*" element={<AIRatingCenter />} />
               <Route path="/quick" element={<PageTabs section="execution"><QuickRun /></PageTabs>} />
               <Route path="/recorder" element={<PageTabs section="cases"><Recorder /></PageTabs>} />
               <Route path="/execution-plans" element={<PageTabs section="cases"><ExecutionPlanStudio /></PageTabs>} />
