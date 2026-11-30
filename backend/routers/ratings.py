@@ -474,7 +474,7 @@ async def search_version_functions(
     functions = (await db.execute(query.order_by(RatingFunction.sort_order, RatingFunction.name)
         .offset((page - 1) * page_size).limit(page_size))).scalars().all()
     return {"items": [{"id": item.id, "name": item.name, "scenario_code": item.scenario_code,
-        "scenario_name": SCENARIO_LABELS[item.scenario_code]} for item in functions],
+        "scenario_name": SCENARIO_LABELS[item.scenario_code], "description": item.description,\n        "sort_order": item.sort_order} for item in functions],
         "page": page, "page_size": page_size, "total": total}
 
 
