@@ -2,7 +2,7 @@
 import pytest
 from pydantic import ValidationError
 
-from routers.ratings import DimensionInput, GradeInput, IndicatorInput, FunctionInput, VersionContentInput
+from routers.ratings import DimensionInput, GradeInput, IndicatorInput, FunctionInput, RuleContentInput
 
 
 def valid_grades():
@@ -47,7 +47,7 @@ def test_dimension_rejects_empty_grade_criteria():
 
 
 def test_rule_content_supports_arbitrary_levels_and_multiple_dimensions():
-    body = VersionContentInput(functions=[
+    body = RuleContentInput(functions=[
         FunctionInput(scenario_code="ai_life", name="日程管理", indicators=[
             IndicatorInput(level_code="L3", name="MOS评分", dimensions=[
                 DimensionInput(name="意图识别准确率", weight_percent=50, grades=valid_grades()),
@@ -80,7 +80,7 @@ def test_same_function_name_is_valid_across_different_scenarios():
             "name": "准确度", "weight_percent": 100, "grades": valid_grades()
         }]
     }]
-    body = VersionContentInput(functions=[
+    body = RuleContentInput(functions=[
         FunctionInput(scenario_code="ai_learning", name="语音助手", indicators=common_indicator),
         FunctionInput(scenario_code="ai_office", name="语音助手", indicators=common_indicator),
     ])
