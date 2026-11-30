@@ -239,7 +239,7 @@ export default function AIRatingCenter() {
         {message && <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">{message}</div>}
 
         {preview && totals && <>
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
             {[
               ['工作表', preview.sheet_name],
               ['功能', totals.functions],
@@ -351,7 +351,7 @@ export default function AIRatingCenter() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div>
             <h2 className="text-base font-semibold text-slate-800">评分规则版本详情</h2>
-            <p className="mt-1 text-xs text-slate-500">每个评分维度单独判定等级；指标总分按维度权重加权计算，不生成跨维度等级。</p>
+            <p className="mt-1 text-xs text-slate-500">每个评分维度单独判定等级；评分指标总分按其维度权重加权计算，不生成跨维度等级。</p>
           </div>
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => setSelectedVersionId('')}
@@ -378,7 +378,7 @@ export default function AIRatingCenter() {
             </div>
             {editing && versionQuery.data.status === 'draft' && <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3">
               <div className="text-sm font-semibold text-slate-800">草稿内容编辑器</div>
-              <p className="mt-1 text-xs text-slate-600">编辑完整 JSON：功能 → 智能等级 → 评分指标 → 评分维度 → 等级规则。各维度分别配置 S/A/B/C/D；发布时校验每个指标下维度权重合计为 100%。保存后仍为草稿。</p>
+              <p className="mt-1 text-xs text-slate-600">编辑完整 JSON：功能 → 智能等级 → 评分指标 → 评分维度 → 等级规则。各维度分别配置 S/A/B/C/D；发布时校验每个评分指标下维度权重合计为 100%。保存后仍为草稿。</p>
               <textarea value={editContent} onChange={e => setEditContent(e.target.value)} rows={24} spellCheck={false} className="mt-3 w-full rounded-lg border border-slate-300 bg-white p-3 font-mono text-xs leading-5 text-slate-800 outline-none focus:border-blue-500" />
               <div className="mt-3 flex justify-end gap-2">
                 <button type="button" onClick={() => setEditing(false)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-600">取消</button>
