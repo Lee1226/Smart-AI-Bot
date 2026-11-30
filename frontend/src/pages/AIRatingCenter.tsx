@@ -156,11 +156,6 @@ export default function AIRatingCenter() {
     if (!indicatorsQuery.data?.items.length) setSelectedIndicatorId('')
   }, [indicatorsQuery.data, selectedIndicatorId])
 
-  const refreshRuleData = () => {
-    queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] })
-    queryClient.invalidateQueries({ queryKey: ['ai-rating-content', selectedContentId] })
-    queryClient.invalidateQueries({ queryKey: ['ai-rating-indicators', selectedContentId] })
-  }
   const createRuleSetMutation = useMutation({
     mutationFn: () => api.post('/ratings/rule-sets', {
       name: newRuleSetName.trim(), description: newRuleSetDescription.trim(),
