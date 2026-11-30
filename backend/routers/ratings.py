@@ -835,7 +835,7 @@ async def preview_rating_excel(
     _, parsed = await _read_rating_excel(file)
     return {
         "filename": file.filename or "",
-        "sheet_name": parsed["sheet_name"], "sheet_names": parsed["sheet_names"],
+        "sheet_names": parsed["sheet_names"],
         "scenario_summary": parsed["scenario_summary"],
         "source_rows": parsed["source_rows"],
         "function_count": parsed["function_count"],
