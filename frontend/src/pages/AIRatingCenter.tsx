@@ -28,7 +28,7 @@ type IndicatorDetail = {
 }
 type Preview = {
   filename: string; sheet_name: string; sheet_names: string[]
-  scenario_summary: Array<{ scenario_code: string; scenario_name: string; function_count: number; indicator_count: number; dimension_count: number }>
+  scenario_summary: Array<{ scenario_code: string; scenario_name: string; source_rows: number; function_count: number; indicator_count: number; dimension_count: number }>
   source_rows: number; function_count: number; level_count: number; indicator_count: number; dimension_count: number
   weight_errors: string[]; can_import: boolean; preview_limit: number
   indicators_preview: Array<{ scenario_code: string; scenario_name: string; function_name: string; level_code: string; name: string; dimension_count: number; weight_total: number }>
