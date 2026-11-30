@@ -1,0 +1,72 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+
+# Data
+backend/data/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# Env
+.env
+*.env
+.ai-attribution/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+
+# Claude Code
+.claude/
+
+# Brainstorming / design specs — internal process artifacts, kept local only.
+# Genuine architecture changes get reflected in docs/agent-architecture.md instead.
+docs/superpowers/
+
+# Build artifacts
+backend/build/
+android/**/build/
+frontend/.vite/
+
+# Local KB — project-specific business knowledge, never commit.
+# Use config.example.yml as a template; run build_kb.py to regenerate locally.
+test_knowledge/config.yml
+test_knowledge/INDEX.md
+test_knowledge/features/
+test_knowledge/common/
+
+# Personal scratch notes (promotion plan, todo lists, draft posts) — never commit.
+notes/
+
+# Raw demo / recording exports kept in repo root for editing — never commit.
+/example_*.gif
+/example_*.mp4
+/example_*.mov
+
+# Demo video lives on GitHub Releases (stable CDN URL referenced in README).
+# Don't bloat git history with 15MB+ binaries; keep on disk for local preview.
+assets/*.mp4
+assets/*.mov
+
+# Local device bridges and authentication material
+.venv-bridge/
+sab-*-bridge*.json
+.test_account_key
+.jwt_secret
+
+# Native helper builds and per-user state (not publication inputs).
+.venv-mac-app/
+tools/macos/build/
+tools/macos/dist/
+test_knowledge/notes/
+docker-compose.override.yml
+.gradle-local/

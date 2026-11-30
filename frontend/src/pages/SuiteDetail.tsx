@@ -1,0 +1,395 @@
+import { useState, useEffect } from 'react'
+import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  fetchSuite, fetchDevices, fetchTrends, runTree, runNode, startRun,
+  TrendPoint, fetchRuns, deleteRun, Run, setSuiteAppPackage, fetchProjects, setSuiteProject,
+} from '../lib/api'
+import TestAccountSelect from '../components/TestAccountSelect'
+import StepTreeEditor from '../components/StepTreeEditor'
+import ExecutionPlanManager from '../components/ExecutionPlanManager'
+import AISuiteImport, { SuiteOrganizationInfo } from '../components/AISuiteImport'
+import { useT } from '../lib/i18n'
+import { ExecutionModelSelect, useExecutionModels } from '../components/ExecutionModelSelect'
+
+function SuiteProject({ suiteId, value, legacyPackage }: { suiteId: string; value: string; legacyPackage: string }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const { data: projects = [] } = useQuery({ queryKey: ['projects'], queryFn: fetchProjects })
+  const mut = useMutation({
+    mutationFn: (id: string) => setSuiteProject(suiteId, id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['suite', suiteId] }),
+  })
+  return <div className="flex items-center gap-2 text-xs">
+    <label>{t('所属项目', 'Project')}</label>
+    <select className="border rounded px-2 py-1" value={value} disabled={mut.isPending}
+      onChange={e => mut.mutate(e.target.value)}>
+      <option value="">{t('未关联项目', 'No project')}</option>
+      {value && !projects.some(p => p.id === value) && <option value={value}>{t('项目不可用，请重新选择', 'Project unavailable')}</option>}
+      {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+    </select>
+    {!value && <SuiteAppPackage suiteId={suiteId} value={legacyPackage} />}
+    {mut.isError && <span className="text-red-500">{t('保存失败', 'Save failed')}</span>}
+  </div>
+}
+
+function SuiteAppPackage({ suiteId, value }: { suiteId: string; value: string }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const [editing, setEditing] = useState(false)
+  const [pkg, setPkg] = useState(value)
+  useEffect(() => setPkg(value), [value])
+  const mut = useMutation({
+    mutationFn: () => setSuiteAppPackage(suiteId, pkg.trim()),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['suite', suiteId] }); setEditing(false) },
+  })
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        className="border rounded px-1.5 py-0.5 text-xs font-mono"
+        placeholder="com.example.app"
+        value={pkg}
+        onChange={e => setPkg(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') mut.mutate(); if (e.key === 'Escape') setEditing(false) }}
+        onBlur={() => mut.mutate()}
+      />
+    )
+  }
+  return (
+    <button
+      className="text-xs text-ink-faint hover:text-primary"
+      onClick={() => setEditing(true)}
+      title={t('旧版 Android 包名；多端测试请选择所属项目', 'Legacy Android package; select a project for multiple platforms')}
+    >
+      {t('目标应用', 'Target app')}: <span className="font-mono">{value || t('未设置', 'not set')}</span> ✎
+    </button>
+  )
+}
+
+function TrendChart({ trends }: { trends: TrendPoint[] }) {
+  const tr = useT()
+  const W = 640, H = 170
+  const padL = 30, padR = 16, padT = 16, padB = 28
+  const innerW = W - padL - padR, innerH = H - padT - padB
+  const n = trends.length
+  const xAt = (i: number) => padL + (n <= 1 ? innerW / 2 : (i / (n - 1)) * innerW)
+  const yAt = (v: number) => padT + (1 - v / 100) * innerH
+
+  const linePts = trends.map((t, i) => `${xAt(i)},${yAt(t.pass_rate)}`).join(' ')
+  const areaPts = `${xAt(0)},${yAt(0)} ${linePts} ${xAt(n - 1)},${yAt(0)}`
+  const latest = trends[n - 1]
+  const dotColor = (v: number) => (v === 100 ? '#22c55e' : v >= 70 ? '#3b82f6' : '#ef4444')
+  // Show ~6 date labels max to avoid crowding.
+  const labelEvery = Math.max(1, Math.ceil(n / 6))
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 180 }}>
+      <defs>
+        <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {/* Horizontal gridlines + y-axis labels */}
+      {[0, 25, 50, 75, 100].map(v => (
+        <g key={v}>
+          <line x1={padL} y1={yAt(v)} x2={W - padR} y2={yAt(v)}
+                stroke="#eceef1" strokeWidth="1" strokeDasharray={v === 0 ? undefined : '3 4'} />
+          <text x={padL - 6} y={yAt(v) + 3} fontSize="9" textAnchor="end" fill="#9aa3af">{v}</text>
+        </g>
+      ))}
+      <polygon points={areaPts} fill="url(#trendFill)" />
+      <polyline points={linePts} fill="none" stroke="#3b82f6" strokeWidth="2"
+                strokeLinejoin="round" strokeLinecap="round" />
+      {trends.map((t, i) => (
+        <g key={t.run_id}>
+          <circle cx={xAt(i)} cy={yAt(t.pass_rate)} r={i === n - 1 ? 4.5 : 3}
+                  fill={dotColor(t.pass_rate)} stroke="#fff" strokeWidth="1.5">
+            <title>
+              {`${new Date(t.created_at).toLocaleString()}\n${t.model || t.provider}\n${tr('通过', 'Pass')} ${t.passed}/${t.total} · ${tr('失败', 'Fail')} ${t.failed} · ${tr('错误', 'Error')} ${t.errored} (${t.pass_rate}%)`}
+            </title>
+          </circle>
+          {(i === n - 1 || i % labelEvery === 0) && (
+            <text x={xAt(i)} y={H - 9} fontSize="8.5" textAnchor="middle" fill="#9aa3af">
+              {new Date(t.created_at).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' })}
+            </text>
+          )}
+        </g>
+      ))}
+      {/* Latest value badge */}
+      <text x={xAt(n - 1)} y={yAt(latest.pass_rate) - 9} fontSize="11" fontWeight="600"
+            textAnchor="middle" fill={dotColor(latest.pass_rate)}>
+        {latest.pass_rate.toFixed(0)}%
+      </text>
+    </svg>
+  )
+}
+
+// ── Per-suite run history ────────────────────────────────────────────────────
+
+const RUN_STATUS_STYLE: Record<string, string> = {
+  done: 'bg-green-100 text-green-700',
+  running: 'bg-primary-soft text-primary-deep',
+  pending: 'bg-yellow-50 text-yellow-600',
+  error: 'bg-orange-100 text-orange-700',
+  cancelled: 'bg-gray-100 text-gray-500',
+}
+const RUN_TERMINAL = new Set(['done', 'error', 'cancelled'])
+
+function SuiteRuns({ suiteId }: { suiteId: string }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const { data: runs = [] } = useQuery({
+    queryKey: ['runs', suiteId],
+    queryFn: () => fetchRuns(suiteId),
+    refetchInterval: q => ((q.state.data ?? []) as Run[]).some(r => !RUN_TERMINAL.has(r.status)) ? 3000 : false,
+  })
+  const del = useMutation({
+    mutationFn: (id: string) => deleteRun(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['runs', suiteId] })
+      qc.invalidateQueries({ queryKey: ['runs'] })            // global Runs page
+      qc.invalidateQueries({ queryKey: ['trends', suiteId] }) // trend reflects deletions
+      qc.invalidateQueries({ queryKey: ['case-results', suiteId] })
+    },
+  })
+
+  if (runs.length === 0) return null
+
+  return (
+    <div className="mt-6 space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold text-ink-secondary">{t('运行历史', 'Run history')}</h2>
+        <span className="text-xs text-ink-faint">{runs.length} {t('次 · 删除整次运行会一并清掉它的用例结果与记忆', 'runs · deleting a whole run also clears its case results and memory')}</span>
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        {runs.map((r, i) => (
+          <div key={r.id} className={`flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 group ${i > 0 ? 'border-t' : ''}`}>
+            <button className="flex-1 min-w-0 text-left" onClick={() => navigate(`/runs/${r.id}`)}>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${RUN_STATUS_STYLE[r.status] || 'bg-gray-100 text-gray-500'}`}>
+                  {r.status}
+                </span>
+                {!RUN_TERMINAL.has(r.status) && <span className="text-primary animate-pulse text-xs">●</span>}
+                <span className="text-xs text-ink-faint">{new Date(r.created_at).toLocaleString()}</span>
+                <span className="text-xs text-ink-faint font-mono truncate">{r.model}</span>
+              </div>
+              <div className="flex gap-3 mt-0.5 text-xs">
+                <span className="text-ok">{r.passed} {t('通过', 'pass')}</span>
+                <span className="text-red-600">{r.failed} {t('失败', 'fail')}</span>
+                {r.errored > 0 && <span className="text-orange-600">{r.errored} {t('错误', 'error')}</span>}
+                {r.skipped > 0 && <span className="text-gray-500">{r.skipped} {t('跳过', 'skip')}</span>}
+                <span className="text-ink-faint">/ {r.total}</span>
+                {r.total_tokens > 0 && <span className="text-primary">{(r.total_tokens / 1000).toFixed(1)}k tok</span>}
+              </div>
+            </button>
+            <button
+              className="flex-shrink-0 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs text-rose-600 opacity-0 transition hover:bg-rose-50 group-hover:opacity-100 disabled:opacity-40"
+              disabled={del.isPending}
+              onClick={() => { if (confirm(t('删除整次运行记录？该次运行的所有用例结果和由它产生的记忆都会一并删除。', 'Delete this entire run? All its case results and the memory it produced will be deleted too.'))) del.mutate(r.id) }}
+              title={t('删除整次运行（含其用例结果 + 派生记忆）', 'Delete the entire run (including its case results + derived memory)')}
+            >
+              🗑 {t('删除', 'Delete')}
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ── Main page ────────────────────────────────────────────────────────────────
+
+export default function SuiteDetail() {
+  const t = useT()
+  const { suiteId } = useParams<{ suiteId: string }>()
+  const navigate = useNavigate()
+
+  const [deviceId, setDeviceId] = useState('')
+  const [testAccountId, setTestAccountId] = useState('')
+  const [modelId, setModelId] = useState('')
+  const [maxSteps, setMaxSteps] = useState(20)
+  const [mode, setMode] = useState<'ai' | 'replay'>('ai')
+  const { data: suite } = useQuery({ queryKey: ['suite', suiteId], queryFn: () => fetchSuite(suiteId!) })
+  const { data: devices = [] } = useQuery({ queryKey: ['devices'], queryFn: fetchDevices, refetchInterval: 5000 })
+  const { models } = useExecutionModels()
+  const selectedModel = models.find(item => item.id === modelId)
+
+  const { data: trends = [] } = useQuery({
+    queryKey: ['trends', suiteId],
+    queryFn: () => fetchTrends(suiteId!),
+    enabled: !!suiteId,
+  })
+
+  const onlineDevices = devices.filter(d => d.status === 'online')
+
+   const treeRunMut = useMutation({
+    mutationFn: () => runTree({ suite_id: suiteId!, device_id: deviceId, provider: selectedModel?.provider || '', model: selectedModel?.model_name || '', model_id: modelId, max_steps: maxSteps, test_account_id: testAccountId }),
+    onSuccess: run => navigate(`/runs/${run.id}`),
+    onError: (e: unknown) => {
+      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(e)
+      alert(`${t('步骤树运行启动失败', 'Failed to start step-tree run')}: ${msg}`)
+    },
+  })
+
+  const nodeRunMut = useMutation({
+    mutationFn: (nodeId: string) => runNode({ suite_id: suiteId!, device_id: deviceId, node_id: nodeId, provider: selectedModel?.provider || '', model: selectedModel?.model_name || '', model_id: modelId, max_steps: maxSteps, test_account_id: testAccountId }),
+    onSuccess: run => navigate(`/runs/${run.id}`),
+    onError: (e: unknown) => {
+      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(e)
+      alert(`${t('节点运行启动失败', 'Failed to start node run')}: ${msg}`)
+    },
+  })
+  const onRunNode = (nodeId: string) => {
+    if (!deviceId) { alert(t('请先在右侧选择设备', 'Please select a device on the right first')); return }
+    if (!selectedModel) { alert(t('请先选择模型仓库中的执行模型', 'Please select an execution model first')); return }
+    nodeRunMut.mutate(nodeId)
+  }
+
+  // Deterministic replay run — executes recorded actions verbatim (no per-step AI).
+  const replayRunMut = useMutation({
+    mutationFn: () => startRun({ suite_id: suiteId!, device_id: deviceId, provider: selectedModel?.provider || '', model: selectedModel?.model_name || '', model_id: modelId, max_steps: maxSteps, mode: 'replay' }),
+    onSuccess: run => navigate(`/runs/${run.id}`),
+    onError: (e: unknown) => {
+      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(e)
+      alert(`${t('回放启动失败', 'Failed to start replay')}: ${msg}`)
+    },
+  })
+
+  return (
+    <div className="mx-auto max-w-[1600px] space-y-6">
+      <button className="inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-blue-600 transition hover:bg-blue-50" onClick={() => navigate('/suites')}>
+        ← {t('返回套件列表', 'Back to suite list')}
+      </button>
+
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        {/* Left: test case list */}
+        <div className="min-w-0 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_6px_22px_rgba(31,75,135,0.04)]">
+            <div className="flex items-center gap-3">
+              <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-xl">{(suite?.name || '').replace(/\.xmind$/i, '')}</h1>
+              {suite?.source_format === 'recorded' && <Link to={`/execution-plans?suite=${suiteId}`} className="rounded-lg border border-primary/30 bg-primary-soft px-3 py-1.5 text-xs font-medium text-primary-deep hover:bg-primary/10">{t('执行计划调试', 'Plan studio')} ↗</Link>}
+            </div>
+            <AISuiteImport suiteId={suiteId!} />
+          </div>
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-3 shadow-[0_6px_22px_rgba(31,75,135,0.04)]">
+            <p className="text-sm text-gray-500">{t('步骤树 · 拖动节点改挂 · 悬停行可编辑 · 可运行单节点或整树', 'Step tree · drag nodes to re-parent · hover a row to edit · run a single node or the whole tree')}</p>
+            <SuiteProject suiteId={suiteId!} value={suite?.project_id || ''} legacyPackage={suite?.app_package || ''} />
+          </div>
+
+          {suite?.source_format === 'ai_organized' && <SuiteOrganizationInfo suiteId={suiteId!} />}
+          <StepTreeEditor suiteId={suiteId!} onRunNode={onRunNode} />
+          {suite && <ExecutionPlanManager suiteId={suiteId!} sourceFormat={suite.source_format} platform={devices.find(d => d.id === deviceId)?.platform || 'android'} device={devices.find(d => d.id === deviceId) || null} />}
+
+          {/* Pass rate trend chart */}
+          {trends.length >= 2 && (
+            <div className="mt-6 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_6px_22px_rgba(31,75,135,0.04)]">
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-sm font-semibold text-ink-secondary">{t('通过率趋势', 'Pass-rate trend')}</h2>
+                <span className="text-xs text-ink-faint">
+                  {t('最近', 'last')} {trends.length} {t('次 · 最新', 'runs · latest')} {trends[trends.length - 1].pass_rate.toFixed(0)}%
+                </span>
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+                <TrendChart trends={trends} />
+              </div>
+            </div>
+          )}
+
+          {/* Run history for this suite — open one, or delete a whole run */}
+          <SuiteRuns suiteId={suiteId!} />
+        </div>
+
+        {/* Right: run config */}
+        <div className="min-w-0 xl:sticky xl:top-5">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_8px_28px_rgba(31,75,135,0.06)] sm:p-6">
+            <div className="mb-5"><div className="mb-1 text-xs font-semibold uppercase tracking-[0.12em] text-blue-600">EXECUTION SETTINGS</div><h2 className="text-lg font-semibold text-slate-900">{t('开始运行', 'Start run')}</h2><p className="mt-1 text-xs text-slate-500">{t('配置设备与模型，启动整棵步骤树执行', 'Configure device and model to run the full step tree')}</p></div>
+
+            <label className="block text-sm font-medium mb-1">{t('设备', 'Device')}</label>
+            {onlineDevices.length === 0 ? (
+              <p className="text-sm text-red-500 mb-3">{t('无在线设备，请先连接设备。', 'No online devices. Please connect a device first.')}</p>
+            ) : (
+              <select
+                className="mb-3 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
+                value={deviceId}
+                onChange={e => setDeviceId(e.target.value)}
+              >
+                <option value="">{t('— 选择设备 —', '— Select device —')}</option>
+                {onlineDevices.map(d => (
+                  <option key={d.id} value={d.id}>{d.name}{d.connection_type === 'hdc_bridge' ? ' · 鸿蒙' : d.connection_type === 'ios_bridge' ? ' · iOS' : ''}</option>
+                ))}
+              </select>
+            )}
+
+            <div className="mb-3"><TestAccountSelect projectId={suite?.project_id} value={testAccountId} onChange={setTestAccountId} platform={devices.find(d => d.id === deviceId)?.platform} /></div>
+            <div className="mb-3">
+              <ExecutionModelSelect value={modelId} onChange={setModelId} disabled={treeRunMut.isPending || replayRunMut.isPending || nodeRunMut.isPending} />
+            </div>
+
+            <label className="block text-sm font-medium mb-1">{t('每条用例最大步数', 'Max steps per case')}</label>
+            <input
+              type="number"
+              className="w-full border rounded px-2 py-1.5 text-sm mb-3"
+              value={maxSteps}
+              onChange={e => setMaxSteps(parseInt(e.target.value) || 20)}
+              min={5}
+              max={100}
+            />
+
+            {/* Run mode — only recorded suites support replay */}
+            {suite?.source_format === 'recorded' && (
+              <>
+                <label className="block text-sm font-medium mb-1">{t('运行模式', 'Run mode')}</label>
+                <div className="flex gap-2 mb-3">
+                  <button
+                    type="button"
+                    className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-medium transition ${mode === 'ai' ? 'border-blue-600 bg-blue-600 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:bg-blue-50'}`}
+                    onClick={() => setMode('ai')}
+                  >
+                    {t('AI 执行', 'AI')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-medium transition ${mode === 'replay' ? 'border-blue-600 bg-blue-600 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:bg-blue-50'}`}
+                    onClick={() => setMode('replay')}
+                  >
+                    {t('回放', 'Replay')}
+                  </button>
+                </div>
+                {mode === 'replay' && (
+                  <p className="mb-3 text-xs text-amber-600">
+                    {t('回放：按录制时的坐标和间隔直接执行，不经过 AI 逐步决策，最后 AI 验证一次。', 'Replay: execute recorded actions verbatim, then verify once.')}
+                  </p>
+                )}
+              </>
+            )}
+
+            {suite?.source_format === 'recorded' && mode === 'replay' ? (
+              <button
+                className="w-full rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-500/20 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={!deviceId || !selectedModel || replayRunMut.isPending}
+                onClick={() => replayRunMut.mutate()}
+              >
+                {replayRunMut.isPending ? t('启动中…', 'Starting…') : t('▶ 回放', '▶ Replay')}
+              </button>
+            ) : (
+              <button
+                className="w-full rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-500/20 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={!deviceId || !selectedModel || treeRunMut.isPending}
+                onClick={() => treeRunMut.mutate()}
+                title={t('按步骤树做一次深度优先遍历，逐个叶子用例运行；共享前缀只导航一次', 'Run a depth-first traversal of the step tree, running each leaf case one by one; shared prefixes are navigated only once')}
+              >
+                {treeRunMut.isPending ? t('启动中…', 'Starting…') : t('▶ 运行步骤树（DFS）', '▶ Run step tree (DFS)')}
+              </button>
+            )}
+            <p className="mt-2 text-xs text-ink-faint">
+              {t('单独跑某个节点：在左侧树里 hover 该节点 → 点「▶ 运行」。', 'To run a single node: hover that node in the tree on the left → click "▶ Run".')}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
