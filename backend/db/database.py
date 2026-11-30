@@ -32,13 +32,25 @@ async def init_db():
         rating_table = (await conn.execute(text(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='rating_functions'"
         ))).scalar_one_or_none()
-        if rating_table and "ck_rating_function_scenario" not in rating_table:
+        rating_columns = {
+            row[1] for row in (await conn.execute(text("PRAGMA table_info(rating_functions)"))).fetchall()
+        }
+        legacy_version_table = (await conn.execute(text(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rating_rule_versions'"
+        ))).scalar_one_or_none()
+        if rating_table and (
+            "ck_rating_function_scenario" not in rating_table
+            or "version_id" in rating_columns
+            or legacy_version_table
+        ):
+            # The rating-rule subsystem is still being finalized and contains no user rules.
+            # Recreate only its own tables using the rule-set/content schema.
             for table in (
                 "ai_quality_evidence", "ai_quality_dimension_results",
                 "ai_quality_evaluations", "test_case_rating_bindings",
                 "rating_dimension_grades", "rating_dimensions",
                 "rating_indicators", "rating_functions",
-                "rating_rule_versions", "rating_rule_sets",
+                "rating_rule_versions", "rating_rule_contents", "rating_rule_sets",
             ):
                 await conn.exec_driver_sql(f'DROP TABLE IF EXISTS "{table}"')
         await conn.run_sync(Base.metadata.create_all)
