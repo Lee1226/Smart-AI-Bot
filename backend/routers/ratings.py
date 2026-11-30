@@ -329,11 +329,12 @@ async def publish_version(version_id: str, request: Request, db: AsyncSession = 
                 grades = dim["grades"]
                 if len(grades) != 5 or {g["code"] for g in grades} != set(GRADE_ORDER):
                     raise HTTPException(422, f"维度「{dim['name']}」必须完整配置 S/A/B/C/D 五个等级")
-                ordered = sorted(grades, key=lambda g: g["min_score"])
+                by_grade = {g["code"]: g for g in grades}
+                ordered = [by_grade[code] for code in ("D", "C", "B", "A", "S")]
                 if ordered[0]["min_score"] != dim["score_min"]:
-                    raise HTTPException(422, f"维度「{dim['name']}」的最低等级阈值必须等于最低分")
+                    raise HTTPException(422, f"维度「{dim['name']}」的 D 等级阈值必须等于最低分")
                 if any(a["min_score"] >= b["min_score"] for a, b in zip(ordered, ordered[1:])):
-                    raise HTTPException(422, f"维度「{dim['name']}」的等级阈值必须严格递增")
+                    raise HTTPException(422, f"维度「{dim['name']}」的等级阈值必须按 D、C、B、A、S 严格递增")
                 if any(g["min_score"] > dim["score_max"] or not g["criteria"].strip() for g in grades):
                     raise HTTPException(422, f"维度「{dim['name']}」的等级规则不完整或阈值越界")
     if indicator_count == 0:
