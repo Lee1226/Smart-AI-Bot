@@ -481,6 +481,9 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
         version = await _owned_version(db, account_id, binding.rule_version_id)
         if version.status != "published":
             raise HTTPException(422, "测试用例只能关联已发布的评分规则版本")
+        rule_set = await _owned_rule_set(db, account_id, version.rule_set_id)
+        if rule_set.status != "active":
+            raise HTTPException(422, "已归档的评分规则集不能新增或修改用例关联；历史关联不受影响")
         indicator = (await db.execute(select(RatingIndicator).join(RatingFunction).where(
             RatingIndicator.id == binding.indicator_id,
             RatingFunction.version_id == version.id
