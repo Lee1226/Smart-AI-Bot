@@ -16,17 +16,7 @@ SCENARIOS = {
     "AI社交": "ai_social",
 }
 SCENARIO_LABELS = {code: name for name, code in SCENARIOS.items()}
-LEGACY_SHEET_NAME = "评分规则"
-UNCLASSIFIED_SCENARIO = "unclassified"
-
-HEADER_ALIASES = {
-    "功能": {"功能", "业务功能"},
-    "级别": {"级别", "等级", "智能等级"},
-    "指标": {"指标", "评分指标"},
-    "维度": {"维度", "评分维度"},
-    "占比": {"占比", "权重", "权重（%）", "权重(%)"},
-    "评分规则": {"评分规则", "评分标准", "评分描述"},
-}
+HEADERS = ["功能", "智能等级", "评分指标", "评分维度", "权重", "评分规则"]
 GRADE_LINE = re.compile(
     r"^\s*([SABCD])\s*[（(]\s*(\d+(?:\.\d+)?)\s*[-－~～至]\s*"
     r"(\d+(?:\.\d+)?)\s*分?\s*[）)]\s*[:：]\s*(.*?)\s*$",
@@ -61,10 +51,9 @@ def _find_header(ws) -> tuple[int, dict[str, int]]:
         found: dict[str, int] = {}
         for col_idx in range(1, ws.max_column + 1):
             label = _text(ws.cell(row_idx, col_idx).value)
-            for key, aliases in HEADER_ALIASES.items():
-                if label in aliases:
-                    found[key] = col_idx
-        if all(key in found for key in HEADER_ALIASES):
+            if label in HEADERS:
+                found[label] = col_idx
+        if all(key in found for key in HEADERS):
             return row_idx, found
     raise RatingExcelError("未找到完整表头，需要包含：功能、智能等级、评分指标、评分维度、权重、评分规则")
 
@@ -135,24 +124,24 @@ def _parse_grade_rules(raw: str, row_num: int, sheet_name: str) -> tuple[float, 
 def _parse_sheet(ws, scenario_code: str, header_row: int, columns: dict[str, int],
                  functions: OrderedDict, row_errors: list[str]) -> int:
     _expand_merged_cells(ws)
-    current = {"功能": "", "级别": "", "指标": ""}
+    current = {"功能": "", "智能等级": "", "评分指标": ""}
     source_rows = 0
 
     for row_num in range(header_row + 1, ws.max_row + 1):
         values = {key: _text(ws.cell(row_num, col).value) for key, col in columns.items()}
         if not any(values.values()):
             continue
-        for key in ("功能", "级别", "指标"):
+        for key in ("功能", "智能等级", "评分指标"):
             if values[key]:
                 current[key] = values[key]
             elif current[key]:
                 values[key] = current[key]
 
         function_name = values["功能"]
-        level_code = values["级别"]
-        indicator_name = values["指标"]
-        dimension_name = values["维度"]
-        weight_raw = values["占比"]
+        level_code = values["智能等级"]
+        indicator_name = values["评分指标"]
+        dimension_name = values["评分维度"]
+        weight_raw = values["权重"]
         rule_raw = values["评分规则"]
 
         if not any((function_name, level_code, indicator_name, dimension_name, weight_raw, rule_raw)):
@@ -207,55 +196,31 @@ def parse_rating_workbook(data: bytes) -> dict:
     scenario_source_rows: dict[str, int] = {}
 
     try:
-        # Recognize the legacy one-sheet format by its complete header, even
-        # when an older workbook used a product-specific sheet title.
-        candidates = []
-        for candidate in workbook.worksheets:
-            if candidate.title == "填写说明" or candidate.title in SCENARIOS:
-                continue
-            try:
-                _find_header(candidate)
-                candidates.append(candidate)
-            except RatingExcelError:
-                pass
-        has_scenario_sheet = any(ws.title in SCENARIOS for ws in workbook.worksheets)
-        if has_scenario_sheet and candidates:
-            raise RatingExcelError("工作簿不能同时包含场景工作表和未命名场景的旧评分工作表，请保留一种结构")
-        if not has_scenario_sheet and len(candidates) > 1:
-            raise RatingExcelError("旧版 Excel 只能包含一个评分数据工作表；如需多场景，请使用五个标准场景工作表")
-        legacy_candidate = candidates[0] if candidates else None
+        expected_sheets = [*SCENARIOS.keys(), "填写说明"]
+        if set(workbook.sheetnames) != set(expected_sheets):
+            missing = [name for name in expected_sheets if name not in workbook.sheetnames]
+            extra = [name for name in workbook.sheetnames if name not in expected_sheets]
+            details = []
+            if missing:
+                details.append(f"缺少工作表：{'、'.join(missing)}")
+            if extra:
+                details.append(f"存在不支持的工作表：{'、'.join(extra)}")
+            raise RatingExcelError("Excel 工作表结构不正确，" + "；".join(details))
 
-        # New workbooks: each scenario has its own sheet. The old single-sheet
-        # layout remains importable and is deliberately marked unclassified.
-        for ws in workbook.worksheets:
-            if ws.title == "填写说明":
-                continue
-            if ws.title in SCENARIOS:
-                scenario_code = SCENARIOS[ws.title]
-            elif ws.title == LEGACY_SHEET_NAME or ws is legacy_candidate:
-                scenario_code = UNCLASSIFIED_SCENARIO
-            else:
-                continue
-
-            try:
-                header_row, columns = _find_header(ws)
-            except RatingExcelError:
-                # Empty scenario sheets are valid; a non-empty sheet with no
-                # header is not, because it is likely a misplaced data sheet.
-                if any(_text(cell.value) for row in ws.iter_rows() for cell in row):
-                    raise RatingExcelError(f"工作表「{ws.title}」未找到完整评分表头")
-                continue
-            processed_sheets.append(ws.title)
+        for sheet_name, scenario_code in SCENARIOS.items():
+            ws = workbook[sheet_name]
+            header_row, columns = _find_header(ws)
+            processed_sheets.append(sheet_name)
             sheet_rows = _parse_sheet(ws, scenario_code, header_row, columns, functions, row_errors)
             source_rows += sheet_rows
-            scenario_source_rows[scenario_code] = scenario_source_rows.get(scenario_code, 0) + sheet_rows
+            scenario_source_rows[scenario_code] = sheet_rows
     finally:
         workbook.close()
 
     if row_errors:
         raise RatingExcelError("Excel 内容校验失败：\n" + "\n".join(row_errors[:30]))
     if not source_rows:
-        raise RatingExcelError("没有识别到有效评分维度，请检查五个场景工作表是否填写了评分数据")
+        raise RatingExcelError("五个场景工作表中没有有效评分数据")
 
     function_rows = list(functions.values())
     content = {"functions": function_rows}
@@ -264,7 +229,7 @@ def parse_rating_workbook(data: bytes) -> dict:
         for indicator in function["indicators"]:
             total = sum(d["weight_percent"] for d in indicator["dimensions"])
             if total != 100:
-                scene = SCENARIO_LABELS.get(function["scenario_code"], "未分类")
+                scene = SCENARIO_LABELS[function["scenario_code"]]
                 weight_errors.append(
                     f"「{scene} / {function['name']} / {indicator['level_code']} / {indicator['name']}」"
                     f"维度权重合计 {total}%，应为 100%"
@@ -281,17 +246,8 @@ def parse_rating_workbook(data: bytes) -> dict:
             "indicator_count": sum(len(f["indicators"]) for f in scene_functions),
             "dimension_count": sum(len(i["dimensions"]) for f in scene_functions for i in f["indicators"]),
         })
-    legacy_functions = [f for f in function_rows if f["scenario_code"] == UNCLASSIFIED_SCENARIO]
-    if legacy_functions:
-        scenario_summary.append({
-            "scenario_code": UNCLASSIFIED_SCENARIO, "scenario_name": "未分类",
-            "function_count": len(legacy_functions),
-            "indicator_count": sum(len(f["indicators"]) for f in legacy_functions),
-            "dimension_count": sum(len(i["dimensions"]) for f in legacy_functions for i in f["indicators"]),
-        })
 
     return {
-        "sheet_name": processed_sheets[0] if len(processed_sheets) == 1 else "",
         "sheet_names": processed_sheets,
         "source_rows": source_rows,
         "function_count": len(function_rows),
