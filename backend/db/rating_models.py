@@ -50,7 +50,7 @@ class RatingRuleContent(Base):
 class RatingFunction(Base):
     __tablename__ = "rating_functions"
     __table_args__ = (
-        UniqueConstraint("version_id", "scenario_code", "name", name="uq_rating_function_version_scenario_name"),
+        UniqueConstraint("content_id", "scenario_code", "name", name="uq_rating_function_content_scenario_name"),
         CheckConstraint("scenario_code IN ('ai_learning','ai_office','ai_life','ai_imaging','ai_social')",
                         name="ck_rating_function_scenario"),
     )
