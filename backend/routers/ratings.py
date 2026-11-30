@@ -22,7 +22,7 @@ from auth.access import require_account_id, require_role
 from db.database import AsyncSessionLocal
 from db.rating_models import (
     RatingRuleSet, RatingRuleVersion, RatingFunction, RatingIndicator,
-    RatingDimension, RatingDimensionGrade, TestCaseRatingBinding,
+    RatingDimension, RatingDimensionGrade, TestCaseRatingBinding, AIQualityEvaluation,
 )
 from db.models import TestCase, TestSuite
 from core.rating_excel import parse_rating_workbook, RatingExcelError
@@ -177,6 +177,52 @@ async def list_rule_sets(request: Request, db: AsyncSession = Depends(get_db)):
             "versions": [_version_out(v) for v in versions],
         })
     return output
+
+
+@router.patch("/rule-sets/{rule_set_id}/archive")
+async def archive_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    require_role(request, "owner", "admin")
+    rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
+    rule_set.status = "archived"
+    rule_set.updated_at = datetime.utcnow()
+    await db.commit()
+    return {"id": rule_set.id, "status": rule_set.status}
+
+
+@router.patch("/rule-sets/{rule_set_id}/restore")
+async def restore_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    require_role(request, "owner", "admin")
+    rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
+    rule_set.status = "active"
+    rule_set.updated_at = datetime.utcnow()
+    await db.commit()
+    return {"id": rule_set.id, "status": rule_set.status}
+
+
+@router.delete("/rule-sets/{rule_set_id}")
+async def delete_rule_set(rule_set_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    require_role(request, "owner", "admin")
+    account_id = require_account_id(request)
+    rule_set = await _owned_rule_set(db, account_id, rule_set_id)
+    version_ids = (await db.execute(select(RatingRuleVersion.id).where(
+        RatingRuleVersion.rule_set_id == rule_set.id
+    ))).scalars().all()
+    if version_ids:
+        binding_count = (await db.execute(select(func.count(TestCaseRatingBinding.id)).where(
+            TestCaseRatingBinding.rule_version_id.in_(version_ids)
+        ))).scalar_one()
+        evaluation_count = (await db.execute(select(func.count(AIQualityEvaluation.id)).where(
+            AIQualityEvaluation.rule_version_id.in_(version_ids)
+        ))).scalar_one()
+        if binding_count or evaluation_count:
+            raise HTTPException(409, {
+                "message": "该评分规则已被用例关联或已有评分记录，不能彻底删除，请归档规则集。",
+                "binding_count": binding_count,
+                "evaluation_count": evaluation_count,
+            })
+    await db.delete(rule_set)
+    await db.commit()
+    return {"id": rule_set_id, "deleted": True}
 
 
 @router.post("/rule-sets", status_code=201)
