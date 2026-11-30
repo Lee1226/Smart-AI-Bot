@@ -48,7 +48,8 @@ export default function AIRatingCenter() {
   const [description, setDescription] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [expanded, setExpanded] = useState<string[]>([])
-  const [message, setMessage] = useState('')\n  const [selectedVersionId, setSelectedVersionId] = useState('')
+  const [message, setMessage] = useState('')
+  const [selectedVersionId, setSelectedVersionId] = useState('')
 
   const rulesQuery = useQuery({
     queryKey: ['ai-rating-rule-sets'],
