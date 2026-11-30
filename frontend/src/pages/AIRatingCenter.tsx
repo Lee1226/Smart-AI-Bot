@@ -8,16 +8,18 @@ type RatingVersion = {
 }
 type RatingRuleSet = { id: string; name: string; description: string; status: string; versions: RatingVersion[] }
 type IndicatorRow = {
-  id: string; function_name: string; level_code: string; name: string
-  description: string; dimension_count: number; weight_total: number; weight_valid: boolean
+  id: string; function_id: string; function_name: string; scenario_code: string; scenario_name: string
+  level_code: string; name: string; description: string
+  dimension_count: number; weight_total: number; weight_valid: boolean
 }
 type IndicatorPage = {
   items: IndicatorRow[]; page: number; page_size: number; total: number
   summary: { function_count: number; level_count: number; indicator_count: number; dimension_count: number }
-  functions: string[]; levels: string[]
+  levels: string[]
 }
 type IndicatorDetail = {
-  id: string; function_name: string; level_code: string; name: string; description: string
+  id: string; function_id: string; function_name: string; scenario_code: string; scenario_name: string
+  level_code: string; name: string; description: string
   weight_total: number
   dimensions: Array<{
     id: string; name: string; description: string; weight_percent: number
@@ -26,10 +28,11 @@ type IndicatorDetail = {
   }>
 }
 type Preview = {
-  filename: string; sheet_name: string; source_rows: number
-  function_count: number; level_count: number; indicator_count: number; dimension_count: number
+  filename: string; sheet_name: string; sheet_names: string[]
+  scenario_summary: Array<{ scenario_code: string; scenario_name: string; function_count: number; indicator_count: number; dimension_count: number }>
+  source_rows: number; function_count: number; level_count: number; indicator_count: number; dimension_count: number
   weight_errors: string[]; can_import: boolean; preview_limit: number
-  indicators_preview: Array<{ function_name: string; level_code: string; name: string; dimension_count: number; weight_total: number }>
+  indicators_preview: Array<{ scenario_code: string; scenario_name: string; function_name: string; level_code: string; name: string; dimension_count: number; weight_total: number }>
 }
 const statusLabel: Record<string, string> = { draft: '草稿', published: '已发布', archived: '已归档' }
 const PAGE_SIZE = 20
@@ -44,7 +47,10 @@ export default function AIRatingCenter() {
   const [selectedVersionId, setSelectedVersionId] = useState('')
   const [selectedIndicatorId, setSelectedIndicatorId] = useState('')
   const [query, setQuery] = useState('')
+  const [scenarioFilter, setScenarioFilter] = useState('')
   const [functionFilter, setFunctionFilter] = useState('')
+  const [functionSearch, setFunctionSearch] = useState('')
+  const [showFunctionResults, setShowFunctionResults] = useState(false)
   const [levelFilter, setLevelFilter] = useState('')
   const [page, setPage] = useState(1)
   const [compareMode, setCompareMode] = useState(false)
@@ -65,11 +71,19 @@ export default function AIRatingCenter() {
     queryFn: () => api.get<any>(`/ratings/versions/${selectedVersionId}`).then(r => r.data),
     enabled: !!selectedVersionId && editing,
   })
+  const functionsQuery = useQuery({
+    queryKey: ['ai-rating-functions', selectedVersionId, scenarioFilter, functionSearch],
+    queryFn: () => api.get<{ items: Array<{ id: string; name: string; scenario_name: string }>; total: number }>(
+      `/ratings/versions/${selectedVersionId}/functions`,
+      { params: { q: functionSearch.trim() || undefined, scenario_code: scenarioFilter || undefined, page: 1, page_size: 20 } }
+    ).then(r => r.data),
+    enabled: !!selectedVersionId && showFunctionResults,
+  })
   const indicatorsQuery = useQuery({
-    queryKey: ['ai-rating-indicators', selectedVersionId, query, functionFilter, levelFilter, page],
+    queryKey: ['ai-rating-indicators', selectedVersionId, query, scenarioFilter, functionFilter, levelFilter, page],
     queryFn: () => api.get<IndicatorPage>(`/ratings/versions/${selectedVersionId}/indicators`, {
-      params: { q: query.trim() || undefined, function_name: functionFilter || undefined,
-        level_code: levelFilter || undefined, page, page_size: PAGE_SIZE },
+      params: { q: query.trim() || undefined, scenario_code: scenarioFilter || undefined,
+        function_id: functionFilter || undefined, level_code: levelFilter || undefined, page, page_size: PAGE_SIZE },
     }).then(r => r.data),
     enabled: !!selectedVersionId,
     placeholderData: previous => previous,
@@ -82,9 +96,9 @@ export default function AIRatingCenter() {
     enabled: !!selectedVersionId && !!selectedIndicatorId,
   })
   const compareQuery = useQuery({
-    queryKey: ['ai-rating-indicator-compare', selectedVersionId, detailQuery.data?.function_name, detailQuery.data?.name],
+    queryKey: ['ai-rating-indicator-compare', selectedVersionId, detailQuery.data?.function_id, detailQuery.data?.name],
     queryFn: () => api.get<{ levels: IndicatorDetail[] }>(`/ratings/versions/${selectedVersionId}/compare`, {
-      params: { function_name: detailQuery.data!.function_name, indicator_name: detailQuery.data!.name },
+      params: { function_id: detailQuery.data!.function_id, indicator_name: detailQuery.data!.name },
     }).then(r => r.data),
     enabled: compareMode && !!detailQuery.data,
   })
@@ -95,7 +109,7 @@ export default function AIRatingCenter() {
     }
   }, [editing, fullVersionQuery.data])
 
-  useEffect(() => { setPage(1) }, [query, functionFilter, levelFilter, selectedVersionId])
+  useEffect(() => { setPage(1) }, [query, scenarioFilter, functionFilter, levelFilter, selectedVersionId])
   useEffect(() => {
     if (indicatorsQuery.data?.items.length && !indicatorsQuery.data.items.some(item => item.id === selectedIndicatorId)) {
       setSelectedIndicatorId(indicatorsQuery.data.items[0].id)
@@ -180,7 +194,7 @@ export default function AIRatingCenter() {
   })
 
   const totals = useMemo(() => preview ? [
-    ['工作表', preview.sheet_name], ['功能', preview.function_count], ['智能等级', preview.level_count],
+    ['场景工作表', preview.sheet_names.length], ['功能', preview.function_count], ['智能等级', preview.level_count],
     ['评分指标', preview.indicator_count], ['评分维度', preview.dimension_count],
   ] : [], [preview])
   const previewRows = preview?.indicators_preview || []
@@ -231,7 +245,11 @@ export default function AIRatingCenter() {
             {totals.map(([label, value]) => <div key={label} className="rounded-lg bg-slate-50 px-3 py-2">
               <div className="text-[11px] text-slate-500">{label}</div><div className="mt-1 truncate text-sm font-semibold text-slate-800">{value}</div></div>)}
           </div>
-          <p className="mt-3 text-xs text-slate-500">识别 {preview.source_rows} 条评分维度记录；维度分别归属于对应智能等级下的评分指标。</p>
+          <p className="mt-3 text-xs text-slate-500">识别 {preview.source_rows} 条评分维度记录；每个场景工作表独立归类，最终合并为同一规则版本。</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{preview.scenario_summary.map(scene => <div key={scene.scenario_code} className="rounded-lg border border-slate-200 px-3 py-2">
+            <div className="text-xs font-semibold text-slate-700">{scene.scenario_name}</div>
+            <div className="mt-1 text-[11px] text-slate-500">{scene.function_count} 个功能 · {scene.indicator_count} 个指标 · {scene.dimension_count} 个维度</div>
+          </div>)}</div>
           {preview.weight_errors.length > 0 && <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
             <div className="text-sm font-semibold text-amber-800">权重校验未通过</div>
             <ul className="mt-1 list-disc pl-5 text-xs text-amber-800">{preview.weight_errors.map(error => <li key={error}>{error}</li>)}</ul></div>}
@@ -239,7 +257,7 @@ export default function AIRatingCenter() {
             <div className="bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600">指标预览 · {previewRows.length} 条</div>
             <div className="max-h-72 overflow-auto divide-y divide-slate-100">
               {previewRows.slice(0, 100).map((item, index) => <div key={index} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                <div className="min-w-0"><span className="text-slate-500">{item.function_name} / {item.level_code}</span><span className="ml-2 font-medium text-slate-800">{item.name}</span></div>
+                <div className="min-w-0"><span className="text-slate-500">{item.scenario_name} / {item.function_name} / {item.level_code}</span><span className="ml-2 font-medium text-slate-800">{item.name}</span></div>
                 <span className={item.weight_total === 100 ? 'text-emerald-700' : 'text-amber-700'}>{item.dimension_count} 个维度 · 权重 {item.weight_total}%</span>
               </div>)}
               {preview.indicator_count > previewRows.length && <div className="px-3 py-2 text-xs text-slate-500">当前仅返回前 {preview.preview_limit} 条预览记录以控制响应体积；完整规则将在导入后通过分页工作台检索。</div>}
@@ -330,10 +348,21 @@ export default function AIRatingCenter() {
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
               <div className="min-w-0">
                 <div className="mb-3 flex flex-wrap gap-2">
-                  <input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索功能、等级或评分指标"
+                  <select value={scenarioFilter} onChange={e => { setScenarioFilter(e.target.value); setFunctionFilter(''); setFunctionSearch('') }} className="rounded-lg border border-slate-300 px-2 py-2 text-xs text-slate-700">
+                    <option value="">全部场景</option><option value="ai_learning">AI学习</option><option value="ai_office">AI办公</option><option value="ai_life">AI生活</option><option value="ai_imaging">AI影像</option><option value="ai_social">AI社交</option><option value="unclassified">未分类</option>
+                  </select>
+                  <div className="relative min-w-[160px] flex-1">
+                    <input value={functionSearch} onFocus={() => setShowFunctionResults(true)} onChange={e => { setFunctionSearch(e.target.value); setFunctionFilter(''); setShowFunctionResults(true) }}
+                      placeholder={functionFilter ? '已选择功能（输入可更换）' : '搜索功能名称'} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-blue-500" />
+                    {functionFilter && <button type="button" onClick={() => { setFunctionFilter(''); setFunctionSearch('') }} className="absolute right-2 top-1.5 text-xs text-slate-400">清除</button>}
+                    {showFunctionResults && <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg">
+                      <button type="button" onClick={() => { setFunctionFilter(''); setFunctionSearch(''); setShowFunctionResults(false) }} className="block w-full px-3 py-2 text-left text-xs text-slate-600 hover:bg-slate-50">全部功能</button>
+                      {functionsQuery.data?.items.map(item => <button key={item.id} type="button" onClick={() => { setFunctionFilter(item.id); setFunctionSearch(item.name); setShowFunctionResults(false) }} className="block w-full px-3 py-2 text-left text-xs hover:bg-slate-50">{item.name}<span className="ml-2 text-slate-400">{item.scenario_name}</span></button>)}
+                      {functionsQuery.data?.total === 0 && <div className="px-3 py-2 text-xs text-slate-400">没有匹配的功能</div>}
+                    </div>}
+                  </div>
+                  <input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索等级或评分指标"
                     className="min-w-[180px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-blue-500" />
-                  <select value={functionFilter} onChange={e => setFunctionFilter(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-2 text-xs text-slate-700">
-                    <option value="">全部功能</option>{indicatorsQuery.data?.functions.map(name => <option key={name} value={name}>{name}</option>)}</select>
                   <select value={levelFilter} onChange={e => setLevelFilter(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-2 text-xs text-slate-700">
                     <option value="">全部等级</option>{indicatorsQuery.data?.levels.map(level => <option key={level} value={level}>{level}</option>)}</select>
                 </div>
@@ -347,7 +376,7 @@ export default function AIRatingCenter() {
                       onClick={() => { setSelectedIndicatorId(item.id); setCompareMode(false) }}
                       className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-3 text-left hover:bg-slate-50 ${selectedIndicatorId === item.id ? 'bg-blue-50/70 ring-1 ring-inset ring-blue-200' : 'bg-white'}`}>
                       <span className="min-w-0"><span className="block truncate text-sm font-medium text-slate-800">{item.name}</span>
-                        <span className="mt-1 block truncate text-[11px] text-slate-500">{item.function_name} <span className="mx-1">/</span>{item.level_code}</span></span>
+                        <span className="mt-1 block truncate text-[11px] text-slate-500">{item.scenario_name} / {item.function_name} <span className="mx-1">/</span>{item.level_code}</span></span>
                       <span className="text-right"><span className="block text-xs tabular-nums text-slate-700">{item.dimension_count} 个维度</span>
                         <span className={`mt-1 block text-[11px] tabular-nums ${item.weight_valid ? 'text-emerald-700' : 'text-amber-700'}`}>权重 {item.weight_total}%</span></span>
                     </button>)}</div>}
@@ -367,7 +396,7 @@ export default function AIRatingCenter() {
                   : detailQuery.data && <div className="p-4">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div><h3 className="text-base font-semibold text-slate-900">{detailQuery.data.name}</h3>
-                        <p className="mt-1 text-xs text-slate-500">{detailQuery.data.function_name} / {detailQuery.data.level_code} · {detailQuery.data.dimensions.length} 个评分维度</p></div>
+                        <p className="mt-1 text-xs text-slate-500">{detailQuery.data.scenario_name} / {detailQuery.data.function_name} / {detailQuery.data.level_code} · {detailQuery.data.dimensions.length} 个评分维度</p></div>
                       <button type="button" onClick={() => setCompareMode(value => !value)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50">{compareMode ? '返回规则详情' : '跨等级对比'}</button>
                     </div>
                     {!compareMode ? <>
