@@ -59,13 +59,19 @@ def test_rule_content_supports_arbitrary_levels_and_multiple_dimensions():
     assert len(body.functions[0].indicators[0].dimensions) == 2
 
 
-def test_function_scenario_defaults_to_unclassified_for_manual_legacy_payloads():
-    function = FunctionInput(name="日程管理", indicators=[
-        IndicatorInput(level_code="L2", name="MOS评分", dimensions=[
-            DimensionInput(name="准确度", weight_percent=100, grades=valid_grades())
+def test_function_requires_one_of_the_five_scenarios():
+    with pytest.raises(ValidationError):
+        FunctionInput(name="日程管理", indicators=[
+            IndicatorInput(level_code="L2", name="MOS评分", dimensions=[
+                DimensionInput(name="准确度", weight_percent=100, grades=valid_grades())
+            ])
         ])
-    ])
-    assert function.scenario_code == "unclassified"
+    with pytest.raises(ValidationError):
+        FunctionInput(scenario_code="unclassified", name="日程管理", indicators=[
+            IndicatorInput(level_code="L2", name="MOS评分", dimensions=[
+                DimensionInput(name="准确度", weight_percent=100, grades=valid_grades())
+            ])
+        ])
 
 
 def test_same_function_name_is_valid_across_different_scenarios():
