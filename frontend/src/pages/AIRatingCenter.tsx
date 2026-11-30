@@ -28,8 +28,8 @@ type IndicatorDetail = {
 type Preview = {
   filename: string; sheet_name: string; source_rows: number
   function_count: number; level_count: number; indicator_count: number; dimension_count: number
-  weight_errors: string[]; can_import: boolean
-  content: { functions: Array<{ name: string; indicators: Array<{ level_code: string; name: string; dimensions: Array<{ name: string; weight_percent: number }> }> }> }
+  weight_errors: string[]; can_import: boolean; preview_limit: number
+  indicators_preview: Array<{ function_name: string; level_code: string; name: string; dimension_count: number; weight_total: number }>
 }
 const statusLabel: Record<string, string> = { draft: '草稿', published: '已发布', archived: '已归档' }
 const PAGE_SIZE = 20
@@ -172,13 +172,7 @@ export default function AIRatingCenter() {
     ['工作表', preview.sheet_name], ['功能', preview.function_count], ['智能等级', preview.level_count],
     ['评分指标', preview.indicator_count], ['评分维度', preview.dimension_count],
   ] : [], [preview])
-  const previewRows = useMemo(() => {
-    if (!preview) return []
-    return preview.content.functions.flatMap(fn => fn.indicators.map(ind => ({
-      function_name: fn.name, level_code: ind.level_code, name: ind.name,
-      dimension_count: ind.dimensions.length, weight_total: ind.dimensions.reduce((sum, d) => sum + d.weight_percent, 0),
-    })))
-  }, [preview])
+  const previewRows = preview?.indicators_preview || []
 
   return (
     <div className="space-y-5">
@@ -237,7 +231,7 @@ export default function AIRatingCenter() {
                 <div className="min-w-0"><span className="text-slate-500">{item.function_name} / {item.level_code}</span><span className="ml-2 font-medium text-slate-800">{item.name}</span></div>
                 <span className={item.weight_total === 100 ? 'text-emerald-700' : 'text-amber-700'}>{item.dimension_count} 个维度 · 权重 {item.weight_total}%</span>
               </div>)}
-              {previewRows.length > 100 && <div className="px-3 py-2 text-xs text-slate-500">仅展示前 100 条预览记录，完整数据将在导入后保存。</div>}
+              {preview.indicator_count > previewRows.length && <div className="px-3 py-2 text-xs text-slate-500">当前仅返回前 {preview.preview_limit} 条预览记录以控制响应体积；完整规则将在导入后通过分页工作台检索。</div>}
             </div>
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
