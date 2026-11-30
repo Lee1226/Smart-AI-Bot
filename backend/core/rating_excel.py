@@ -217,8 +217,8 @@ def parse_rating_workbook(data: bytes) -> dict:
                     f"「{function['name']} / {indicator['level_code']} / {indicator['name']}」"
                     f"维度权重合计 {total}%，应为 100%"
                 )
-    level_count = sum(len({item["level_code"] for item in function["indicators"]})
-                      for function in content["functions"])
+    level_count = len({item["level_code"] for function in content["functions"]
+                       for item in function["indicators"]})
     return {
         "sheet_name": ws.title,
         "source_rows": source_rows,
