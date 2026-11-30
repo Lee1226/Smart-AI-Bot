@@ -79,6 +79,7 @@ export default function AIRatingCenter() {
       q: debouncedRuleSetSearch || undefined, status: ruleSetStatus || undefined,
       sort_by: ruleSetSort, sort_order: ruleSetSortOrder, page: ruleSetPage, page_size: 20,
     } }).then(r => r.data),
+    enabled: !isRuleSetDetail,
   })
   const ruleSetDetailQuery = useQuery({
     queryKey: ['ai-rating-rule-set', ruleSetId],
