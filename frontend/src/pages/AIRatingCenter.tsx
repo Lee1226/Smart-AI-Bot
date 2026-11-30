@@ -374,8 +374,12 @@ export default function AIRatingCenter() {
                       : compareQuery.isError ? <div className="py-6 text-xs text-rose-600">等级对比加载失败</div>
                       : <div className="mt-4 space-y-3">{compareQuery.data?.levels.map(level => <div key={level.id} className="rounded-lg border border-slate-200 p-3">
                         <div className="mb-2 flex items-center justify-between"><span className="text-sm font-semibold text-slate-800">{level.level_code}</span><span className="text-xs text-slate-500">{level.dimensions.length} 个维度 · 权重 {level.weight_total}%</span></div>
-                        {level.dimensions.map(dim => <div key={dim.id} className="flex items-center justify-between border-t border-slate-100 py-2 text-xs">
-                          <span className="text-slate-700">{dim.name}</span><span className="tabular-nums text-slate-500">{dim.weight_percent}%</span></div>)}
+                        {level.dimensions.map(dim => <div key={dim.id} className="border-t border-slate-100 py-2">
+                          <div className="flex items-center justify-between gap-2 text-xs"><span className="font-medium text-slate-700">{dim.name}</span><span className="tabular-nums text-slate-500">{dim.weight_percent}%</span></div>
+                          <div className="mt-2 space-y-1.5">{[...dim.grades].sort((a, b) => ['S','A','B','C','D'].indexOf(a.code) - ['S','A','B','C','D'].indexOf(b.code)).map(grade => <div key={grade.code} className="grid grid-cols-[18px_minmax(0,1fr)] gap-2 text-[11px]">
+                            <span className="font-semibold text-slate-600">{grade.code}</span><span className="leading-5 text-slate-500">≥ {grade.min_score} 分 · {grade.criteria}</span>
+                          </div>)}</div>
+                        </div>)}
                       </div>)}</div>}
                   </div>}
                 {!selectedIndicatorId && <div className="p-8 text-center text-xs text-slate-400">从左侧选择一个评分指标，查看完整评分标准。</div>}
