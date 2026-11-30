@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
 
 type RatingVersion = {
-  id: string; version: number; status: 'draft' | 'published' | 'archived'
+  id: string; version: number; status: 'draft' | 'published' | 'withdrawn'
   source_type: string; source_filename: string; created_at: string; published_at?: string | null
 }
 type RatingRuleSet = { id: string; name: string; description: string; status: string; created_at?: string; updated_at?: string; latest_version: RatingVersion | null }
@@ -35,7 +35,7 @@ type Preview = {
   weight_errors: string[]; can_import: boolean; preview_limit: number
   indicators_preview: Array<{ scenario_code: string; scenario_name: string; function_name: string; level_code: string; name: string; dimension_count: number; weight_total: number }>
 }
-const statusLabel: Record<string, string> = { draft: '草稿', published: '已发布', archived: '已归档' }
+const statusLabel: Record<string, string> = { draft: '草稿', published: '已发布', withdrawn: '已撤回' }
 const PAGE_SIZE = 20
 
 export default function AIRatingCenter() {
@@ -172,6 +172,16 @@ export default function AIRatingCenter() {
     queryClient.invalidateQueries({ queryKey: ['ai-rating-version', selectedVersionId] })
     queryClient.invalidateQueries({ queryKey: ['ai-rating-indicators', selectedVersionId] })
   }
+  const withdrawMutation = useMutation({
+    mutationFn: (versionId: string) => api.patch(`/ratings/versions/${versionId}/withdraw`).then(r => r.data),
+    onSuccess: (_data: any, versionId: string) => {
+      queryClient.invalidateQueries({ queryKey: ['ai-rating-versions', selectedRuleSetId] })
+      queryClient.invalidateQueries({ queryKey: ['ai-rating-version', versionId] })
+      queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] })
+      setMessage('该版本已撤回发布，历史测试记录和版本内容保持不变。')
+    },
+    onError: (error: any) => setMessage(error?.response?.data?.detail || '撤回发布失败'),
+  })
   const publishMutation = useMutation({
     mutationFn: () => api.post(`/ratings/versions/${selectedVersionId}/publish`).then(r => r.data),
     onSuccess: () => { refreshRuleData(); setMessage('规则版本已发布，可以关联到测试用例。') },
@@ -266,7 +276,7 @@ export default function AIRatingCenter() {
   ] : [], [preview])
   const previewRows = preview?.indicators_preview || []
   const totalRuleSetPages = Math.max(1, Math.ceil((rulesQuery.data?.total || 0) / 20))
-  const isDraft = versionQuery.data?.status === 'draft'
+  const isDraft = ruleSetDetailQuery.data?.status === 'active' && versionQuery.data?.status === 'draft'
   const selectedFunction = functionsQuery.data?.items.find(item => item.id === functionFilter)
   const closeEditor = () => { setEditor(null); setEditForm({}) }
   const openEditor = (kind: 'function' | 'indicator' | 'dimension', mode: 'create' | 'edit', initial: any = {}, id?: string) => {
@@ -451,7 +461,7 @@ export default function AIRatingCenter() {
                   className={`rounded-md px-2 py-1 text-[11px] ${rule.latest_version.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
                   v{rule.latest_version.version} · {statusLabel[rule.latest_version.status] || rule.latest_version.status}
                 </button>}
-                {rule.latest_version?.status === 'published' && <button type="button" onClick={() => createVersionMutation.mutate(rule.id)}
+                {rule.status === 'active' && ['published','withdrawn'].includes(rule.latest_version?.status || '') && <button type="button" onClick={() => createVersionMutation.mutate(rule.id)}
                   disabled={createVersionMutation.isPending} className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50">+ 新建草稿版本</button>}
               </div>
             </div>
@@ -495,7 +505,10 @@ export default function AIRatingCenter() {
               } catch (error: any) { setMessage(error?.response?.data?.detail || '评分规则导出失败，请稍后重试') }
             }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">导出当前版本</button>
             <span className={`rounded-md px-2 py-1 text-xs ${versionQuery.data?.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{versionQuery.data?.status ? (statusLabel[versionQuery.data.status] || versionQuery.data.status) : '加载版本…'}</span>
-            {versionQuery.data?.status === 'draft' && <button type="button" disabled={publishMutation.isPending}
+            {ruleSetDetailQuery.data?.status === 'active' && versionQuery.data?.status === 'published' && <button type="button" disabled={withdrawMutation.isPending}
+              onClick={() => { if (window.confirm('撤回后该版本将不能再用于新的测试用例关联，但已有用例关联和历史测试结果不受影响。确认撤回？')) withdrawMutation.mutate(selectedVersionId) }}
+              className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50">{withdrawMutation.isPending ? '撤回中…' : '撤回发布'}</button>}
+            {ruleSetDetailQuery.data?.status === 'active' && versionQuery.data?.status === 'draft' && <button type="button" disabled={publishMutation.isPending}
               onClick={() => { if (window.confirm('发布后该版本将不可直接修改。确认发布？')) publishMutation.mutate() }}
               className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">{publishMutation.isPending ? '发布中…' : '校验并发布'}</button>}
           </div>
