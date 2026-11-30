@@ -338,12 +338,16 @@ async def create_version(rule_set_id: str, request: Request, db: AsyncSession = 
     rule_set = await _owned_rule_set(db, require_account_id(request), rule_set_id)
     if rule_set.status != "active":
         raise HTTPException(409, "已归档的评分规则集不能创建新版本，请先恢复规则集")
+    existing_draft = (await db.execute(select(RatingRuleVersion.id).where(
+        RatingRuleVersion.rule_set_id == rule_set.id,
+        RatingRuleVersion.status == "draft",
+    ).limit(1))).scalar_one_or_none()
+    if existing_draft:
+        raise HTTPException(409, "当前已有草稿版本，请先完成发布或删除草稿")
     latest = (await db.execute(select(RatingRuleVersion).where(
         RatingRuleVersion.rule_set_id == rule_set.id
     ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
-    if not latest or latest.status == "draft":
-        raise HTTPException(409, "当前已有草稿版本，请先完成发布或删除草稿")
-    if latest.status != "published":
+    if not latest or latest.status != "published":
         raise HTTPException(409, "只有已发布版本可以作为新版本的复制来源")
     new_version = RatingRuleVersion(
         rule_set_id=rule_set.id, version=latest.version + 1,
@@ -417,6 +421,20 @@ async def withdraw_published_version(version_id: str, request: Request, db: Asyn
     ))).scalar_one_or_none()
     if not rule_set:
         raise HTTPException(404, "评分规则集不存在")
+    if rule_set.status != "active":
+        raise HTTPException(409, "已归档的评分规则集不能撤回发布，请先恢复规则集")
+    latest = (await db.execute(select(RatingRuleVersion).where(
+        RatingRuleVersion.rule_set_id == rule_set.id
+    ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
+    if not latest or latest.id != version.id:
+        raise HTTPException(409, "只能撤回该规则集最新的已发布版本")
+    other_draft = (await db.execute(select(RatingRuleVersion.id).where(
+        RatingRuleVersion.rule_set_id == rule_set.id,
+        RatingRuleVersion.status == "draft",
+        RatingRuleVersion.id != version.id,
+    ).limit(1))).scalar_one_or_none()
+    if other_draft:
+        raise HTTPException(409, "该规则集已有其他草稿版本，请先完成处理")
 
     # A version already referenced by test cases or evaluations must remain immutable.
     # The user can create a new draft from it instead of rewriting referenced criteria.
