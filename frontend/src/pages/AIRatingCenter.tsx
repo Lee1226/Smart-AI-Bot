@@ -424,7 +424,8 @@ export default function AIRatingCenter() {
                 const url = window.URL.createObjectURL(response.data)
                 const link = document.createElement('a'); link.href = url
                 const version = versionsQuery.data?.items.find(v => v.id === selectedVersionId) || versionQuery.data
-                link.download = 'AI评分规则_v' + (version?.version || 'unknown') + '_' + (version?.status || 'version') + '.xlsx'
+                const ruleSetName = rulesQuery.data?.items.find(item => item.id === selectedRuleSetId)?.name || 'AI评分规则'
+                link.download = ruleSetName.replace(/[\\/:*?"<>|]/g, '_') + '_v' + (version?.version || 'unknown') + '_' + (version?.status || 'version') + '.xlsx'
                 document.body.appendChild(link); link.click(); link.remove()
                 window.URL.revokeObjectURL(url)
               } catch (error: any) { setMessage(error?.response?.data?.detail || '评分规则导出失败，请稍后重试') }
