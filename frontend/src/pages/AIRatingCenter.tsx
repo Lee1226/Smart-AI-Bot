@@ -35,7 +35,7 @@ type Preview = {
   weight_errors: string[]; can_import: boolean; preview_limit: number
   indicators_preview: Array<{ scenario_code: string; scenario_name: string; function_name: string; level_code: string; name: string; dimension_count: number; weight_total: number }>
 }
-const statusLabel: Record<string, string> = { draft: '草稿', published: '已发布', withdrawn: '旧版已撤回' }
+const statusLabel: Record<string, string> = { draft: '草稿', published: '已发布', withdrawn: '已撤回' }
 const PAGE_SIZE = 20
 
 export default function AIRatingCenter() {
@@ -507,7 +507,7 @@ export default function AIRatingCenter() {
             }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">导出当前版本</button>
             <span className={`rounded-md px-2 py-1 text-xs ${versionQuery.data?.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{versionQuery.data?.status ? (statusLabel[versionQuery.data.status] || versionQuery.data.status) : '加载版本…'}</span>
             {ruleSetDetailQuery.data?.status === 'active' && ['published','withdrawn'].includes(versionQuery.data?.status || '') && <button type="button" disabled={withdrawMutation.isPending}
-              onClick={() => { const isLegacyWithdrawn = versionQuery.data?.status === 'withdrawn'; if (window.confirm(isLegacyWithdrawn ? '该版本是旧版撤回状态。恢复后将变成草稿，可以继续编辑；如果已有测试用例关联或评分记录，则需要新建版本。确认恢复？' : '撤回后该版本将恢复为草稿，可以继续编辑；如果已被测试用例关联或已有评分记录，则不能直接撤回修改。确认撤回？')) withdrawMutation.mutate(selectedVersionId) }}
+              onClick={() => { const isWithdrawn = versionQuery.data?.status === 'withdrawn'; if (window.confirm(isWithdrawn ? '该版本当前已撤回。若已被用例关联或有评分记录，将保持只读；否则在没有其他草稿时可恢复为草稿。确认继续？' : '撤回后，该版本将不再用于新的 AI 评分。若已被用例关联、有评分记录或当前已有其他草稿，将保留为只读的已撤回版本；否则可恢复为草稿。确认撤回？')) withdrawMutation.mutate(selectedVersionId) }}
               className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50">{withdrawMutation.isPending ? '处理中…' : versionQuery.data?.status === 'withdrawn' ? '恢复为草稿' : '撤回发布'}</button>}
             {ruleSetDetailQuery.data?.status === 'active' && versionQuery.data?.status === 'draft' && <button type="button" disabled={publishMutation.isPending}
               onClick={() => { if (window.confirm('发布后该版本将不可直接修改。确认发布？')) publishMutation.mutate() }}
