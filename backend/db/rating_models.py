@@ -1,4 +1,4 @@
-"""Relational models for versioned AI quality rating rules and evaluations.
+"""Relational models for AI quality rating rules and evaluations.
 
 Scoring is deliberately independent from TestResult pass/fail. Grade bands belong
 to individual dimensions; evaluations store only a weighted numeric total.
@@ -33,22 +33,18 @@ class RatingRuleSet(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
-class RatingRuleVersion(Base):
-    __tablename__ = "rating_rule_versions"
+class RatingRuleContent(Base):
+    __tablename__ = "rating_rule_contents"
     __table_args__ = (
-        UniqueConstraint("rule_set_id", "version", name="uq_rating_rule_version_number"),
-        CheckConstraint("version >= 1", name="ck_rating_rule_version_positive"),
+        UniqueConstraint("rule_set_id", name="uq_rating_rule_content_rule_set"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
     rule_set_id: Mapped[str] = mapped_column(ForeignKey("rating_rule_sets.id", ondelete="CASCADE"), index=True)
-    version: Mapped[int] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft/published
     source_type: Mapped[str] = mapped_column(String(20), default="manual")  # manual/excel
     source_filename: Mapped[str] = mapped_column(String(255), default="")
     content_hash: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    published_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
 class RatingFunction(Base):
@@ -60,7 +56,7 @@ class RatingFunction(Base):
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
-    version_id: Mapped[str] = mapped_column(ForeignKey("rating_rule_versions.id", ondelete="CASCADE"), index=True)
+    content_id: Mapped[str] = mapped_column(ForeignKey("rating_rule_contents.id", ondelete="CASCADE"), index=True)
     scenario_code: Mapped[str] = mapped_column(String(32), nullable=False)
     name: Mapped[str] = mapped_column(String(160))
     description: Mapped[str] = mapped_column(Text, default="")
@@ -125,7 +121,7 @@ class TestCaseRatingBinding(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
     account_id: Mapped[str] = mapped_column(String, index=True)
     test_case_id: Mapped[str] = mapped_column(ForeignKey("test_cases.id", ondelete="CASCADE"), index=True)
-    rule_version_id: Mapped[str] = mapped_column(ForeignKey("rating_rule_versions.id"), index=True)
+    rule_content_id: Mapped[str] = mapped_column(ForeignKey("rating_rule_contents.id"), index=True)
     indicator_id: Mapped[str] = mapped_column(ForeignKey("rating_indicators.id"), index=True)
     is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -146,7 +142,7 @@ class AIQualityEvaluation(Base):
     account_id: Mapped[str] = mapped_column(String, index=True)
     test_result_id: Mapped[str] = mapped_column(ForeignKey("test_results.id", ondelete="CASCADE"), index=True)
     binding_id: Mapped[Optional[str]] = mapped_column(ForeignKey("test_case_rating_bindings.id", ondelete="SET NULL"), nullable=True)
-    rule_version_id: Mapped[str] = mapped_column(ForeignKey("rating_rule_versions.id"), index=True)
+    rule_content_id: Mapped[str] = mapped_column(ForeignKey("rating_rule_contents.id"), index=True)
     model_id: Mapped[Optional[str]] = mapped_column(ForeignKey("llm_models.id", ondelete="SET NULL"), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(20), default="pending")
     total_score: Mapped[Optional[float]] = mapped_column(Numeric(8, 3), nullable=True)
