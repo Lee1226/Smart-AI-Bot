@@ -403,11 +403,11 @@ async def export_rating_version(version_id: str, request: Request, db: AsyncSess
 
 @router.patch("/versions/{version_id}/withdraw")
 async def withdraw_published_version(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    """Return an unused published or legacy-withdrawn version to draft."""
+    """Withdraw any published version independently; preserve immutable referenced versions."""
     require_role(request, "owner", "admin")
     version = await _owned_version(db, require_account_id(request), version_id)
     if version.status not in {"published", "withdrawn"}:
-        raise HTTPException(409, "只有已发布或旧版已撤回的版本可以恢复为草稿")
+        raise HTTPException(409, "只有已发布或已撤回的版本可以执行此操作")
     rule_set = (await db.execute(select(RatingRuleSet).where(
         RatingRuleSet.id == version.rule_set_id
     ))).scalar_one_or_none()
@@ -415,36 +415,35 @@ async def withdraw_published_version(version_id: str, request: Request, db: Asyn
         raise HTTPException(404, "评分规则集不存在")
     if rule_set.status != "active":
         raise HTTPException(409, "已停用的评分规则集不能撤回发布，请先重新启用")
-    latest = (await db.execute(select(RatingRuleVersion).where(
-        RatingRuleVersion.rule_set_id == rule_set.id
-    ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
-    if not latest or latest.id != version.id:
-        raise HTTPException(409, "只能撤回该规则集最新的已发布版本")
-    other_draft = (await db.execute(select(RatingRuleVersion.id).where(
-        RatingRuleVersion.rule_set_id == rule_set.id,
-        RatingRuleVersion.status == "draft",
-        RatingRuleVersion.id != version.id,
-    ).limit(1))).scalar_one_or_none()
-    if other_draft:
-        raise HTTPException(409, "该规则集已有其他草稿版本，请先完成处理")
-
-    # A version already referenced by test cases or evaluations must remain immutable.
-    # The user can create a new draft from it instead of rewriting referenced criteria.
+    # Every published version can be withdrawn independently, regardless of
+    # whether newer versions or another draft already exist.
     binding_count = (await db.execute(select(func.count(TestCaseRatingBinding.id)).where(
         TestCaseRatingBinding.rule_version_id == version.id
     ))).scalar_one()
     evaluation_count = (await db.execute(select(func.count(AIQualityEvaluation.id)).where(
         AIQualityEvaluation.rule_version_id == version.id
     ))).scalar_one()
-    if binding_count or evaluation_count:
-        raise HTTPException(409, {
-            "message": "该版本已被测试用例关联或已有评分记录，不能恢复为草稿后直接修改。请新建版本，在新草稿中调整评分规则。",
-            "binding_count": binding_count,
-            "evaluation_count": evaluation_count,
-        })
+    other_draft = (await db.execute(select(RatingRuleVersion.id).where(
+        RatingRuleVersion.rule_set_id == rule_set.id,
+        RatingRuleVersion.status == "draft",
+        RatingRuleVersion.id != version.id,
+    ).limit(1))).scalar_one_or_none()
 
-    version.status = "draft"
-    version.published_at = None
+    # If the version has been referenced, or another draft already occupies
+    # the editable slot, keep this version withdrawn and immutable. Otherwise
+    # an unused version can safely return to draft for direct editing.
+    if version.status == "withdrawn":
+        if binding_count or evaluation_count:
+            raise HTTPException(409, "该版本已有测试用例或评分记录，必须保持只读；请基于该版本创建新草稿")
+        if other_draft:
+            raise HTTPException(409, "当前已有其他草稿，请先完成该草稿")
+        version.status = "draft"
+        version.published_at = None
+    elif binding_count or evaluation_count or other_draft:
+        version.status = "withdrawn"
+    else:
+        version.status = "draft"
+        version.published_at = None
     rule_set.updated_at = datetime.utcnow()
     await db.commit()
     return _version_out(version)
