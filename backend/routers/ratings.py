@@ -231,6 +231,8 @@ async def update_rule_set(rule_set_id: str, body: RuleSetUpdate,
     require_role(request, "owner", "admin")
     account_id = require_account_id(request)
     rule_set = await _owned_rule_set(db, account_id, rule_set_id)
+    if rule_set.status != "active":
+        raise HTTPException(409, "已归档的评分规则集不可编辑，请先恢复规则集")
     name = body.name.strip()
     if not name:
         raise HTTPException(422, "评分规则集名称不能为空")
