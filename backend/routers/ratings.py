@@ -58,13 +58,14 @@ class DimensionInput(BaseModel):
             raise ValueError("每个维度必须且只能配置 S/A/B/C/D 五个等级")
         if self.score_min >= self.score_max:
             raise ValueError("维度最低分必须小于最高分")
-        ordered = sorted(self.grades, key=lambda g: g.min_score)
+        by_grade = {g.code: g for g in self.grades}
+        ordered = [by_grade[code] for code in ("D", "C", "B", "A", "S")]
         if ordered[0].min_score != self.score_min:
-            raise ValueError("最低等级阈值必须等于维度最低分")
+            raise ValueError("D 等级最低分阈值必须等于维度最低分")
         if any(a.min_score >= b.min_score for a, b in zip(ordered, ordered[1:])):
-            raise ValueError("等级最低分阈值必须严格递增")
-        if any(g.min_score > self.score_max for g in ordered):
-            raise ValueError("等级阈值不能超过维度最高分")
+            raise ValueError("等级阈值必须按 D、C、B、A、S 严格递增")
+        if any(g.min_score > self.score_max or not g.criteria.strip() for g in ordered):
+            raise ValueError("等级阈值不能超过维度最高分，且评分规则不能为空")
         return self
 
 
@@ -380,6 +381,8 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
         raise HTTPException(404, "测试用例不存在")
     if len({b.indicator_id for b in bindings}) != len(bindings):
         raise HTTPException(422, "同一用例不能重复关联相同评分指标")
+    if len({b.rule_version_id for b in bindings}) > 1:
+        raise HTTPException(422, "同一个用例的评分指标必须来自同一个规则版本")
     if sum(1 for b in bindings if b.is_primary) > 1:
         raise HTTPException(422, "一个用例最多只能有一个主评分指标")
     for binding in bindings:
