@@ -1,0 +1,249 @@
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from '../lib/api'
+
+type RatingVersion = {
+  id: string
+  version: number
+  status: 'draft' | 'published' | 'archived'
+  source_type: string
+  source_filename: string
+  created_at: string
+  published_at?: string | null
+}
+type RatingRuleSet = {
+  id: string
+  name: string
+  description: string
+  status: string
+  versions: RatingVersion[]
+}
+type Grade = { code: string; min_score: number; criteria: string }
+type Dimension = { name: string; weight_percent: number; grades: Grade[] }
+type Indicator = { level_code: string; name: string; dimensions: Dimension[] }
+type RatingFunction = { name: string; indicators: Indicator[] }
+type Preview = {
+  filename: string
+  sheet_name: string
+  source_rows: number
+  skipped_subtotal_rows: number
+  function_count: number
+  indicator_count: number
+  dimension_count: number
+  weight_errors: string[]
+  can_import: boolean
+  content: { functions: RatingFunction[] }
+}
+
+const statusLabel: Record<string, string> = {
+  draft: '草稿',
+  published: '已发布',
+  archived: '已归档',
+}
+
+export default function AIRatingCenter() {
+  const queryClient = useQueryClient()
+  const [file, setFile] = useState<File | null>(null)
+  const [ruleName, setRuleName] = useState('')
+  const [description, setDescription] = useState('')
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [expanded, setExpanded] = useState<string[]>([])
+  const [message, setMessage] = useState('')
+
+  const rulesQuery = useQuery({
+    queryKey: ['ai-rating-rule-sets'],
+    queryFn: () => api.get<RatingRuleSet[]>('/ratings/rule-sets').then(r => r.data),
+  })
+
+  const previewMutation = useMutation({
+    mutationFn: (selected: File) => {
+      const form = new FormData()
+      form.append('file', selected)
+      return api.post<Preview>('/ratings/excel/preview', form).then(r => r.data)
+    },
+    onSuccess: data => {
+      setPreview(data)
+      setMessage('')
+      if (!ruleName.trim()) setRuleName(data.filename.replace(/\.(xlsx|xlsm)$/i, ''))
+    },
+    onError: (error: any) => {
+      setPreview(null)
+      setMessage(error?.response?.data?.detail || 'Excel 预览失败，请检查文件格式和内容')
+    },
+  })
+
+  const importMutation = useMutation({
+    mutationFn: () => {
+      if (!file) throw new Error('请先选择 Excel 文件')
+      const form = new FormData()
+      form.append('file', file)
+      form.append('name', ruleName.trim())
+      form.append('description', description.trim())
+      return api.post('/ratings/excel/import', form).then(r => r.data)
+    },
+    onSuccess: () => {
+      setMessage('评分规则已导入为草稿版本。检查规则内容后即可发布。')
+      setFile(null)
+      setPreview(null)
+      setDescription('')
+      queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] })
+    },
+    onError: (error: any) => {
+      const detail = error?.response?.data?.detail
+      setMessage(typeof detail === 'string' ? detail : detail?.message || '导入失败，请检查评分规则')
+    },
+  })
+
+  const totals = useMemo(() => {
+    if (!preview) return null
+    return {
+      functions: preview.function_count,
+      indicators: preview.indicator_count,
+      dimensions: preview.dimension_count,
+    }
+  }, [preview])
+
+  const toggle = (key: string) => setExpanded(current =>
+    current.includes(key) ? current.filter(item => item !== key) : [...current, key]
+  )
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900">AI 评分中心</h1>
+          <p className="mt-1 text-sm text-slate-500">维护版本化评分标准，按用例和评分指标评估 AI 回复质量。</p>
+        </div>
+        <div className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-700">
+          评分结果独立于测试执行 PASS / FAIL
+        </div>
+      </div>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-800">导入 Excel 评分标准</h2>
+            <p className="mt-1 text-xs text-slate-500">支持合并单元格、L1/L2/L3 等级、维度权重及 S/A/B/C/D 分档规则。</p>
+          </div>
+          <span className="rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-600">.xlsx / .xlsm</span>
+        </div>
+
+        <div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-medium text-slate-600">评分规则集名称</span>
+            <input value={ruleName} onChange={e => setRuleName(e.target.value)} maxLength={160}
+              placeholder="例如：日程管理 AI 质量评分标准"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-medium text-slate-600">说明（可选）</span>
+            <input value={description} onChange={e => setDescription(e.target.value)}
+              placeholder="评分标准适用范围或版本说明"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+          </label>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+            <span>选择 Excel 文件</span>
+            <input type="file" accept=".xlsx,.xlsm" className="sr-only" onChange={e => {
+              const selected = e.target.files?.[0] || null
+              setFile(selected)
+              setPreview(null)
+              setMessage('')
+              if (selected) previewMutation.mutate(selected)
+            }} />
+          </label>
+          <span className="min-w-0 truncate text-xs text-slate-500">{file?.name || '尚未选择文件'}</span>
+          {previewMutation.isPending && <span className="text-xs text-blue-600">正在解析并校验…</span>}
+          {file && <button type="button" onClick={() => { setFile(null); setPreview(null); setMessage('') }}
+            className="text-xs text-slate-500 hover:text-slate-800">清除</button>}
+        </div>
+
+        {message && <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">{message}</div>}
+
+        {preview && totals && <>
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              ['工作表', preview.sheet_name],
+              ['功能', totals.functions],
+              ['评分指标', totals.indicators],
+              ['评分维度', totals.dimensions],
+            ].map(([label, value]) => <div key={label} className="rounded-lg bg-slate-50 px-3 py-2">
+              <div className="text-[11px] text-slate-500">{label}</div>
+              <div className="mt-1 truncate text-sm font-semibold text-slate-800">{value}</div>
+            </div>)}
+          </div>
+          <div className="mt-3 text-xs text-slate-500">
+            识别 {preview.source_rows} 条维度记录，跳过 {preview.skipped_subtotal_rows} 条小计/合计行。
+          </div>
+          {preview.weight_errors.length > 0 && <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+            <div className="text-sm font-semibold text-amber-800">权重校验未通过</div>
+            <ul className="mt-1 list-disc pl-5 text-xs text-amber-800">
+              {preview.weight_errors.map(error => <li key={error}>{error}</li>)}
+            </ul>
+          </div>}
+          <div className="mt-4 space-y-2">
+            <div className="text-xs font-semibold text-slate-600">规则结构预览</div>
+            {preview.content.functions.map((fn, fi) => <div key={fn.name} className="overflow-hidden rounded-lg border border-slate-200">
+              <button type="button" onClick={() => toggle(fn.name)}
+                className="flex w-full items-center justify-between bg-slate-50 px-3 py-2 text-left text-sm font-semibold text-slate-800 hover:bg-slate-100">
+                <span>{fn.name}<span className="ml-2 text-xs font-normal text-slate-500">{fn.indicators.length} 个评分指标</span></span>
+                <span className="text-slate-400">{expanded.includes(fn.name) ? '−' : '+'}</span>
+              </button>
+              {expanded.includes(fn.name) && <div className="divide-y divide-slate-100">
+                {fn.indicators.map(ind => <div key={ind.level_code + ind.name} className="px-3 py-3">
+                  <div className="text-sm font-medium text-slate-700">{ind.level_code} · {ind.name}</div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {ind.dimensions.map(dim => <div key={dim.name} className="rounded-md border border-slate-100 p-2">
+                      <div className="flex justify-between gap-2 text-xs">
+                        <span className="font-medium text-slate-700">{dim.name}</span>
+                        <span className="font-semibold tabular-nums text-blue-700">{dim.weight_percent}%</span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-slate-500">
+                        {dim.grades.map(g => `${g.code} ≥ ${g.min_score}`).join(' · ')}
+                      </div>
+                    </div>)}
+                  </div>
+                </div>)}
+              </div>}
+            </div>)}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+            <p className="text-xs text-slate-500">导入后生成第 1 版草稿，不会自动发布或绑定用例。</p>
+            <button type="button" disabled={!preview.can_import || !ruleName.trim() || importMutation.isPending}
+              onClick={() => importMutation.mutate()}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">
+              {importMutation.isPending ? '正在导入…' : '确认导入为草稿'}
+            </button>
+          </div>
+        </>}
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-100 px-5 py-4">
+          <h2 className="text-base font-semibold text-slate-800">评分规则库</h2>
+          <p className="mt-1 text-xs text-slate-500">规则发布后可关联测试用例；后续修改通过新版本完成，已生成的评分记录保留原规则快照。</p>
+        </div>
+        {rulesQuery.isLoading ? <div className="p-5 text-sm text-slate-400">正在加载评分规则…</div>
+          : rulesQuery.isError ? <div className="p-5 text-sm text-rose-600">评分规则加载失败</div>
+          : !rulesQuery.data?.length ? <div className="p-8 text-center text-sm text-slate-400">尚无评分规则，请先导入 Excel 评分标准。</div>
+          : <div className="divide-y divide-slate-100">
+            {rulesQuery.data.map(rule => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+              <div className="min-w-0">
+                <div className="truncate text-sm font-semibold text-slate-800">{rule.name}</div>
+                <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.versions.length} 个版本</div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {rule.versions.map(version => <span key={version.id}
+                    className={`rounded-md px-2 py-1 text-[11px] ${version.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                    v{version.version} · {statusLabel[version.status] || version.status}
+                    {version.source_type === 'excel' ? ' · Excel' : ''}
+                  </span>)}
+                </div>
+              </div>
+            </div>)}
+          </div>}
+      </section>
+    </div>
+  )
+}
