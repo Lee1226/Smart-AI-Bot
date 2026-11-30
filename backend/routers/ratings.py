@@ -659,6 +659,192 @@ async def compare_version_indicators(
     }
 
 
+
+class FunctionUpdateInput(BaseModel):
+    scenario_code: str = Field(pattern="^(ai_learning|ai_office|ai_life|ai_imaging|ai_social)$")
+    name: str = Field(min_length=1, max_length=160)
+    description: str = ""
+    sort_order: int = 0
+
+
+class IndicatorUpdateInput(BaseModel):
+    level_code: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=160)
+    description: str = ""
+    sort_order: int = 0
+
+
+@router.patch("/versions/{version_id}/functions/{function_id}")
+async def update_rating_function(
+    version_id: str, function_id: str, body: FunctionUpdateInput,
+    request: Request, db: AsyncSession = Depends(get_db),
+):
+    require_role(request, "owner", "admin")
+    version = await _owned_version(db, require_account_id(request), version_id)
+    if version.status != "draft":
+        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
+    function = (await db.execute(select(RatingFunction).where(
+        RatingFunction.id == function_id, RatingFunction.version_id == version.id
+    ))).scalar_one_or_none()
+    if not function:
+        raise HTTPException(404, "功能不存在")
+    duplicate = (await db.execute(select(RatingFunction.id).where(
+        RatingFunction.version_id == version.id,
+        RatingFunction.scenario_code == body.scenario_code,
+        RatingFunction.name == body.name.strip(),
+        RatingFunction.id != function.id,
+    ))).scalar_one_or_none()
+    if duplicate:
+        raise HTTPException(409, "该场景下已存在同名功能")
+    function.scenario_code = body.scenario_code
+    function.name = body.name.strip()
+    function.description = body.description.strip()
+    function.sort_order = body.sort_order
+    await db.commit()
+    return {"id": function.id, "scenario_code": function.scenario_code,
+            "scenario_name": SCENARIO_LABELS[function.scenario_code],
+            "name": function.name, "description": function.description,
+            "sort_order": function.sort_order}
+
+
+@router.patch("/versions/{version_id}/indicators/{indicator_id}")
+async def update_rating_indicator(
+    version_id: str, indicator_id: str, body: IndicatorUpdateInput,
+    request: Request, db: AsyncSession = Depends(get_db),
+):
+    require_role(request, "owner", "admin")
+    version = await _owned_version(db, require_account_id(request), version_id)
+    if version.status != "draft":
+        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
+    row = (await db.execute(select(RatingIndicator, RatingFunction)
+        .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+        .where(RatingIndicator.id == indicator_id, RatingFunction.version_id == version.id)
+    )).one_or_none()
+    if not row:
+        raise HTTPException(404, "评分指标不存在")
+    indicator, function = row
+    duplicate = (await db.execute(select(RatingIndicator.id).where(
+        RatingIndicator.function_id == function.id,
+        RatingIndicator.level_code == body.level_code.strip(),
+        RatingIndicator.name == body.name.strip(),
+        RatingIndicator.id != indicator.id,
+    ))).scalar_one_or_none()
+    if duplicate:
+        raise HTTPException(409, "该功能和智能等级下已存在同名指标")
+    indicator.level_code = body.level_code.strip()
+    indicator.name = body.name.strip()
+    indicator.description = body.description.strip()
+    indicator.sort_order = body.sort_order
+    await db.commit()
+    return {"id": indicator.id, "function_id": function.id,
+            "level_code": indicator.level_code, "name": indicator.name,
+            "description": indicator.description, "sort_order": indicator.sort_order}
+
+
+@router.put("/versions/{version_id}/dimensions/{dimension_id}")
+async def replace_rating_dimension(
+    version_id: str, dimension_id: str, body: DimensionInput,
+    request: Request, db: AsyncSession = Depends(get_db),
+):
+    """Update one dimension and its five grade criteria without replacing the version."""
+    require_role(request, "owner", "admin")
+    version = await _owned_version(db, require_account_id(request), version_id)
+    if version.status != "draft":
+        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
+    row = (await db.execute(select(RatingDimension, RatingIndicator, RatingFunction)
+        .join(RatingIndicator, RatingDimension.indicator_id == RatingIndicator.id)
+        .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+        .where(RatingDimension.id == dimension_id, RatingFunction.version_id == version.id)
+    )).one_or_none()
+    if not row:
+        raise HTTPException(404, "评分维度不存在")
+    dimension, indicator, function = row
+    duplicate = (await db.execute(select(RatingDimension.id).where(
+        RatingDimension.indicator_id == indicator.id,
+        RatingDimension.name == body.name.strip(),
+        RatingDimension.id != dimension.id,
+    ))).scalar_one_or_none()
+    if duplicate:
+        raise HTTPException(409, "该指标下已存在同名评分维度")
+    dimension.name = body.name.strip()
+    dimension.description = body.description.strip()
+    dimension.weight_percent = body.weight_percent
+    dimension.score_min = body.score_min
+    dimension.score_max = body.score_max
+    dimension.sort_order = body.sort_order
+    await db.execute(delete(RatingDimensionGrade).where(
+        RatingDimensionGrade.dimension_id == dimension.id
+    ))
+    db.add_all([RatingDimensionGrade(
+        dimension_id=dimension.id, grade_code=grade.code,
+        min_score=grade.min_score, criteria=grade.criteria.strip(),
+        sort_order=grade.sort_order,
+    ) for grade in body.grades])
+    await db.commit()
+    return {"id": dimension.id, "indicator_id": indicator.id,
+            "name": dimension.name, "description": dimension.description,
+            "weight_percent": dimension.weight_percent,
+            "score_min": float(dimension.score_min), "score_max": float(dimension.score_max)}
+
+
+@router.delete("/versions/{version_id}/functions/{function_id}")
+async def delete_rating_function(
+    version_id: str, function_id: str, request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    require_role(request, "owner", "admin")
+    version = await _owned_version(db, require_account_id(request), version_id)
+    if version.status != "draft":
+        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
+    function = (await db.execute(select(RatingFunction).where(
+        RatingFunction.id == function_id, RatingFunction.version_id == version.id
+    ))).scalar_one_or_none()
+    if not function:
+        raise HTTPException(404, "功能不存在")
+    await db.delete(function)
+    await db.commit()
+    return {"deleted": True}
+
+
+@router.delete("/versions/{version_id}/indicators/{indicator_id}")
+async def delete_rating_indicator(
+    version_id: str, indicator_id: str, request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    require_role(request, "owner", "admin")
+    version = await _owned_version(db, require_account_id(request), version_id)
+    if version.status != "draft":
+        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
+    indicator = (await db.execute(select(RatingIndicator).join(RatingFunction)
+        .where(RatingIndicator.id == indicator_id, RatingFunction.version_id == version.id)
+    )).scalar_one_or_none()
+    if not indicator:
+        raise HTTPException(404, "评分指标不存在")
+    await db.delete(indicator)
+    await db.commit()
+    return {"deleted": True}
+
+
+@router.delete("/versions/{version_id}/dimensions/{dimension_id}")
+async def delete_rating_dimension(
+    version_id: str, dimension_id: str, request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    require_role(request, "owner", "admin")
+    version = await _owned_version(db, require_account_id(request), version_id)
+    if version.status != "draft":
+        raise HTTPException(409, "已发布版本不可修改，请先创建新草稿")
+    dimension = (await db.execute(select(RatingDimension)
+        .join(RatingIndicator).join(RatingFunction)
+        .where(RatingDimension.id == dimension_id, RatingFunction.version_id == version.id)
+    )).scalar_one_or_none()
+    if not dimension:
+        raise HTTPException(404, "评分维度不存在")
+    await db.delete(dimension)
+    await db.commit()
+    return {"deleted": True}
+
+
 class BindingInput(BaseModel):
     rule_version_id: str
     indicator_id: str
