@@ -46,6 +46,12 @@ export default function AIRatingCenter() {
   const [message, setMessage] = useState('')
   const [selectedVersionId, setSelectedVersionId] = useState('')
   const [ruleSetPage, setRuleSetPage] = useState(1)
+  const [ruleSetSearch, setRuleSetSearch] = useState('')
+  const [debouncedRuleSetSearch, setDebouncedRuleSetSearch] = useState('')
+  const [ruleSetStatus, setRuleSetStatus] = useState('')
+  const [ruleSetSort, setRuleSetSort] = useState('updated_at')
+  const [ruleSetSortOrder, setRuleSetSortOrder] = useState('desc')
+  const [selectedRuleSetId, setSelectedRuleSetId] = useState('')
   const [selectedIndicatorId, setSelectedIndicatorId] = useState('')
   const [query, setQuery] = useState('')
   const [scenarioFilter, setScenarioFilter] = useState('')
@@ -60,8 +66,16 @@ export default function AIRatingCenter() {
   const [editForm, setEditForm] = useState<any>({})
 
   const rulesQuery = useQuery({
-    queryKey: ['ai-rating-rule-sets'],
-    queryFn: () => api.get<RuleSetPage>('/ratings/rule-sets', { params: { page: ruleSetPage, page_size: 20 } }).then(r => r.data),
+    queryKey: ['ai-rating-rule-sets', debouncedRuleSetSearch, ruleSetStatus, ruleSetSort, ruleSetSortOrder, ruleSetPage],
+    queryFn: () => api.get<RuleSetPage>('/ratings/rule-sets', { params: {
+      q: debouncedRuleSetSearch || undefined, status: ruleSetStatus || undefined,
+      sort_by: ruleSetSort, sort_order: ruleSetSortOrder, page: ruleSetPage, page_size: 20,
+    } }).then(r => r.data),
+  })
+  const versionsQuery = useQuery({
+    queryKey: ['ai-rating-versions', selectedRuleSetId],
+    queryFn: () => api.get<{ items: RatingVersion[] }>('/ratings/rule-sets/' + selectedRuleSetId + '/versions').then(r => r.data),
+    enabled: !!selectedRuleSetId,
   })
   const versionQuery = useQuery({
     queryKey: ['ai-rating-version', selectedVersionId],
@@ -100,6 +114,10 @@ export default function AIRatingCenter() {
     enabled: compareMode && !!detailQuery.data,
   })
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setDebouncedRuleSetSearch(ruleSetSearch.trim()); setRuleSetPage(1) }, 250)
+    return () => window.clearTimeout(timer)
+  }, [ruleSetSearch])
   useEffect(() => {
     setScenarioFilter('')
     setFunctionFilter('')
@@ -343,6 +361,20 @@ export default function AIRatingCenter() {
         <div className="border-b border-slate-100 px-5 py-4">
           <h2 className="text-base font-semibold text-slate-800">评分规则集</h2>
           <p className="mt-1 text-xs text-slate-500">选择规则集版本后，在下方工作台按场景、功能、智能等级和评分指标检索规则。</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input value={ruleSetSearch} onChange={e => setRuleSetSearch(e.target.value)} placeholder="搜索规则集名称或说明"
+              className="min-w-[220px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-blue-500" />
+            <select value={ruleSetStatus} onChange={e => { setRuleSetStatus(e.target.value); setRuleSetPage(1) }}
+              className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs text-slate-700">
+              <option value="">全部状态</option><option value="active">启用中</option><option value="archived">已归档</option>
+            </select>
+            <select value={ruleSetSort} onChange={e => { setRuleSetSort(e.target.value); setRuleSetPage(1) }}
+              className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs text-slate-700">
+              <option value="updated_at">按更新时间</option><option value="name">按名称</option>
+            </select>
+            <button type="button" onClick={() => setRuleSetSortOrder(v => v === 'desc' ? 'asc' : 'desc')}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700">{ruleSetSortOrder === 'desc' ? '降序' : '升序'}</button>
+          </div>
         </div>
         {rulesQuery.isLoading ? <div className="p-5 text-sm text-slate-400">正在加载评分规则…</div>
           : rulesQuery.isError ? <div className="p-5 text-sm text-rose-600">评分规则加载失败</div>
@@ -352,7 +384,7 @@ export default function AIRatingCenter() {
               <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.status === 'archived' ? '已归档' : '启用中'}</div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {rule.latest_version && <button type="button" onClick={() => {
-                  setSelectedVersionId(rule.latest_version!.id); setSelectedIndicatorId(''); setCompareMode(false)
+                  setSelectedVersionId(rule.latest_version!.id); setSelectedRuleSetId(rule.id); setSelectedIndicatorId(''); setCompareMode(false)
                 }} className={`rounded-md px-2 py-1 text-[11px] ${selectedVersionId === rule.latest_version.id ? 'ring-2 ring-blue-300 ' : ''}${rule.latest_version.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
                   v{rule.latest_version.version} · {statusLabel[rule.latest_version.status] || rule.latest_version.status}
                 </button>}
@@ -380,7 +412,22 @@ export default function AIRatingCenter() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div><h2 className="text-base font-semibold text-slate-800">评分规则工作台</h2>
             <p className="mt-1 text-xs text-slate-500">指标列表负责定位，详情区按需加载评分维度和五级评分标准。</p></div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedRuleSetId && <select value={selectedVersionId} onChange={e => { setSelectedVersionId(e.target.value); setSelectedIndicatorId(''); setCompareMode(false) }}
+              className="max-w-[220px] rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-700" aria-label="选择规则版本">
+              {(versionsQuery.data?.items || []).map(v => <option key={v.id} value={v.id}>v{v.version} · {statusLabel[v.status] || v.status}</option>)}
+            </select>}
+            <button type="button" disabled={!selectedVersionId} onClick={async () => {
+              try {
+                const response = await api.get('/ratings/versions/' + selectedVersionId + '/export', { responseType: 'blob' })
+                const url = window.URL.createObjectURL(response.data)
+                const link = document.createElement('a'); link.href = url
+                const version = versionsQuery.data?.items.find(v => v.id === selectedVersionId) || versionQuery.data
+                link.download = 'AI评分规则_v' + (version?.version || 'unknown') + '_' + (version?.status || 'version') + '.xlsx'
+                document.body.appendChild(link); link.click(); link.remove()
+                window.URL.revokeObjectURL(url)
+              } catch (error: any) { setMessage(error?.response?.data?.detail || '评分规则导出失败，请稍后重试') }
+            }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">导出当前版本</button>
             <span className={`rounded-md px-2 py-1 text-xs ${versionQuery.data?.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{versionQuery.data?.status ? (statusLabel[versionQuery.data.status] || versionQuery.data.status) : '加载版本…'}</span>
             {versionQuery.data?.status === 'draft' && <button type="button" disabled={publishMutation.isPending}
               onClick={() => { if (window.confirm('发布后该版本将不可直接修改。确认发布？')) publishMutation.mutate() }}
