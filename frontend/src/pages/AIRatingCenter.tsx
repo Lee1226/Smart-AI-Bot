@@ -6,7 +6,8 @@ type RatingVersion = {
   id: string; version: number; status: 'draft' | 'published' | 'archived'
   source_type: string; source_filename: string; created_at: string; published_at?: string | null
 }
-type RatingRuleSet = { id: string; name: string; description: string; status: string; versions: RatingVersion[] }
+type RatingRuleSet = { id: string; name: string; description: string; status: string; latest_version: RatingVersion | null }
+type RuleSetPage = { items: RatingRuleSet[]; page: number; page_size: number; total: number }
 type IndicatorRow = {
   id: string; function_id: string; function_name: string; scenario_code: string; scenario_name: string
   level_code: string; name: string; description: string
@@ -61,7 +62,7 @@ export default function AIRatingCenter() {
 
   const rulesQuery = useQuery({
     queryKey: ['ai-rating-rule-sets'],
-    queryFn: () => api.get<RatingRuleSet[]>('/ratings/rule-sets').then(r => r.data),
+    queryFn: () => api.get<RuleSetPage>('/ratings/rule-sets', { params: { page: 1, page_size: 20 } }).then(r => r.data),
   })
   const versionQuery = useQuery({
     queryKey: ['ai-rating-version', selectedVersionId],
@@ -347,17 +348,18 @@ export default function AIRatingCenter() {
         </div>
         {rulesQuery.isLoading ? <div className="p-5 text-sm text-slate-400">正在加载评分规则…</div>
           : rulesQuery.isError ? <div className="p-5 text-sm text-rose-600">评分规则加载失败</div>
-          : !rulesQuery.data?.length ? <div className="p-8 text-center text-sm text-slate-400">尚无评分规则，请先导入 Excel 评分标准。</div>
-          : <div className="divide-y divide-slate-100">{rulesQuery.data.map(rule => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+          : !rulesQuery.data?.items.length ? <div className="p-8 text-center text-sm text-slate-400">尚无评分规则，请先导入 Excel 评分标准。</div>
+          : <div className="divide-y divide-slate-100">{rulesQuery.data.items.map(rule => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
             <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold text-slate-800">{rule.name}</div>
-              <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.versions.length} 个版本 · {rule.status === 'archived' ? '已归档' : '启用中'}</div>
+              <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.status === 'archived' ? '已归档' : '启用中'}</div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                {rule.versions.map(version => <button key={version.id} type="button" onClick={() => {
-                  setSelectedVersionId(version.id); setSelectedIndicatorId(''); setCompareMode(false)
-                }} className={`rounded-md px-2 py-1 text-[11px] ${selectedVersionId === version.id ? 'ring-2 ring-blue-300 ' : ''}${version.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                  v{version.version} · {statusLabel[version.status] || version.status}{version.source_type === 'excel' ? ' · Excel' : ''}</button>)}
-                {rule.versions.some(version => version.status === 'published') && <button type="button" onClick={() => createVersionMutation.mutate(rule.id)}
-                  disabled={createVersionMutation.isPending} className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50">+ 新建版本</button>}
+                {rule.latest_version && <button type="button" onClick={() => {
+                  setSelectedVersionId(rule.latest_version!.id); setSelectedIndicatorId(''); setCompareMode(false)
+                }} className={`rounded-md px-2 py-1 text-[11px] ${selectedVersionId === rule.latest_version.id ? 'ring-2 ring-blue-300 ' : ''}${rule.latest_version.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                  v{rule.latest_version.version} · {statusLabel[rule.latest_version.status] || rule.latest_version.status}
+                </button>}
+                {rule.latest_version?.status === 'published' && <button type="button" onClick={() => createVersionMutation.mutate(rule.id)}
+                  disabled={createVersionMutation.isPending} className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50">+ 新建草稿版本</button>}
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -368,6 +370,7 @@ export default function AIRatingCenter() {
               <button type="button" onClick={() => { if (window.confirm('只有未被用例关联且没有评分记录的规则集才能删除。确认尝试删除？')) deleteMutation.mutate(rule.id) }} className="text-[11px] text-rose-700 hover:underline">删除</button>
             </div>
           </div>)}</div>}
+        {rulesQuery.data && rulesQuery.data.total > rulesQuery.data.items.length && <div className="border-t border-slate-100 px-5 py-2 text-right text-[11px] text-slate-500">当前展示前 20 个规则集（共 {rulesQuery.data.total} 个）。</div>}
       </section>
 
       {selectedVersionId && <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
