@@ -45,9 +45,6 @@ async def init_db():
         await _ensure_columns("accounts", {
             "is_operator": "BOOLEAN DEFAULT 0",
         })
-        await _ensure_columns("rating_functions", {
-            "scenario_code": "VARCHAR(32) NOT NULL DEFAULT 'unclassified'",
-        })
         await _ensure_columns("llm_connections", {"provider_catalog_id": "VARCHAR"})
         await _ensure_columns("llm_models", {"fallback_model_ids_json": "TEXT DEFAULT '[]'"})
         await _ensure_columns("explore_sessions", {"model_id": "VARCHAR DEFAULT ''"})
@@ -158,47 +155,6 @@ async def init_db():
             await _make_nullable(TestResult, "test_results", "case_id")
         await conn.exec_driver_sql("PRAGMA foreign_keys=ON")
         await conn.commit()
-
-    # ── Rating-function scenario uniqueness migration ───────────────────
-    # Preserve all function IDs and dependent indicator foreign keys while
-    # replacing the legacy (version_id, name) unique constraint.
-    from db.rating_models import RatingFunction
-    from sqlalchemy.schema import CreateTable, CreateIndex
-    async with engine.connect() as conn:
-        await conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
-        await conn.commit()
-        async with conn.begin():
-            indexes = (await conn.execute(text("PRAGMA index_list('rating_functions')"))).fetchall()
-            has_old_unique = False
-            for index in indexes:
-                if not index[2]:
-                    continue
-                cols = [row[2] for row in (await conn.execute(
-                    text(f"PRAGMA index_info('{index[1]}')")
-                )).fetchall()]
-                has_old_unique = has_old_unique or cols == ["version_id", "name"]
-            if has_old_unique:
-                temporary = "rating_functions_scenario_migration"
-                await conn.exec_driver_sql(f'DROP TABLE IF EXISTS "{temporary}"')
-                ddl = str(CreateTable(RatingFunction.__table__).compile(dialect=conn.dialect))
-                ddl = ddl.replace("CREATE TABLE rating_functions", f'CREATE TABLE "{temporary}"', 1)
-                await conn.exec_driver_sql(ddl)
-                await conn.exec_driver_sql(
-                    f'INSERT INTO "{temporary}" (id, version_id, scenario_code, name, description, sort_order) '
-                    'SELECT id, version_id, COALESCE(NULLIF(scenario_code, \'\'), \'unclassified\'), name, description, sort_order '
-                    'FROM rating_functions'
-                )
-                await conn.exec_driver_sql('DROP TABLE "rating_functions"')
-                await conn.exec_driver_sql(
-                    f'ALTER TABLE "{temporary}" RENAME TO "rating_functions"'
-                )
-                for index in RatingFunction.__table__.indexes:
-                    await conn.execute(CreateIndex(index))
-        await conn.exec_driver_sql("PRAGMA foreign_keys=ON")
-        await conn.commit()
-        violations = (await conn.exec_driver_sql("PRAGMA foreign_key_check('rating_indicators')")).fetchall()
-        if violations:
-            raise RuntimeError(f"rating_functions 场景迁移后外键检查失败: {violations[:5]}")
 
     # ── Seed the account-scoped LLM provider catalog exactly once ───────────
     from db.models import Account, LLMProvider, LLMProviderCatalogState
