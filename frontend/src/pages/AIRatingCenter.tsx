@@ -212,7 +212,7 @@ export default function AIRatingCenter() {
           </div>}
           <div className="mt-4 space-y-2">
             <div className="text-xs font-semibold text-slate-600">规则结构预览</div>
-            {preview.content.functions.map((fn, fi) => <div key={fn.name} className="overflow-hidden rounded-lg border border-slate-200">
+            {preview.content.functions.map(fn => <div key={fn.name} className="overflow-hidden rounded-lg border border-slate-200">
               <button type="button" onClick={() => toggle(fn.name)}
                 className="flex w-full items-center justify-between bg-slate-50 px-3 py-2 text-left text-sm font-semibold text-slate-800 hover:bg-slate-100">
                 <span>{fn.name}<span className="ml-2 text-xs font-normal text-slate-500">{fn.indicators.length} 个评分指标</span></span>
