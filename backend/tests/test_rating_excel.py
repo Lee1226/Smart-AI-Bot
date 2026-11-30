@@ -21,7 +21,7 @@ def _workbook(weights=(50, 50)):
     wb = Workbook()
     ws = wb.active
     ws.title = "日程管理评分"
-    ws.append(["序号", "功能", "级别", "指标", "维度", "占比", "评分规则"])
+    ws.append(["序号", "功能", "智能等级", "评分指标", "评分维度", "权重", "评分规则"])
     rows = [
         [1, "日程管理", "L2", "MOS评分", "语义解析准确度", f"{weights[0]}%", _grade_text()],
         [None, None, None, None, "执行结果一致性", f"{weights[1]}%", _grade_text()],
@@ -40,6 +40,10 @@ def test_parser_expands_merged_cells_without_subtotal_rows():
     parsed = parse_rating_workbook(_workbook())
     assert parsed["sheet_name"] == "日程管理评分"
     assert parsed["source_rows"] == 2
+    assert parsed["function_count"] == 1
+    assert parsed["level_count"] == 1
+    assert parsed["indicator_count"] == 1
+    assert parsed["dimension_count"] == 2
     indicator = parsed["content"]["functions"][0]["indicators"][0]
     assert indicator["level_code"] == "L2"
     assert [d["name"] for d in indicator["dimensions"]] == ["语义解析准确度", "执行结果一致性"]
