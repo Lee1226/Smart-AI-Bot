@@ -343,7 +343,7 @@ async def replace_version_content(version_id: str, body: VersionContentInput,
     for function in body.functions:
         indicator_keys = [(i.level_code.strip(), i.name.strip()) for i in function.indicators]
         if any(not level or not name for level, name in indicator_keys) or len(indicator_keys) != len(set(indicator_keys)):
-            raise HTTPException(422, f"功能「{function.name}」中的级别和评分指标名称不能为空且组合不能重复")
+            raise HTTPException(422, f"功能「{function.name}」中的智能等级和评分指标名称不能为空且组合不能重复")
         for indicator in function.indicators:
             dimension_names = [d.name.strip() for d in indicator.dimensions]
             if any(not name for name in dimension_names) or len(dimension_names) != len(set(dimension_names)):
@@ -549,7 +549,7 @@ async def download_rating_excel_template(request: Request):
     guide = workbook.create_sheet("填写说明")
     guide.append(["字段", "填写要求"])
     guidance = [
-        ["序号", "可选，用于排序；同一指标的多条维度记录可留空后续行"],
+        ["序号", "可选，用于排序；同一评分指标的多条评分维度记录可留空后续行"],
         ["功能", "必填，例如：日程管理"],
         ["智能等级", "必填，例如：L1、L2、L3；不同智能等级分别配置独立的评分指标和维度"],
         ["评分指标", "必填，例如：MOS评分；在同一功能和智能等级下定义"],
