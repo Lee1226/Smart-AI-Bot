@@ -204,6 +204,7 @@ def parse_rating_workbook(data: bytes) -> dict:
     row_errors: list[str] = []
     source_rows = 0
     processed_sheets: list[str] = []
+    scenario_source_rows: dict[str, int] = {}
 
     try:
         # Recognize the legacy one-sheet format by its complete header, even
@@ -245,7 +246,9 @@ def parse_rating_workbook(data: bytes) -> dict:
                     raise RatingExcelError(f"工作表「{ws.title}」未找到完整评分表头")
                 continue
             processed_sheets.append(ws.title)
-            source_rows += _parse_sheet(ws, scenario_code, header_row, columns, functions, row_errors)
+            sheet_rows = _parse_sheet(ws, scenario_code, header_row, columns, functions, row_errors)
+            source_rows += sheet_rows
+            scenario_source_rows[scenario_code] = scenario_source_rows.get(scenario_code, 0) + sheet_rows
     finally:
         workbook.close()
 
@@ -273,6 +276,7 @@ def parse_rating_workbook(data: bytes) -> dict:
         scene_functions = [f for f in function_rows if f["scenario_code"] == scene_code]
         scenario_summary.append({
             "scenario_code": scene_code, "scenario_name": scene_name,
+            "source_rows": scenario_source_rows.get(scene_code, 0),
             "function_count": len(scene_functions),
             "indicator_count": sum(len(f["indicators"]) for f in scene_functions),
             "dimension_count": sum(len(i["dimensions"]) for f in scene_functions for i in f["indicators"]),
