@@ -26,8 +26,8 @@ type Preview = {
   filename: string
   sheet_name: string
   source_rows: number
-  skipped_subtotal_rows: number
   function_count: number
+  level_count: number
   indicator_count: number
   dimension_count: number
   weight_errors: string[]
@@ -157,6 +157,7 @@ export default function AIRatingCenter() {
     if (!preview) return null
     return {
       functions: preview.function_count,
+      levels: preview.level_count,
       indicators: preview.indicator_count,
       dimensions: preview.dimension_count,
     }
@@ -242,6 +243,7 @@ export default function AIRatingCenter() {
             {[
               ['工作表', preview.sheet_name],
               ['功能', totals.functions],
+              ['智能等级', totals.levels],
               ['评分指标', totals.indicators],
               ['评分维度', totals.dimensions],
             ].map(([label, value]) => <div key={label} className="rounded-lg bg-slate-50 px-3 py-2">
@@ -250,7 +252,7 @@ export default function AIRatingCenter() {
             </div>)}
           </div>
           <div className="mt-3 text-xs text-slate-500">
-            识别 {preview.source_rows} 条维度记录，跳过 {preview.skipped_subtotal_rows} 条小计/合计行。
+            识别 {preview.source_rows} 条评分维度记录；维度分别归属于对应智能等级下的评分指标。
           </div>
           {preview.weight_errors.length > 0 && <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
             <div className="text-sm font-semibold text-amber-800">权重校验未通过</div>
@@ -263,24 +265,37 @@ export default function AIRatingCenter() {
             {preview.content.functions.map(fn => <div key={fn.name} className="overflow-hidden rounded-lg border border-slate-200">
               <button type="button" onClick={() => toggle(fn.name)}
                 className="flex w-full items-center justify-between bg-slate-50 px-3 py-2 text-left text-sm font-semibold text-slate-800 hover:bg-slate-100">
-                <span>{fn.name}<span className="ml-2 text-xs font-normal text-slate-500">{fn.indicators.length} 个评分指标</span></span>
+                <span>{fn.name}<span className="ml-2 text-xs font-normal text-slate-500">{new Set(fn.indicators.map(ind => ind.level_code)).size} 个智能等级 · {fn.indicators.length} 个评分指标</span></span>
                 <span className="text-slate-400">{expanded.includes(fn.name) ? '−' : '+'}</span>
               </button>
               {expanded.includes(fn.name) && <div className="divide-y divide-slate-100">
-                {fn.indicators.map(ind => <div key={ind.level_code + ind.name} className="px-3 py-3">
-                  <div className="text-sm font-medium text-slate-700">{ind.level_code} · {ind.name}</div>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {ind.dimensions.map(dim => <div key={dim.name} className="rounded-md border border-slate-100 p-2">
-                      <div className="flex justify-between gap-2 text-xs">
-                        <span className="font-medium text-slate-700">{dim.name}</span>
-                        <span className="font-semibold tabular-nums text-blue-700">{dim.weight_percent}%</span>
-                      </div>
-                      <div className="mt-1 text-[11px] text-slate-500">
-                        {dim.grades.map(g => `${g.code} ≥ ${g.min_score}`).join(' · ')}
-                      </div>
-                    </div>)}
+                {[...new Set(fn.indicators.map(ind => ind.level_code))].map(levelCode => {
+                  const levelIndicators = fn.indicators.filter(ind => ind.level_code === levelCode)
+                  const levelKey = `${fn.name}::${levelCode}`
+                  return <div key={levelCode} className="px-3 py-3">
+                    <button type="button" onClick={() => toggle(levelKey)}
+                      className="flex w-full items-center justify-between rounded-md bg-blue-50 px-3 py-2 text-left text-sm font-semibold text-blue-800">
+                      <span>智能等级：{levelCode}<span className="ml-2 text-xs font-normal text-blue-600">{levelIndicators.length} 个评分指标</span></span>
+                      <span>{expanded.includes(levelKey) ? '−' : '+'}</span>
+                    </button>
+                    {expanded.includes(levelKey) && <div className="mt-2 space-y-3">
+                      {levelIndicators.map(ind => <div key={ind.name} className="rounded-md border border-slate-200 p-3">
+                        <div className="text-sm font-medium text-slate-800">评分指标：{ind.name}</div>
+                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                          {ind.dimensions.map(dim => <div key={dim.name} className="rounded-md border border-slate-100 p-2">
+                            <div className="flex justify-between gap-2 text-xs">
+                              <span className="font-medium text-slate-700">{dim.name}</span>
+                              <span className="font-semibold tabular-nums text-blue-700">{dim.weight_percent}%</span>
+                            </div>
+                            <div className="mt-1 text-[11px] text-slate-500">
+                              {dim.grades.map(g => `${g.code} ≥ ${g.min_score}`).join(' · ')}
+                            </div>
+                          </div>)}
+                        </div>
+                      </div>)}
+                    </div>}
                   </div>
-                </div>)}
+                })}
               </div>}
             </div>)}
           </div>
@@ -363,7 +378,7 @@ export default function AIRatingCenter() {
             </div>
             {editing && versionQuery.data.status === 'draft' && <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3">
               <div className="text-sm font-semibold text-slate-800">草稿内容编辑器</div>
-              <p className="mt-1 text-xs text-slate-600">编辑完整 JSON：functions → indicators → dimensions → grades。各维度分别配置 S/A/B/C/D；发布时校验每个指标下维度权重合计为 100%。保存后仍为草稿。</p>
+              <p className="mt-1 text-xs text-slate-600">编辑完整 JSON：功能 → 智能等级 → 评分指标 → 评分维度 → 等级规则。各维度分别配置 S/A/B/C/D；发布时校验每个指标下维度权重合计为 100%。保存后仍为草稿。</p>
               <textarea value={editContent} onChange={e => setEditContent(e.target.value)} rows={24} spellCheck={false} className="mt-3 w-full rounded-lg border border-slate-300 bg-white p-3 font-mono text-xs leading-5 text-slate-800 outline-none focus:border-blue-500" />
               <div className="mt-3 flex justify-end gap-2">
                 <button type="button" onClick={() => setEditing(false)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-600">取消</button>
@@ -373,7 +388,7 @@ export default function AIRatingCenter() {
             {versionQuery.data.functions.map((fn: any) => <div key={fn.id} className="overflow-hidden rounded-lg border border-slate-200">
               <div className="bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800">{fn.name}</div>
               {fn.indicators.map((ind: any) => <div key={ind.id} className="border-t border-slate-100 p-3">
-                <div className="mb-2 text-sm font-medium text-slate-700">{ind.level_code} · {ind.name}</div>
+                <div className="mb-2 text-sm font-medium text-slate-700">智能等级：{ind.level_code} · 评分指标：{ind.name}</div>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[650px] text-left text-xs">
                     <thead><tr className="border-b border-slate-100 text-slate-500">
