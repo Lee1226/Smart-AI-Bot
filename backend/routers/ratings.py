@@ -515,7 +515,7 @@ async def list_version_indicators(
         select(RatingIndicator, RatingFunction.name.label("function_name"), RatingFunction.id.label("function_id"), RatingFunction.scenario_code.label("scenario_code"))
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
         .where(RatingIndicator.id.in_(base))
-        .order_by(RatingFunction.sort_order, RatingFunction.name,
+        .order_by(RatingFunction.scenario_code, RatingFunction.sort_order, RatingFunction.name,
                   RatingIndicator.sort_order, RatingIndicator.level_code,
                   RatingIndicator.name)
         .offset((page - 1) * page_size).limit(page_size)
