@@ -49,12 +49,15 @@ export default function AIRatingCenter() {
   const [scenarioFilter, setScenarioFilter] = useState('')
   const [functionFilter, setFunctionFilter] = useState('')
   const [functionSearch, setFunctionSearch] = useState('')
+  const [debouncedFunctionSearch, setDebouncedFunctionSearch] = useState('')
   const [showFunctionResults, setShowFunctionResults] = useState(true)
   const [functionPage, setFunctionPage] = useState(1)
   const [expandedDimensionIds, setExpandedDimensionIds] = useState<string[]>([])
   const [levelFilter, setLevelFilter] = useState('')
   const [page, setPage] = useState(1)
   const [compareMode, setCompareMode] = useState(false)
+  const [editor, setEditor] = useState<{ kind: 'function' | 'indicator' | 'dimension'; mode: 'create' | 'edit'; id?: string } | null>(null)
+  const [editForm, setEditForm] = useState<any>({})
 
   const rulesQuery = useQuery({
     queryKey: ['ai-rating-rule-sets'],
@@ -69,7 +72,7 @@ export default function AIRatingCenter() {
     queryKey: ['ai-rating-functions', selectedVersionId, scenarioFilter, functionSearch, functionPage],
     queryFn: () => api.get<{ items: Array<{ id: string; name: string; scenario_name: string; description: string; sort_order: number }>; total: number }>(
       `/ratings/versions/${selectedVersionId}/functions`,
-      { params: { q: functionSearch.trim() || undefined, scenario_code: scenarioFilter || undefined, page: functionPage, page_size: 20 } }
+      { params: { q: debouncedFunctionSearch.trim() || undefined, scenario_code: scenarioFilter || undefined, page: functionPage, page_size: 20 } }
     ).then(r => r.data),
     enabled: !!selectedVersionId,
   })
@@ -110,7 +113,11 @@ export default function AIRatingCenter() {
     setPage(1)
   }, [selectedVersionId])
   useEffect(() => { setPage(1) }, [query, scenarioFilter, functionFilter, levelFilter])
-  useEffect(() => { setFunctionPage(1) }, [scenarioFilter, functionSearch])
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setDebouncedFunctionSearch(functionSearch.trim()); setFunctionPage(1) }, 250)
+    return () => window.clearTimeout(timer)
+  }, [functionSearch])
+  useEffect(() => { setFunctionPage(1) }, [scenarioFilter])
   useEffect(() => {
     if (indicatorsQuery.data?.items.length && !indicatorsQuery.data.items.some(item => item.id === selectedIndicatorId)) {
       setSelectedIndicatorId(indicatorsQuery.data.items[0].id)
@@ -190,6 +197,73 @@ export default function AIRatingCenter() {
     ['评分指标', preview.indicator_count], ['评分维度', preview.dimension_count],
   ] : [], [preview])
   const previewRows = preview?.indicators_preview || []
+  const isDraft = versionQuery.data?.status === 'draft'
+  const selectedFunction = functionsQuery.data?.items.find(item => item.id === functionFilter)
+  const closeEditor = () => { setEditor(null); setEditForm({}) }
+  const openEditor = (kind: 'function' | 'indicator' | 'dimension', mode: 'create' | 'edit', initial: any = {}, id?: string) => {
+    setEditor({ kind, mode, id }); setEditForm(initial)
+  }
+  const refreshWorkbench = () => {
+    queryClient.invalidateQueries({ queryKey: ['ai-rating-functions', selectedVersionId] })
+    queryClient.invalidateQueries({ queryKey: ['ai-rating-indicators', selectedVersionId] })
+    queryClient.invalidateQueries({ queryKey: ['ai-rating-indicator', selectedVersionId] })
+    queryClient.invalidateQueries({ queryKey: ['ai-rating-indicator-compare', selectedVersionId] })
+  }
+  const gradeDefaults = () => [
+    { code: 'S', min_score: 90, criteria: '' }, { code: 'A', min_score: 80, criteria: '' },
+    { code: 'B', min_score: 60, criteria: '' }, { code: 'C', min_score: 30, criteria: '' },
+    { code: 'D', min_score: 0, criteria: '' },
+  ]
+  const saveRuleMutation = useMutation({
+    mutationFn: async () => {
+      if (!editor || !selectedVersionId) throw new Error('请先选择评分规则版本')
+      const base = `/ratings/versions/${selectedVersionId}`
+      if (editor.kind === 'function') {
+        const payload = { scenario_code: editForm.scenario_code || scenarioFilter || 'ai_learning',
+          name: String(editForm.name || '').trim(), description: String(editForm.description || '').trim(),
+          sort_order: Number(editForm.sort_order || 0) }
+        return editor.mode === 'create'
+          ? api.post(`${base}/functions`, payload).then(r => r.data)
+          : api.patch(`${base}/functions/${editor.id}`, payload).then(r => r.data)
+      }
+      if (editor.kind === 'indicator') {
+        const payload = { level_code: String(editForm.level_code || '').trim(), name: String(editForm.name || '').trim(),
+          description: String(editForm.description || '').trim(), sort_order: Number(editForm.sort_order || 0) }
+        return editor.mode === 'create'
+          ? api.post(`${base}/functions/${functionFilter}/indicators`, payload).then(r => r.data)
+          : api.patch(`${base}/indicators/${editor.id}`, payload).then(r => r.data)
+      }
+      const payload = { name: String(editForm.name || '').trim(), description: String(editForm.description || '').trim(),
+        weight_percent: Number(editForm.weight_percent), score_min: Number(editForm.score_min ?? 0),
+        score_max: Number(editForm.score_max ?? 100), sort_order: Number(editForm.sort_order || 0),
+        grades: (editForm.grades || gradeDefaults()).map((g: any, index: number) => ({
+          code: g.code, min_score: Number(g.min_score), criteria: String(g.criteria || '').trim(), sort_order: index,
+        })) }
+      return editor.mode === 'create'
+        ? api.post(`${base}/indicators/${selectedIndicatorId}/dimensions`, payload).then(r => r.data)
+        : api.put(`${base}/dimensions/${editor.id}`, payload).then(r => r.data)
+    },
+    onSuccess: (data: any) => {
+      const kind = editor?.kind, mode = editor?.mode
+      closeEditor(); refreshWorkbench()
+      if (kind === 'function' && mode === 'create' && data?.id) setFunctionFilter(data.id)
+      if (kind === 'indicator' && mode === 'create' && data?.id) setSelectedIndicatorId(data.id)
+      setMessage('评分规则已保存到当前草稿。')
+    },
+    onError: (error: any) => setMessage(error?.response?.data?.detail || error?.message || '保存失败'),
+  })
+  const deleteRuleMutation = useMutation({
+    mutationFn: (target: { kind: 'function' | 'indicator' | 'dimension'; id: string }) => {
+      const segment = target.kind === 'function' ? 'functions' : target.kind === 'indicator' ? 'indicators' : 'dimensions'
+      return api.delete(`/ratings/versions/${selectedVersionId}/${segment}/${target.id}`).then(r => r.data)
+    },
+    onSuccess: (_: any, target) => {
+      if (target.kind === 'function') { setFunctionFilter(''); setSelectedIndicatorId('') }
+      if (target.kind === 'indicator') setSelectedIndicatorId('')
+      refreshWorkbench(); setMessage('所选规则已删除。')
+    },
+    onError: (error: any) => setMessage(error?.response?.data?.detail || '删除失败'),
+  })
 
   return (
     <div className="space-y-5">
@@ -325,7 +399,8 @@ export default function AIRatingCenter() {
             </div>
             <div className="grid gap-0 lg:grid-cols-[230px_minmax(280px,0.9fr)_minmax(360px,1.35fr)] lg:divide-x lg:divide-slate-100">
               <div className="min-w-0 border-b border-slate-100 p-3 lg:border-b-0">
-                <div className="mb-2 text-xs font-semibold text-slate-700">场景与功能</div>
+                <div className="mb-2 flex items-center justify-between"><span className="text-xs font-semibold text-slate-700">场景与功能</span>
+                  {isDraft && <button type="button" onClick={() => openEditor('function','create',{scenario_code: scenarioFilter || 'ai_learning',name:'',description:'',sort_order:0})} className="text-[11px] font-medium text-blue-700">+ 新增</button>}</div>
                 <div className="mb-3 flex flex-wrap gap-1">
                   {[
                     ['ai_learning','AI学习'],['ai_office','AI办公'],['ai_life','AI生活'],['ai_imaging','AI影像'],['ai_social','AI社交']
@@ -343,6 +418,10 @@ export default function AIRatingCenter() {
                     </button>)}
                   {!functionsQuery.isLoading && !functionsQuery.data?.items.length && <p className="p-3 text-xs text-slate-400">没有匹配的功能</p>}
                 </div>
+                {isDraft && selectedFunction && <div className="mt-2 flex justify-end gap-3 text-[11px]">
+                  <button type="button" className="text-blue-700" onClick={() => openEditor('function','edit',selectedFunction,selectedFunction.id)}>编辑功能</button>
+                  <button type="button" className="text-rose-600" onClick={() => { if (window.confirm(`删除功能「${selectedFunction.name}」及其全部指标和维度？`)) deleteRuleMutation.mutate({kind:'function',id:selectedFunction.id}) }}>删除功能</button>
+                </div>}
                 <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2 text-[10px] text-slate-500">
                   <span>{functionsQuery.data?.total ?? 0} 个功能</span>
                   <div className="flex items-center gap-1">
@@ -353,6 +432,10 @@ export default function AIRatingCenter() {
                 </div>
               </div>
               <div className="min-w-0 p-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-700">{selectedFunction?.name || '评分指标'}</span>
+                  {isDraft && functionFilter && <button type="button" onClick={() => openEditor('indicator','create',{level_code:'L2',name:'',description:'',sort_order:0})} className="text-[11px] font-medium text-blue-700">+ 新增指标</button>}
+                </div>
                 <div className="mb-3 flex flex-wrap gap-2">
                   <input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索指标名称"
                     className="min-w-[150px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-blue-500" />
@@ -365,14 +448,19 @@ export default function AIRatingCenter() {
                   {indicatorsQuery.isLoading ? <div className="p-5 text-xs text-slate-400">正在加载指标…</div>
                     : indicatorsQuery.isError ? <div className="p-5 text-xs text-rose-600">指标列表加载失败</div>
                     : !indicatorsQuery.data?.items.length ? <div className="p-8 text-center text-xs text-slate-400">没有符合条件的评分指标</div>
-                    : <div className="max-h-[620px] divide-y divide-slate-100 overflow-auto">{indicatorsQuery.data.items.map(item => <button key={item.id} type="button"
-                      onClick={() => { setSelectedIndicatorId(item.id); setCompareMode(false) }}
-                      className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-3 text-left hover:bg-slate-50 ${selectedIndicatorId === item.id ? 'bg-blue-50/70 ring-1 ring-inset ring-blue-200' : 'bg-white'}`}>
-                      <span className="min-w-0"><span className="block truncate text-sm font-medium text-slate-800">{item.name}</span>
-                        <span className="mt-1 block truncate text-[11px] text-slate-500">{item.scenario_name} / {item.function_name} <span className="mx-1">/</span>{item.level_code}</span></span>
-                      <span className="text-right"><span className="block text-xs tabular-nums text-slate-700">{item.dimension_count} 个维度</span>
-                        <span className={`mt-1 block text-[11px] tabular-nums ${item.weight_valid ? 'text-emerald-700' : 'text-amber-700'}`}>权重 {item.weight_total}%</span></span>
-                    </button>)}</div>}
+                    : <div className="max-h-[620px] divide-y divide-slate-100 overflow-auto">{indicatorsQuery.data.items.map(item => <div key={item.id} className={selectedIndicatorId === item.id ? 'bg-blue-50/70' : 'bg-white hover:bg-slate-50'}>
+                      <button type="button" onClick={() => { setSelectedIndicatorId(item.id); setCompareMode(false) }}
+                        className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-3 text-left">
+                        <span className="min-w-0"><span className="block truncate text-sm font-medium text-slate-800">{item.name}</span>
+                          <span className="mt-1 block truncate text-[11px] text-slate-500">{item.scenario_name} / {item.function_name} <span className="mx-1">/</span>{item.level_code}</span></span>
+                        <span className="text-right"><span className="block text-xs tabular-nums text-slate-700">{item.dimension_count} 个维度</span>
+                          <span className={`mt-1 block text-[11px] tabular-nums ${item.weight_valid ? 'text-emerald-700' : 'text-amber-700'}`}>权重 {item.weight_total}%</span></span>
+                      </button>
+                      {isDraft && selectedIndicatorId === item.id && <div className="flex justify-end gap-3 px-3 pb-2 text-[11px]">
+                        <button type="button" className="text-blue-700" onClick={() => openEditor('indicator','edit',item,item.id)}>编辑指标</button>
+                        <button type="button" className="text-rose-600" onClick={() => { if (window.confirm(`删除评分指标「${item.name}」及其全部维度？`)) deleteRuleMutation.mutate({kind:'indicator',id:item.id}) }}>删除指标</button>
+                      </div>}
+                    </div>)}</div>}
                   <div className="flex items-center justify-between border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500">
                     <span>共 {indicatorsQuery.data?.total ?? 0} 条 · 每页 {PAGE_SIZE} 条</span>
                     <div className="flex items-center gap-2">
@@ -395,9 +483,14 @@ export default function AIRatingCenter() {
                     {!compareMode ? <>
                       <div className="mt-3 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs">
                         <span className="text-slate-600">维度权重合计</span><span className={`font-semibold tabular-nums ${detailQuery.data.weight_total === 100 ? 'text-emerald-700' : 'text-amber-700'}`}>{detailQuery.data.weight_total}%</span></div>
-                      <div className="mt-3 space-y-3">{detailQuery.data.dimensions.map(dim => <div key={dim.id} className="rounded-lg border border-slate-200 p-3">
+                      <div className="mt-3 flex items-center justify-between"><span className="text-xs font-semibold text-slate-700">评分维度</span>
+                        {isDraft && <button type="button" onClick={() => openEditor('dimension','create',{name:'',description:'',weight_percent:0,score_min:0,score_max:100,sort_order:detailQuery.data!.dimensions.length,grades:gradeDefaults()})} className="text-[11px] font-medium text-blue-700">+ 新增维度</button>}
+                      </div>
+                      <div className="mt-2 space-y-3">{detailQuery.data.dimensions.map(dim => <div key={dim.id} className="rounded-lg border border-slate-200 p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm font-semibold text-slate-800">{dim.name}</div>
-                          <span className="text-xs font-semibold tabular-nums text-blue-700">{dim.weight_percent}%</span></div>
+                          <div className="flex items-center gap-2"><span className="text-xs font-semibold tabular-nums text-blue-700">{dim.weight_percent}%</span>
+                            {isDraft && <><button type="button" className="text-[11px] text-blue-700" onClick={() => openEditor('dimension','edit',dim,dim.id)}>编辑</button>
+                              <button type="button" className="text-[11px] text-rose-600" onClick={() => { if (window.confirm(`删除维度「${dim.name}」？`)) deleteRuleMutation.mutate({kind:'dimension',id:dim.id}) }}>删除</button></>}</div></div>
                         <div className="mt-3 space-y-2">{[...dim.grades].sort((a, b) => ['S','A','B','C','D'].indexOf(a.code) - ['S','A','B','C','D'].indexOf(b.code)).map(grade => <div key={grade.code} className="grid grid-cols-[24px_minmax(0,1fr)] gap-2 text-xs">
                           <span className={`font-bold ${grade.code === 'S' ? 'text-emerald-700' : 'text-slate-700'}`}>{grade.code}</span>
                           <div><div className="font-medium text-slate-700">≥ {grade.min_score} 分</div><p className="mt-0.5 whitespace-pre-wrap leading-5 text-slate-600">{grade.criteria}</p></div>
@@ -420,6 +513,46 @@ export default function AIRatingCenter() {
             </div>
           </div>}
       </section>}
+
+      {editor && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-3" onMouseDown={e => { if (e.target === e.currentTarget) closeEditor() }}>
+        <form onSubmit={e => { e.preventDefault(); saveRuleMutation.mutate() }} className="max-h-[92vh] w-full max-w-2xl overflow-auto rounded-xl bg-white p-5 shadow-2xl">
+          <div className="flex items-center justify-between gap-3"><h3 className="text-base font-semibold text-slate-900">{editor.mode === 'create' ? '新增' : '编辑'}{editor.kind === 'function' ? '功能' : editor.kind === 'indicator' ? '评分指标' : '评分维度'}</h3>
+            <button type="button" className="text-xl text-slate-400" onClick={closeEditor}>×</button></div>
+          {editor.kind === 'function' && <div className="mt-4 space-y-3">
+            <label className="block text-xs text-slate-600">所属场景<select className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={editForm.scenario_code || 'ai_learning'} onChange={e => setEditForm((v:any)=>({...v,scenario_code:e.target.value}))}>
+              {['ai_learning','ai_office','ai_life','ai_imaging','ai_social'].map((code,i)=><option key={code} value={code}>{['AI学习','AI办公','AI生活','AI影像','AI社交'][i]}</option>)}</select></label>
+            <label className="block text-xs text-slate-600">功能名称<input required maxLength={160} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={editForm.name || ''} onChange={e=>setEditForm((v:any)=>({...v,name:e.target.value}))}/></label>
+            <label className="block text-xs text-slate-600">功能说明<textarea rows={3} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={editForm.description || ''} onChange={e=>setEditForm((v:any)=>({...v,description:e.target.value}))}/></label>
+          </div>}
+          {editor.kind === 'indicator' && <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <label className="block text-xs text-slate-600">智能等级<input required maxLength={32} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={editForm.level_code || ''} onChange={e=>setEditForm((v:any)=>({...v,level_code:e.target.value}))}/></label>
+            <label className="block text-xs text-slate-600">指标名称<input required maxLength={160} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={editForm.name || ''} onChange={e=>setEditForm((v:any)=>({...v,name:e.target.value}))}/></label>
+            <label className="block text-xs text-slate-600 sm:col-span-2">指标说明<textarea rows={3} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={editForm.description || ''} onChange={e=>setEditForm((v:any)=>({...v,description:e.target.value}))}/></label>
+          </div>}
+          {editor.kind === 'dimension' && <div className="mt-4 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs text-slate-600">维度名称<input required maxLength={160} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={editForm.name || ''} onChange={e=>setEditForm((v:any)=>({...v,name:e.target.value}))}/></label>
+              <label className="block text-xs text-slate-600">权重（%）<input required type="number" min="0" max="100" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={editForm.weight_percent ?? 0} onChange={e=>setEditForm((v:any)=>({...v,weight_percent:e.target.value}))}/></label>
+              <label className="block text-xs text-slate-600 sm:col-span-2">维度说明<textarea rows={2} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={editForm.description || ''} onChange={e=>setEditForm((v:any)=>({...v,description:e.target.value}))}/></label>
+            </div>
+            <div className="border-b border-slate-100 pb-2 text-xs font-semibold text-slate-700">S / A / B / C / D 评分标准</div>
+            <div className="space-y-2">{['S','A','B','C','D'].map(code => {
+              const grades = editForm.grades || gradeDefaults()
+              const grade = grades.find((g:any)=>g.code===code) || {code,min_score:0,criteria:''}
+              return <div key={code} className="grid grid-cols-[24px_88px_minmax(0,1fr)] items-start gap-2">
+                <span className="pt-2 text-xs font-bold">{code}</span>
+                <label className="text-[10px] text-slate-500">最低分<input type="number" min="0" max="100" className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs" value={grade.min_score} onChange={e=>setEditForm((v:any)=>({...v,grades:(v.grades||gradeDefaults()).map((g:any)=>g.code===code?{...g,min_score:Number(e.target.value)}:g)}))}/></label>
+                <label className="text-[10px] text-slate-500">判定条件<textarea required rows={2} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs" value={grade.criteria} onChange={e=>setEditForm((v:any)=>({...v,grades:(v.grades||gradeDefaults()).map((g:any)=>g.code===code?{...g,criteria:e.target.value}:g)}))}/></label>
+              </div>
+            })}</div>
+            <p className="text-[11px] text-slate-500">同一指标下所有维度权重合计必须为 100% 才能发布。</p>
+          </div>}
+          <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-3">
+            <button type="button" onClick={closeEditor} className="rounded-md border border-slate-300 px-3 py-2 text-xs">取消</button>
+            <button type="submit" disabled={saveRuleMutation.isPending} className="rounded-md bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{saveRuleMutation.isPending ? '保存中…' : '保存到草稿'}</button>
+          </div>
+        </form>
+      </div>}
     </div>
   )
 }
