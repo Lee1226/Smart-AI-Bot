@@ -51,6 +51,30 @@ def test_parser_expands_merged_cells_without_subtotal_rows():
     assert [g["code"] for g in indicator["dimensions"][0]["grades"]] == ["S", "A", "B", "C", "D"]
 
 
+
+def test_same_function_and_indicator_name_can_have_separate_levels_and_dimensions():
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["序号", "功能", "智能等级", "评分指标", "评分维度", "权重", "评分规则"])
+    ws.append([1, "语音助手", "L2", "MOS评分", "语义理解", "100%", _grade_text()])
+    ws.append([2, "语音助手", "L3", "MOS评分", "语义理解", "100%", _grade_text()])
+    output = BytesIO()
+    wb.save(output)
+
+    parsed = parse_rating_workbook(output.getvalue())
+    function = parsed["content"]["functions"][0]
+    assert parsed["function_count"] == 1
+    assert parsed["level_count"] == 2
+    assert parsed["indicator_count"] == 2
+    assert parsed["dimension_count"] == 2
+    assert [(item["level_code"], item["name"]) for item in function["indicators"]] == [
+        ("L2", "MOS评分"), ("L3", "MOS评分")
+    ]
+    assert [item["dimensions"][0]["name"] for item in function["indicators"]] == [
+        "语义理解", "语义理解"
+    ]
+
+
 def test_parser_reports_weight_sum_errors_without_losing_structure():
     parsed = parse_rating_workbook(_workbook((60, 30)))
     assert parsed["weight_errors"]
