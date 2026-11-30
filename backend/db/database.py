@@ -169,7 +169,6 @@ async def init_db():
         await conn.commit()
         async with conn.begin():
             indexes = (await conn.execute(text("PRAGMA index_list('rating_functions')"))).fetchall()
-            has_new_unique = False
             has_old_unique = False
             for index in indexes:
                 if not index[2]:
@@ -177,7 +176,6 @@ async def init_db():
                 cols = [row[2] for row in (await conn.execute(
                     text(f"PRAGMA index_info('{index[1]}')")
                 )).fetchall()]
-                has_new_unique = has_new_unique or cols == ["version_id", "scenario_code", "name"]
                 has_old_unique = has_old_unique or cols == ["version_id", "name"]
             if has_old_unique:
                 temporary = "rating_functions_scenario_migration"
