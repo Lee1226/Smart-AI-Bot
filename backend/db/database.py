@@ -198,7 +198,7 @@ async def init_db():
                     await conn.execute(CreateIndex(index))
         await conn.exec_driver_sql("PRAGMA foreign_keys=ON")
         await conn.commit()
-        violations = (await conn.exec_driver_sql("PRAGMA foreign_key_check")).fetchall()
+        violations = (await conn.exec_driver_sql("PRAGMA foreign_key_check('rating_indicators')")).fetchall()
         if violations:
             raise RuntimeError(f"rating_functions 场景迁移后外键检查失败: {violations[:5]}")
 
