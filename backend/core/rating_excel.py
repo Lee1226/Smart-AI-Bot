@@ -137,7 +137,7 @@ def _parse_sheet(ws, scenario_code: str, header_row: int, columns: dict[str, int
             values.setdefault(optional, "")
         if not any(values.values()):
             continue
-        for key in ("功能", "功能说明", "智能等级", "评分指标", "指标说明", "维度说明"):
+        for key in ("功能", "智能等级", "评分指标"):
             if values[key]:
                 current[key] = values[key]
             elif current[key]:
