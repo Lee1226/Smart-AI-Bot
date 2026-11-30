@@ -571,13 +571,13 @@ export default function AIRatingCenter() {
                       <div className="mt-3 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs">
                         <span className="text-slate-600">维度权重合计</span><span className={`font-semibold tabular-nums ${detailQuery.data.weight_total === 100 ? 'text-emerald-700' : 'text-amber-700'}`}>{detailQuery.data.weight_total}%</span></div>
                       <div className="mt-3 flex items-center justify-between"><span className="text-xs font-semibold text-slate-700">评分维度</span>
-                        {<button type="button" onClick={() => openEditor('dimension','create',{name:'',description:'',weight_percent:0,score_min:0,score_max:100,sort_order:detailQuery.data!.dimensions.length,grades:gradeDefaults()})} className="text-[11px] font-medium text-blue-700">+ 新增维度</button>}
+                        <button type="button" onClick={() => openEditor('dimension','create',{name:'',description:'',weight_percent:0,score_min:0,score_max:100,sort_order:detailQuery.data!.dimensions.length,grades:gradeDefaults()})} className="text-[11px] font-medium text-blue-700">+ 新增维度</button>
                       </div>
                       <div className="mt-2 space-y-3">{detailQuery.data.dimensions.map(dim => <div key={dim.id} className="rounded-lg border border-slate-200 p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm font-semibold text-slate-800">{dim.name}</div>
                           <div className="flex items-center gap-2"><span className="text-xs font-semibold tabular-nums text-blue-700">{dim.weight_percent}%</span>
-                            {<><button type="button" className="text-[11px] text-blue-700" onClick={() => openEditor('dimension','edit',dim,dim.id)}>编辑</button>
-                              <button type="button" className="text-[11px] text-rose-600" onClick={() => { if (window.confirm(`删除维度「${dim.name}」？`)) deleteRuleMutation.mutate({kind:'dimension',id:dim.id}) }}>删除</button></>}</div></div>
+                            <><button type="button" className="text-[11px] text-blue-700" onClick={() => openEditor('dimension','edit',dim,dim.id)}>编辑</button>
+                              <button type="button" className="text-[11px] text-rose-600" onClick={() => { if (window.confirm(`删除维度「${dim.name}」？`)) deleteRuleMutation.mutate({kind:'dimension',id:dim.id}) }}>删除</button></></div></div>
                         <div className="mt-3 space-y-2">{[...dim.grades].sort((a, b) => ['S','A','B','C','D'].indexOf(a.code) - ['S','A','B','C','D'].indexOf(b.code)).map(grade => <div key={grade.code} className="grid grid-cols-[24px_minmax(0,1fr)] gap-2 text-xs">
                           <span className={`font-bold ${grade.code === 'S' ? 'text-emerald-700' : 'text-slate-700'}`}>{grade.code}</span>
                           <div><div className="font-medium text-slate-700">≥ {grade.min_score} 分</div><p className="mt-0.5 whitespace-pre-wrap leading-5 text-slate-600">{grade.criteria}</p></div>
