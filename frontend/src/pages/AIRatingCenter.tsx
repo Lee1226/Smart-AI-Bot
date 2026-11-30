@@ -455,7 +455,8 @@ export default function AIRatingCenter() {
                   disabled={createVersionMutation.isPending} className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50">+ 新建草稿版本</button>}
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={() => navigate(`/ratings/${rule.id}`)} className="text-[11px] font-semibold text-blue-700 hover:underline">打开工作台</button>
               <button type="button" onClick={() => { const name = window.prompt('评分规则集名称', rule.name); if (name === null) return; const desc = window.prompt('评分规则集说明', rule.description || ''); if (desc !== null) updateRuleMutation.mutate({ id: rule.id, name, description: desc }) }} className="text-[11px] text-blue-700 hover:underline">编辑信息</button>
               {rule.status === 'archived'
                 ? <button type="button" onClick={() => restoreMutation.mutate(rule.id)} className="text-[11px] text-blue-700 hover:underline">恢复</button>
