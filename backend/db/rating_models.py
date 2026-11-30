@@ -25,7 +25,7 @@ class RatingRuleSet(Base):
     __table_args__ = (UniqueConstraint("account_id", "name", name="uq_rating_rule_set_account_name"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
-    account_id: Mapped[str] = mapped_column(String, index=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(160))
     description: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(20), default="active")  # active/archived
