@@ -122,6 +122,13 @@ async def _owned_content(db, account_id: str, content_id: str):
     return row
 
 
+
+
+async def _touch_rule_set(db, rule_set_id: str):
+    rule_set = await db.get(RatingRuleSet, rule_set_id)
+    if rule_set:
+        rule_set.updated_at = datetime.utcnow()
+
 async def _content_detail(db, content):
     functions = (await db.execute(select(RatingFunction).where(
         RatingFunction.content_id == content.id
@@ -175,7 +182,6 @@ async def list_rule_sets(
     if status == "active":
         base = base.where(RatingRuleSet.status == "active")
     elif status == "inactive":
-        # Treat previously archived records as disabled without requiring a data migration.
         base = base.where(RatingRuleSet.status == "inactive")
     sort_column = RatingRuleSet.name if sort_by == "name" else RatingRuleSet.updated_at
     sort_expression = sort_column.asc() if sort_order == "asc" else sort_column.desc()
@@ -649,6 +655,7 @@ async def create_rating_function(
         name=name, description=body.description.strip(), sort_order=body.sort_order,
     )
     db.add(function)
+    await _touch_rule_set(db, content.rule_set_id)
     await db.commit()
     await db.refresh(function)
     return {"id": function.id, "scenario_code": function.scenario_code,
@@ -681,6 +688,7 @@ async def create_rating_indicator(
         description=body.description.strip(), sort_order=body.sort_order,
     )
     db.add(indicator)
+    await _touch_rule_set(db, content.rule_set_id)
     await db.commit()
     await db.refresh(indicator)
     return {"id": indicator.id, "function_id": function.id,
@@ -719,6 +727,7 @@ async def create_rating_dimension(
         min_score=grade.min_score, criteria=grade.criteria.strip(),
         sort_order=grade.sort_order,
     ) for grade in body.grades])
+    await _touch_rule_set(db, content.rule_set_id)
     await db.commit()
     await db.refresh(dimension)
     return {"id": dimension.id, "indicator_id": indicator.id,
@@ -765,6 +774,7 @@ async def update_rating_function(
     function.name = body.name.strip()
     function.description = body.description.strip()
     function.sort_order = body.sort_order
+    await _touch_rule_set(db, content.rule_set_id)
     await db.commit()
     return {"id": function.id, "scenario_code": function.scenario_code,
             "scenario_name": SCENARIO_LABELS[function.scenario_code],
@@ -798,6 +808,7 @@ async def update_rating_indicator(
     indicator.name = body.name.strip()
     indicator.description = body.description.strip()
     indicator.sort_order = body.sort_order
+    await _touch_rule_set(db, content.rule_set_id)
     await db.commit()
     return {"id": indicator.id, "function_id": function.id,
             "level_code": indicator.level_code, "name": indicator.name,
@@ -841,6 +852,7 @@ async def replace_rating_dimension(
         min_score=grade.min_score, criteria=grade.criteria.strip(),
         sort_order=grade.sort_order,
     ) for grade in body.grades])
+    await _touch_rule_set(db, content.rule_set_id)
     await db.commit()
     return {"id": dimension.id, "indicator_id": indicator.id,
             "name": dimension.name, "description": dimension.description,
@@ -861,6 +873,7 @@ async def delete_rating_function(
     if not function:
         raise HTTPException(404, "功能不存在")
     await db.delete(function)
+    await _touch_rule_set(db, content.rule_set_id)
     await db.commit()
     return {"deleted": True}
 
@@ -878,6 +891,7 @@ async def delete_rating_indicator(
     if not indicator:
         raise HTTPException(404, "评分指标不存在")
     await db.delete(indicator)
+    await _touch_rule_set(db, content.rule_set_id)
     await db.commit()
     return {"deleted": True}
 
@@ -896,6 +910,7 @@ async def delete_rating_dimension(
     if not dimension:
         raise HTTPException(404, "评分维度不存在")
     await db.delete(dimension)
+    await _touch_rule_set(db, content.rule_set_id)
     await db.commit()
     return {"deleted": True}
 
@@ -1089,7 +1104,7 @@ async def preview_rating_excel(
         "weight_errors": parsed["weight_errors"],
         "can_import": not parsed["weight_errors"],
         # Preview is intentionally bounded. The import endpoint reparses the original
-        # workbook, while the published rule browser uses server-side pagination.
+        # workbook, while the rule browser uses server-side pagination.
         "indicators_preview": [
             {
                 "scenario_code": function["scenario_code"],
