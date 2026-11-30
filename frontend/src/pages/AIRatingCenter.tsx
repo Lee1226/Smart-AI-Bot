@@ -353,7 +353,7 @@ export default function AIRatingCenter() {
           <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0">
             <h1 className="truncate text-xl font-semibold text-slate-900">{ruleSetDetailQuery.data?.name || '评分规则集'}</h1>
             <p className="mt-1 text-sm text-slate-500">{ruleSetDetailQuery.data?.description || '维护当前规则集的场景、功能、指标和评分标准。'}</p>
-          </div>{ruleSetDetailQuery.data?.status === 'inactive' && <span className="rounded-md bg-slate-100 px-2.5 py-1.5 text-xs text-slate-600">已归档</span>}</div>
+          </div>{ruleSetDetailQuery.data?.status === 'inactive' && <span className="rounded-md bg-slate-100 px-2.5 py-1.5 text-xs text-slate-600">已停用</span>}</div>
           {ruleSetDetailQuery.isLoading && <div className="text-xs text-slate-400">正在加载规则集…</div>}
           {ruleSetDetailQuery.isError && <div className="rounded-lg border border-rose-200 bg-white p-3 text-sm text-rose-600">无法读取该规则集，请确认它存在且当前账户有访问权限。</div>}
         </div>
