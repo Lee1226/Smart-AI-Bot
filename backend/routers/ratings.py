@@ -165,7 +165,8 @@ async def _version_detail(db, version):
 
 @router.get("/rule-sets")
 async def list_rule_sets(
-    request: Request, q: str = "", page: int = 1, page_size: int = 20,
+    request: Request, q: str = "", status: str = "", sort_by: str = "updated_at",
+    sort_order: str = "desc", page: int = 1, page_size: int = 20,
     db: AsyncSession = Depends(get_db),
 ):
     account_id = require_account_id(request)
@@ -174,8 +175,12 @@ async def list_rule_sets(
     if q.strip():
         term = f"%{q.strip()}%"
         base = base.where((RatingRuleSet.name.ilike(term)) | (RatingRuleSet.description.ilike(term)))
+    if status in {"active", "archived"}:
+        base = base.where(RatingRuleSet.status == status)
+    sort_column = RatingRuleSet.name if sort_by == "name" else RatingRuleSet.updated_at
+    sort_expression = sort_column.asc() if sort_order == "asc" else sort_column.desc()
     total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
-    rows = (await db.execute(base.order_by(RatingRuleSet.updated_at.desc())
+    rows = (await db.execute(base.order_by(sort_expression, RatingRuleSet.id)
         .offset((page - 1) * page_size).limit(page_size))).scalars().all()
     output = []
     for row in rows:
