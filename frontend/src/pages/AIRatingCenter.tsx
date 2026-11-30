@@ -225,7 +225,7 @@ export default function AIRatingCenter() {
   const archiveMutation = useMutation({
     mutationFn: (id: string) => api.patch(`/ratings/rule-sets/${id}/archive`).then(r => r.data),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setMessage('规则集已归档，历史记录保留。') },
-    onError: (error: any) => setMessage(error?.response?.data?.detail || '归档失败'),
+    onError: (error: any) => { const detail = error?.response?.data?.detail; setMessage(typeof detail === 'string' ? detail : detail?.message || '归档失败') },
   })
   const restoreMutation = useMutation({
     mutationFn: (id: string) => api.patch(`/ratings/rule-sets/${id}/restore`).then(r => r.data),
@@ -455,7 +455,7 @@ export default function AIRatingCenter() {
           : !rulesQuery.data?.items.length ? <div className="p-8 text-center text-sm text-slate-400">尚无评分规则集，可新建规则集或通过 Excel 导入评分标准。</div>
           : <div className="divide-y divide-slate-100">{rulesQuery.data.items.map(rule => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
             <div className="min-w-0 flex-1"><button type="button" onClick={() => navigate(`/ratings/${rule.id}`)} className="block max-w-full truncate text-left text-sm font-semibold text-slate-800 hover:text-blue-700">{rule.name}</button>
-              <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.status === 'archived' ? '已归档' : '启用中'}{rule.updated_at ? ' · 更新于 ' + new Date(rule.updated_at).toLocaleDateString() : ''}</div>
+              <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.status === 'archived' ? '已归档' : '正常使用'}{rule.updated_at ? ' · 更新于 ' + new Date(rule.updated_at).toLocaleDateString() : ''}</div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {rule.latest_version && <button type="button" onClick={() => navigate(`/ratings/${rule.id}`)}
                   className={`rounded-md px-2 py-1 text-[11px] ${rule.latest_version.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
@@ -467,7 +467,7 @@ export default function AIRatingCenter() {
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" onClick={() => navigate(`/ratings/${rule.id}`)} className="text-[11px] font-semibold text-blue-700 hover:underline">打开工作台</button>
-              <button type="button" onClick={() => { const name = window.prompt('评分规则集名称', rule.name); if (name === null) return; const desc = window.prompt('评分规则集说明', rule.description || ''); if (desc !== null) updateRuleMutation.mutate({ id: rule.id, name, description: desc }) }} className="text-[11px] text-blue-700 hover:underline">编辑信息</button>
+              {rule.status === 'active' && <button type="button" onClick={() => { const name = window.prompt('评分规则集名称', rule.name); if (name === null) return; const desc = window.prompt('评分规则集说明', rule.description || ''); if (desc !== null) updateRuleMutation.mutate({ id: rule.id, name, description: desc }) }} className="text-[11px] text-blue-700 hover:underline">编辑信息</button>}
               {rule.status === 'archived'
                 ? <button type="button" onClick={() => restoreMutation.mutate(rule.id)} className="text-[11px] text-blue-700 hover:underline">恢复</button>
                 : <button type="button" onClick={() => { if (window.confirm('归档后不能用于新的用例关联，已有历史记录保留。确认归档？')) archiveMutation.mutate(rule.id) }} className="text-[11px] text-amber-700 hover:underline">归档</button>}
