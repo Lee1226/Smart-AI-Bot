@@ -213,7 +213,7 @@ export default function AIRatingCenter() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-slate-900">AI 评分中心</h1>
-          <p className="mt-1 text-sm text-slate-500">版本化管理评分标准，按评分指标浏览、查看维度标准并比较智能等级。</p>
+          <p className="mt-1 text-sm text-slate-500">版本化管理评分标准，按场景和评分指标浏览规则、查看维度标准并比较智能等级。</p>
         </div>
         <div className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-700">评分结果独立于测试执行 PASS / FAIL</div>
       </div>
@@ -286,7 +286,7 @@ export default function AIRatingCenter() {
       <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 px-5 py-4">
           <h2 className="text-base font-semibold text-slate-800">评分规则集</h2>
-          <p className="mt-1 text-xs text-slate-500">选择规则集版本后，在下方工作台按功能、智能等级和评分指标检索规则。</p>
+          <p className="mt-1 text-xs text-slate-500">选择规则集版本后，在下方工作台按场景、功能、智能等级和评分指标检索规则。</p>
         </div>
         {rulesQuery.isLoading ? <div className="p-5 text-sm text-slate-400">正在加载评分规则…</div>
           : rulesQuery.isError ? <div className="p-5 text-sm text-rose-600">评分规则加载失败</div>
