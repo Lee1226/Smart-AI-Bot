@@ -55,7 +55,7 @@ def _find_header(ws) -> tuple[int, dict[str, int]]:
         found: dict[str, int] = {}
         for col_idx in range(1, ws.max_column + 1):
             label = _text(ws.cell(row_idx, col_idx).value)
-            if label in HEADERS:
+            if label in HEADERS or label in OPTIONAL_HEADERS:
                 found[label] = col_idx
         if all(key in found for key in HEADERS):
             return row_idx, found
