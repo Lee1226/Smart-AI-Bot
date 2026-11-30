@@ -157,7 +157,7 @@ async def _version_detail(db, version):
                 "dimensions": dimension_rows,
             })
         result.append({"id": function.id, "scenario_code": function.scenario_code,
-                       "scenario_name": SCENARIO_LABELS.get(function.scenario_code, "未分类"),
+                       "scenario_name": SCENARIO_LABELS[function.scenario_code],
                        "name": function.name, "description": function.description,
                        "sort_order": function.sort_order, "indicators": indicator_rows})
     return {**_version_out(version), "functions": result}
@@ -466,7 +466,7 @@ async def search_version_functions(
     functions = (await db.execute(query.order_by(RatingFunction.sort_order, RatingFunction.name)
         .offset((page - 1) * page_size).limit(page_size))).scalars().all()
     return {"items": [{"id": item.id, "name": item.name, "scenario_code": item.scenario_code,
-        "scenario_name": SCENARIO_LABELS.get(item.scenario_code, "未分类")} for item in functions],
+        "scenario_name": SCENARIO_LABELS[item.scenario_code]} for item in functions],
         "page": page, "page_size": page_size, "total": total}
 
 
@@ -559,7 +559,7 @@ async def list_version_indicators(
             "id": indicator.id,
             "function_name": function_name_value, "function_id": function_id_value,
             "scenario_code": scenario_code_value,
-            "scenario_name": SCENARIO_LABELS.get(scenario_code_value, "未分类"),
+            "scenario_name": SCENARIO_LABELS[scenario_code_value],
             "level_code": indicator.level_code,
             "name": indicator.name,
             "description": indicator.description,
@@ -618,7 +618,7 @@ async def get_version_indicator(
     return {
         "id": indicator.id, "function_id": function.id, "function_name": function.name,
         "scenario_code": function.scenario_code,
-        "scenario_name": SCENARIO_LABELS.get(function.scenario_code, "未分类"),
+        "scenario_name": SCENARIO_LABELS[function.scenario_code],
         "level_code": indicator.level_code, "name": indicator.name,
         "description": indicator.description, "dimensions": dimension_rows,
         "weight_total": sum(dimension.weight_percent for dimension in dimensions),
@@ -685,7 +685,7 @@ async def list_case_bindings(test_case_id: str, request: Request, db: AsyncSessi
         "id": binding.id, "rule_version_id": binding.rule_version_id,
         "indicator_id": binding.indicator_id, "is_primary": binding.is_primary,
         "enabled": binding.enabled, "scenario_code": function.scenario_code,
-        "scenario_name": SCENARIO_LABELS.get(function.scenario_code, "未分类"),
+        "scenario_name": SCENARIO_LABELS[function.scenario_code],
         "function_name": function.name, "level_code": indicator.level_code,
         "indicator_name": indicator.name,
     } for binding, indicator, function in rows]
@@ -740,7 +740,7 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
         "id": binding.id, "rule_version_id": binding.rule_version_id,
         "indicator_id": binding.indicator_id, "is_primary": binding.is_primary,
         "enabled": binding.enabled, "scenario_code": function.scenario_code,
-        "scenario_name": SCENARIO_LABELS.get(function.scenario_code, "未分类"),
+        "scenario_name": SCENARIO_LABELS[function.scenario_code],
         "function_name": function.name, "level_code": indicator.level_code,
         "indicator_name": indicator.name,
     } for binding, indicator, function in saved]
@@ -849,7 +849,7 @@ async def preview_rating_excel(
         "indicators_preview": [
             {
                 "scenario_code": function["scenario_code"],
-                "scenario_name": SCENARIO_LABELS.get(function["scenario_code"], "未分类"),
+                "scenario_name": SCENARIO_LABELS[function["scenario_code"]],
                 "function_name": function["name"],
                 "level_code": indicator["level_code"],
                 "name": indicator["name"],
@@ -936,7 +936,7 @@ async def import_rating_excel(
         "rule_set": {"id": rule_set.id, "name": rule_set.name, "description": rule_set.description},
         "version": _version_out(version),
         "import_summary": {
-            "sheet_name": parsed["sheet_name"], "sheet_names": parsed["sheet_names"],
+            "sheet_names": parsed["sheet_names"],
             "scenario_summary": parsed["scenario_summary"],
             "source_rows": parsed["source_rows"],
             "function_count": parsed["function_count"],
