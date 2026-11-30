@@ -291,7 +291,7 @@ export default function AIRatingCenter() {
           <div><h2 className="text-base font-semibold text-slate-800">评分规则工作台</h2>
             <p className="mt-1 text-xs text-slate-500">指标列表负责定位，详情区按需加载评分维度和五级评分标准。</p></div>
           <div className="flex items-center gap-2">
-            <span className={`rounded-md px-2 py-1 text-xs ${versionQuery.data?.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{statusLabel[versionQuery.data?.status] || '加载版本…'}</span>
+            <span className={`rounded-md px-2 py-1 text-xs ${versionQuery.data?.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{versionQuery.data?.status ? (statusLabel[versionQuery.data.status] || versionQuery.data.status) : '加载版本…'}</span>
             {versionQuery.data?.status === 'draft' && <button type="button" onClick={() => setEditing(value => !value)}
               className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50">{editing ? '关闭编辑器' : '编辑草稿 JSON'}</button>}
             {versionQuery.data?.status === 'draft' && <button type="button" disabled={publishMutation.isPending}
