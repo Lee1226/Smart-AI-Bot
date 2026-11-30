@@ -257,6 +257,18 @@ async def replace_version_content(version_id: str, body: VersionContentInput,
     version = await _owned_version(db, require_account_id(request), version_id)
     if version.status != "draft":
         raise HTTPException(409, "已发布版本不可修改，请创建新版本")
+    # Validate normalized names before touching the current draft.
+    function_names = [f.name.strip() for f in body.functions]
+    if any(not name for name in function_names) or len(function_names) != len(set(function_names)):
+        raise HTTPException(422, "功能名称不能为空且不能重复")
+    for function in body.functions:
+        indicator_keys = [(i.level_code.strip(), i.name.strip()) for i in function.indicators]
+        if any(not level or not name for level, name in indicator_keys) or len(indicator_keys) != len(set(indicator_keys)):
+            raise HTTPException(422, f"功能「{function.name}」中的级别和评分指标名称不能为空且组合不能重复")
+        for indicator in function.indicators:
+            dimension_names = [d.name.strip() for d in indicator.dimensions]
+            if any(not name for name in dimension_names) or len(dimension_names) != len(set(dimension_names)):
+                raise HTTPException(422, f"评分指标「{indicator.name}」中的维度名称不能为空且不能重复")
     # Replace the complete draft hierarchy atomically; IDs are regenerated.
     old_function_ids = (await db.execute(select(RatingFunction.id).where(
         RatingFunction.version_id == version.id
