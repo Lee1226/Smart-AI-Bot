@@ -922,7 +922,9 @@ async def import_rating_excel(
         "rule_set": {"id": rule_set.id, "name": rule_set.name, "description": rule_set.description},
         "version": _version_out(version),
         "import_summary": {
-            "sheet_name": parsed["sheet_name"], "source_rows": parsed["source_rows"],
+            "sheet_name": parsed["sheet_name"], "sheet_names": parsed["sheet_names"],
+            "scenario_summary": parsed["scenario_summary"],
+            "source_rows": parsed["source_rows"],
             "function_count": parsed["function_count"],
             "level_count": parsed["level_count"],
             "indicator_count": parsed["indicator_count"],
