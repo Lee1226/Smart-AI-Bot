@@ -343,8 +343,8 @@ async def create_version(rule_set_id: str, request: Request, db: AsyncSession = 
     ).order_by(RatingRuleVersion.version.desc()).limit(1))).scalar_one_or_none()
     if not latest or latest.status == "draft":
         raise HTTPException(409, "当前已有草稿版本，请先完成发布或删除草稿")
-    if latest.status not in {"published", "withdrawn"}:
-        raise HTTPException(409, "当前版本状态不允许创建新版本")
+    if latest.status != "published":
+        raise HTTPException(409, "只有已发布版本可以作为新版本的复制来源")
     new_version = RatingRuleVersion(
         rule_set_id=rule_set.id, version=latest.version + 1,
         status="draft", source_type="manual",
@@ -407,17 +407,34 @@ async def export_rating_version(version_id: str, request: Request, db: AsyncSess
 
 @router.patch("/versions/{version_id}/withdraw")
 async def withdraw_published_version(version_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    """Withdraw a published version without deleting or rewriting its history."""
+    """Return an unused published version to draft so it can be edited again."""
     require_role(request, "owner", "admin")
     version = await _owned_version(db, require_account_id(request), version_id)
     if version.status != "published":
-        raise HTTPException(409, "只有已发布版本可以撤回；草稿或已撤回版本不能重复撤回")
+        raise HTTPException(409, "只有已发布版本可以撤回；草稿版本无需撤回")
     rule_set = (await db.execute(select(RatingRuleSet).where(
         RatingRuleSet.id == version.rule_set_id
     ))).scalar_one_or_none()
     if not rule_set:
         raise HTTPException(404, "评分规则集不存在")
-    version.status = "withdrawn"
+
+    # A version already referenced by test cases or evaluations must remain immutable.
+    # The user can create a new draft from it instead of rewriting referenced criteria.
+    binding_count = (await db.execute(select(func.count(TestCaseRatingBinding.id)).where(
+        TestCaseRatingBinding.rule_version_id == version.id
+    ))).scalar_one()
+    evaluation_count = (await db.execute(select(func.count(AIQualityEvaluation.id)).where(
+        AIQualityEvaluation.rule_version_id == version.id
+    ))).scalar_one()
+    if binding_count or evaluation_count:
+        raise HTTPException(409, {
+            "message": "该版本已被测试用例关联或已有评分记录，不能撤回后直接修改。请新建版本，在新草稿中调整评分规则。",
+            "binding_count": binding_count,
+            "evaluation_count": evaluation_count,
+        })
+
+    version.status = "draft"
+    version.published_at = None
     rule_set.updated_at = datetime.utcnow()
     await db.commit()
     return _version_out(version)
