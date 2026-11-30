@@ -438,6 +438,198 @@ async def publish_version(version_id: str, request: Request, db: AsyncSession = 
     return _version_out(version)
 
 
+@router.get("/versions/{version_id}/indicators")
+async def list_version_indicators(
+    version_id: str,
+    request: Request,
+    q: str = "",
+    function_name: str = "",
+    level_code: str = "",
+    page: int = 1,
+    page_size: int = 20,
+    db: AsyncSession = Depends(get_db),
+):
+    """Paginated indicator browser; dimensions and grade criteria are loaded on demand."""
+    version = await _owned_version(db, require_account_id(request), version_id)
+    page = max(1, page)
+    page_size = min(100, max(1, page_size))
+
+    base = select(RatingIndicator.id).join(
+        RatingFunction, RatingIndicator.function_id == RatingFunction.id
+    ).where(RatingFunction.version_id == version.id)
+    if q.strip():
+        term = f"%{q.strip()}%"
+        base = base.where(
+            (RatingIndicator.name.ilike(term))
+            | (RatingIndicator.level_code.ilike(term))
+            | (RatingFunction.name.ilike(term))
+            | (RatingIndicator.description.ilike(term))
+        )
+    if function_name.strip():
+        base = base.where(RatingFunction.name == function_name.strip())
+    if level_code.strip():
+        base = base.where(RatingIndicator.level_code == level_code.strip())
+
+    total = (await db.execute(
+        select(func.count()).select_from(base.subquery())
+    )).scalar_one()
+    rows = (await db.execute(
+        select(RatingIndicator, RatingFunction.name.label("function_name"))
+        .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+        .where(RatingIndicator.id.in_(base))
+        .order_by(RatingFunction.sort_order, RatingFunction.name,
+                  RatingIndicator.sort_order, RatingIndicator.level_code,
+                  RatingIndicator.name)
+        .offset((page - 1) * page_size).limit(page_size)
+    )).all()
+
+    indicator_ids = [row[0].id for row in rows]
+    aggregates = {}
+    if indicator_ids:
+        aggregate_rows = (await db.execute(
+            select(
+                RatingDimension.indicator_id,
+                func.count(RatingDimension.id),
+                func.coalesce(func.sum(RatingDimension.weight_percent), 0),
+            ).where(RatingDimension.indicator_id.in_(indicator_ids))
+            .group_by(RatingDimension.indicator_id)
+        )).all()
+        aggregates = {row[0]: {"dimension_count": row[1], "weight_total": int(row[2])}
+                      for row in aggregate_rows}
+
+    function_count = (await db.execute(
+        select(func.count(RatingFunction.id)).where(RatingFunction.version_id == version.id)
+    )).scalar_one()
+    indicator_count = (await db.execute(
+        select(func.count(RatingIndicator.id))
+        .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+        .where(RatingFunction.version_id == version.id)
+    )).scalar_one()
+    dimension_count = (await db.execute(
+        select(func.count(RatingDimension.id))
+        .join(RatingIndicator, RatingDimension.indicator_id == RatingIndicator.id)
+        .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+        .where(RatingFunction.version_id == version.id)
+    )).scalar_one()
+    level_count = (await db.execute(
+        select(func.count(func.distinct(RatingIndicator.level_code)))
+        .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+        .where(RatingFunction.version_id == version.id)
+    )).scalar_one()
+    functions = (await db.execute(
+        select(RatingFunction.name).where(RatingFunction.version_id == version.id)
+        .order_by(RatingFunction.sort_order, RatingFunction.name)
+    )).scalars().all()
+    levels = (await db.execute(
+        select(RatingIndicator.level_code)
+        .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+        .where(RatingFunction.version_id == version.id)
+        .distinct().order_by(RatingIndicator.level_code)
+    )).scalars().all()
+
+    return {
+        "items": [{
+            "id": indicator.id,
+            "function_name": function_name_value,
+            "level_code": indicator.level_code,
+            "name": indicator.name,
+            "description": indicator.description,
+            "dimension_count": aggregates.get(indicator.id, {}).get("dimension_count", 0),
+            "weight_total": aggregates.get(indicator.id, {}).get("weight_total", 0),
+            "weight_valid": aggregates.get(indicator.id, {}).get("weight_total", 0) == 100,
+        } for indicator, function_name_value in rows],
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "summary": {
+            "function_count": function_count,
+            "level_count": level_count,
+            "indicator_count": indicator_count,
+            "dimension_count": dimension_count,
+        },
+        "functions": list(dict.fromkeys(functions)),
+        "levels": levels,
+    }
+
+
+@router.get("/versions/{version_id}/indicators/{indicator_id}")
+async def get_version_indicator(
+    version_id: str,
+    indicator_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    version = await _owned_version(db, require_account_id(request), version_id)
+    row = (await db.execute(
+        select(RatingIndicator, RatingFunction)
+        .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+        .where(RatingIndicator.id == indicator_id, RatingFunction.version_id == version.id)
+    )).one_or_none()
+    if not row:
+        raise HTTPException(404, "评分指标不存在")
+    indicator, function = row
+    dimensions = (await db.execute(
+        select(RatingDimension).where(RatingDimension.indicator_id == indicator.id)
+        .order_by(RatingDimension.sort_order, RatingDimension.name)
+    )).scalars().all()
+    dimension_rows = []
+    for dimension in dimensions:
+        grades = (await db.execute(
+            select(RatingDimensionGrade).where(
+                RatingDimensionGrade.dimension_id == dimension.id
+            ).order_by(RatingDimensionGrade.sort_order)
+        )).scalars().all()
+        dimension_rows.append({
+            "id": dimension.id, "name": dimension.name, "description": dimension.description,
+            "weight_percent": dimension.weight_percent,
+            "score_min": float(dimension.score_min), "score_max": float(dimension.score_max),
+            "grades": [{
+                "code": grade.grade_code, "min_score": float(grade.min_score),
+                "criteria": grade.criteria, "sort_order": grade.sort_order,
+            } for grade in grades],
+        })
+    return {
+        "id": indicator.id, "function_name": function.name,
+        "level_code": indicator.level_code, "name": indicator.name,
+        "description": indicator.description, "dimensions": dimension_rows,
+        "weight_total": sum(dimension.weight_percent for dimension in dimensions),
+    }
+
+
+@router.get("/versions/{version_id}/compare")
+async def compare_version_indicators(
+    version_id: str,
+    request: Request,
+    function_name: str,
+    indicator_name: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Compare same-named indicators across levels within one function."""
+    version = await _owned_version(db, require_account_id(request), version_id)
+    rows = (await db.execute(
+        select(RatingIndicator.id)
+        .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+        .where(
+            RatingFunction.version_id == version.id,
+            RatingFunction.name == function_name,
+            RatingIndicator.name == indicator_name,
+        )
+        .order_by(RatingIndicator.level_code)
+    )).scalars().all()
+    comparisons = []
+    for indicator_id in rows:
+        # Reuse the same ownership and detail serialization path.
+        indicator = await get_version_indicator(
+            version_id, indicator_id, request, db
+        )
+        comparisons.append(indicator)
+    return {
+        "function_name": function_name,
+        "indicator_name": indicator_name,
+        "levels": comparisons,
+    }
+
+
 class BindingInput(BaseModel):
     rule_version_id: str
     indicator_id: str
