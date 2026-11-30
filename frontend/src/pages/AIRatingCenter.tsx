@@ -153,9 +153,10 @@ export default function AIRatingCenter() {
   })
   const createVersionMutation = useMutation({
     mutationFn: (ruleSetId: string) => api.post(`/ratings/rule-sets/${ruleSetId}/versions`).then(r => r.data),
-    onSuccess: (version: RatingVersion) => {
+    onSuccess: (version: RatingVersion, ruleSetId: string) => {
       queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] })
-      setSelectedVersionId(version.id); setSelectedIndicatorId(''); setMessage('已创建新的评分规则草稿版本。')
+      queryClient.invalidateQueries({ queryKey: ['ai-rating-versions', ruleSetId] })
+      setSelectedRuleSetId(ruleSetId); setSelectedVersionId(version.id); setSelectedIndicatorId(''); setMessage('已创建新的评分规则草稿版本。')
     },
     onError: (error: any) => setMessage(error?.response?.data?.detail || '创建新版本失败'),
   })
