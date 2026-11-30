@@ -43,7 +43,7 @@ class RatingRuleVersion(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
     rule_set_id: Mapped[str] = mapped_column(ForeignKey("rating_rule_sets.id", ondelete="CASCADE"), index=True)
     version: Mapped[int] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft/published/archived
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft/published
     source_type: Mapped[str] = mapped_column(String(20), default="manual")  # manual/excel
     source_filename: Mapped[str] = mapped_column(String(255), default="")
     content_hash: Mapped[str] = mapped_column(String(64), default="")
