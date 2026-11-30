@@ -1,7 +1,7 @@
 """Parse the existing Excel rating-sheet layout into normalized rule data.
 
 Expected columns: 序号 / 功能 / 级别 / 指标 / 维度 / 占比 / 评分规则.
-Merged cells are expanded before rows are interpreted. Subtotal rows are ignored.
+Merged cells are expanded before rows are interpreted. The template contains only data rows; no subtotal row is required.
 """
 from __future__ import annotations
 
@@ -146,7 +146,6 @@ def parse_rating_workbook(data: bytes) -> dict:
     functions: OrderedDict[str, dict] = OrderedDict()
     current = {"功能": "", "级别": "", "指标": ""}
     source_rows = 0
-    skipped_subtotals = 0
     row_errors: list[str] = []
 
     for row_num in range(header_row + 1, ws.max_row + 1):
@@ -154,12 +153,6 @@ def parse_rating_workbook(data: bytes) -> dict:
         raw_cells = [values[key] for key in columns]
         if not any(raw_cells):
             continue
-        combined = " ".join(raw_cells)
-        if "小计" in combined or "合计" in combined or combined.strip() in {"总计", "汇总"}:
-            skipped_subtotals += 1
-            current = {"功能": "", "级别": "", "指标": ""}
-            continue
-
         for key in ("功能", "级别", "指标"):
             if values[key]:
                 current[key] = values[key]
@@ -227,7 +220,6 @@ def parse_rating_workbook(data: bytes) -> dict:
     return {
         "sheet_name": ws.title,
         "source_rows": source_rows,
-        "skipped_subtotal_rows": skipped_subtotals,
         "function_count": len(content["functions"]),
         "indicator_count": sum(len(f["indicators"]) for f in content["functions"]),
         "dimension_count": source_rows,
