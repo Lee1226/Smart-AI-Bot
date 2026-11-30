@@ -52,7 +52,6 @@ export default function AIRatingCenter() {
   const [ruleSetStatus, setRuleSetStatus] = useState('')
   const [ruleSetSort, setRuleSetSort] = useState('updated_at')
   const [ruleSetSortOrder, setRuleSetSortOrder] = useState('desc')
-  const [selectedRuleSetId, setSelectedRuleSetId] = useState('')
   const [showCreateDialog, setShowCreateDialog] = useState(false)
   const [newRuleSetName, setNewRuleSetName] = useState('')
   const [newRuleSetDescription, setNewRuleSetDescription] = useState('')
@@ -120,7 +119,6 @@ export default function AIRatingCenter() {
   })
 
   useEffect(() => {
-    setSelectedRuleSetId(ruleSetId)
     setSelectedContentId('')
     setSelectedIndicatorId('')
     setCompareMode(false)
@@ -175,7 +173,6 @@ export default function AIRatingCenter() {
       const id = data?.rule_set?.id
       const contentId = data?.content_id
       if (id && contentId) {
-        setSelectedRuleSetId(id)
         setSelectedContentId(contentId)
         navigate(`/ratings/${id}`)
       } else setMessage('规则集已创建，但未能读取规则内容信息，请从列表重新打开。')
@@ -188,7 +185,6 @@ export default function AIRatingCenter() {
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] })
       if (data?.rule_set?.id && data?.content_id) {
-        setSelectedRuleSetId(data.rule_set.id)
         setSelectedContentId(data.content_id)
         navigate(`/ratings/${data.rule_set.id}`)
       }
@@ -239,7 +235,6 @@ export default function AIRatingCenter() {
       setFile(null); setPreview(null); setDescription('')
       queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] })
       if (data?.rule_set?.id && data?.content_id) {
-        setSelectedRuleSetId(data.rule_set.id)
         setSelectedContentId(data.content_id)
         navigate(`/ratings/${data.rule_set.id}`)
       }
@@ -256,7 +251,6 @@ export default function AIRatingCenter() {
   ] : [], [preview])
   const previewRows = preview?.indicators_preview || []
   const totalRuleSetPages = Math.max(1, Math.ceil((rulesQuery.data?.total || 0) / 20))
-  const isEditable = true
   const selectedFunction = functionsQuery.data?.items.find(item => item.id === functionFilter)
   const closeEditor = () => { setEditor(null); setEditForm({}) }
   const openEditor = (kind: 'function' | 'indicator' | 'dimension', mode: 'create' | 'edit', initial: any = {}, id?: string) => {
@@ -437,7 +431,6 @@ export default function AIRatingCenter() {
             <div className="min-w-0 flex-1"><button type="button" onClick={() => navigate(`/ratings/${rule.id}`)} className="block max-w-full truncate text-left text-sm font-semibold text-slate-800 hover:text-blue-700">{rule.name}</button>
               <div className="mt-1 text-xs text-slate-500">{rule.description || '暂无说明'} · {rule.status === 'inactive' ? '已停用' : '正常使用'}{rule.updated_at ? ' · 更新于 ' + new Date(rule.updated_at).toLocaleDateString() : ''}</div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className="rounded-md bg-slate-100 px-2 py-1 text-[11px] text-slate-600">评分规则集</span>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -446,7 +439,7 @@ export default function AIRatingCenter() {
                 if (name?.trim()) copyRuleSetMutation.mutate({ id: rule.id, name: name.trim() })
               }} className="text-[11px] text-slate-600 hover:underline">复制</button>
               <button type="button" onClick={() => navigate(`/ratings/${rule.id}`)} className="text-[11px] font-semibold text-blue-700 hover:underline">打开工作台</button>
-              {rule.status === 'active' && <button type="button" onClick={() => { const name = window.prompt('评分规则集名称', rule.name); if (name === null) return; const desc = window.prompt('评分规则集说明', rule.description || ''); if (desc !== null) updateRuleMutation.mutate({ id: rule.id, name, description: desc }) }} className="text-[11px] text-blue-700 hover:underline">编辑信息</button>}
+              <button type="button" onClick={() => { const name = window.prompt('评分规则集名称', rule.name); if (name === null) return; const desc = window.prompt('评分规则集说明', rule.description || ''); if (desc !== null) updateRuleMutation.mutate({ id: rule.id, name, description: desc }) }} className="text-[11px] text-blue-700 hover:underline">编辑信息</button>
               {rule.status === 'inactive'
                 ? <button type="button" onClick={() => enableMutation.mutate(rule.id)} className="text-[11px] text-blue-700 hover:underline">重新启用</button>
                 : <button type="button" onClick={() => { if (window.confirm('停用后不能创建新的AI评分任务，已有任务和历史记录不受影响。确认停用？')) disableMutation.mutate(rule.id) }} className="text-[11px] text-amber-700 hover:underline">停用</button>}
@@ -499,7 +492,7 @@ export default function AIRatingCenter() {
             <div className="grid gap-0 lg:grid-cols-[230px_minmax(280px,0.9fr)_minmax(360px,1.35fr)] lg:divide-x lg:divide-slate-100">
               <div className="min-w-0 border-b border-slate-100 p-3 lg:border-b-0">
                 <div className="mb-2 flex items-center justify-between"><span className="text-xs font-semibold text-slate-700">场景与功能</span>
-                  {isEditable && <button type="button" onClick={() => openEditor('function','create',{scenario_code: scenarioFilter || 'ai_learning',name:'',description:'',sort_order:0})} className="text-[11px] font-medium text-blue-700">+ 新增</button>}</div>
+                  {<button type="button" onClick={() => openEditor('function','create',{scenario_code: scenarioFilter || 'ai_learning',name:'',description:'',sort_order:0})} className="text-[11px] font-medium text-blue-700">+ 新增</button>}</div>
                 <div className="mb-3 flex flex-wrap gap-1">
                   {[
                     ['ai_learning','AI学习'],['ai_office','AI办公'],['ai_life','AI生活'],['ai_imaging','AI影像'],['ai_social','AI社交']
@@ -517,7 +510,7 @@ export default function AIRatingCenter() {
                     </button>)}
                   {!functionsQuery.isLoading && !functionsQuery.data?.items.length && <p className="p-3 text-xs text-slate-400">没有匹配的功能</p>}
                 </div>
-                {isEditable && selectedFunction && <div className="mt-2 flex justify-end gap-3 text-[11px]">
+                {selectedFunction && <div className="mt-2 flex justify-end gap-3 text-[11px]">
                   <button type="button" className="text-blue-700" onClick={() => openEditor('function','edit',selectedFunction,selectedFunction.id)}>编辑功能</button>
                   <button type="button" className="text-rose-600" onClick={() => { if (window.confirm(`删除功能「${selectedFunction.name}」及其全部指标和维度？`)) deleteRuleMutation.mutate({kind:'function',id:selectedFunction.id}) }}>删除功能</button>
                 </div>}
@@ -533,7 +526,7 @@ export default function AIRatingCenter() {
               <div className="min-w-0 p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-700">{selectedFunction?.name || '评分指标'}</span>
-                  {isEditable && functionFilter && <button type="button" onClick={() => openEditor('indicator','create',{level_code:'L2',name:'',description:'',sort_order:0})} className="text-[11px] font-medium text-blue-700">+ 新增指标</button>}
+                  {functionFilter && <button type="button" onClick={() => openEditor('indicator','create',{level_code:'L2',name:'',description:'',sort_order:0})} className="text-[11px] font-medium text-blue-700">+ 新增指标</button>}
                 </div>
                 <div className="mb-3 flex flex-wrap gap-2">
                   <input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索指标名称"
@@ -555,7 +548,7 @@ export default function AIRatingCenter() {
                         <span className="text-right"><span className="block text-xs tabular-nums text-slate-700">{item.dimension_count} 个维度</span>
                           <span className={`mt-1 block text-[11px] tabular-nums ${item.weight_valid ? 'text-emerald-700' : 'text-amber-700'}`}>权重 {item.weight_total}%</span></span>
                       </button>
-                      {isEditable && selectedIndicatorId === item.id && <div className="flex justify-end gap-3 px-3 pb-2 text-[11px]">
+                      {selectedIndicatorId === item.id && <div className="flex justify-end gap-3 px-3 pb-2 text-[11px]">
                         <button type="button" className="text-blue-700" onClick={() => openEditor('indicator','edit',item,item.id)}>编辑指标</button>
                         <button type="button" className="text-rose-600" onClick={() => { if (window.confirm(`删除评分指标「${item.name}」及其全部维度？`)) deleteRuleMutation.mutate({kind:'indicator',id:item.id}) }}>删除指标</button>
                       </div>}
@@ -583,12 +576,12 @@ export default function AIRatingCenter() {
                       <div className="mt-3 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs">
                         <span className="text-slate-600">维度权重合计</span><span className={`font-semibold tabular-nums ${detailQuery.data.weight_total === 100 ? 'text-emerald-700' : 'text-amber-700'}`}>{detailQuery.data.weight_total}%</span></div>
                       <div className="mt-3 flex items-center justify-between"><span className="text-xs font-semibold text-slate-700">评分维度</span>
-                        {isEditable && <button type="button" onClick={() => openEditor('dimension','create',{name:'',description:'',weight_percent:0,score_min:0,score_max:100,sort_order:detailQuery.data!.dimensions.length,grades:gradeDefaults()})} className="text-[11px] font-medium text-blue-700">+ 新增维度</button>}
+                        {<button type="button" onClick={() => openEditor('dimension','create',{name:'',description:'',weight_percent:0,score_min:0,score_max:100,sort_order:detailQuery.data!.dimensions.length,grades:gradeDefaults()})} className="text-[11px] font-medium text-blue-700">+ 新增维度</button>}
                       </div>
                       <div className="mt-2 space-y-3">{detailQuery.data.dimensions.map(dim => <div key={dim.id} className="rounded-lg border border-slate-200 p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm font-semibold text-slate-800">{dim.name}</div>
                           <div className="flex items-center gap-2"><span className="text-xs font-semibold tabular-nums text-blue-700">{dim.weight_percent}%</span>
-                            {isEditable && <><button type="button" className="text-[11px] text-blue-700" onClick={() => openEditor('dimension','edit',dim,dim.id)}>编辑</button>
+                            {<><button type="button" className="text-[11px] text-blue-700" onClick={() => openEditor('dimension','edit',dim,dim.id)}>编辑</button>
                               <button type="button" className="text-[11px] text-rose-600" onClick={() => { if (window.confirm(`删除维度「${dim.name}」？`)) deleteRuleMutation.mutate({kind:'dimension',id:dim.id}) }}>删除</button></>}</div></div>
                         <div className="mt-3 space-y-2">{[...dim.grades].sort((a, b) => ['S','A','B','C','D'].indexOf(a.code) - ['S','A','B','C','D'].indexOf(b.code)).map(grade => <div key={grade.code} className="grid grid-cols-[24px_minmax(0,1fr)] gap-2 text-xs">
                           <span className={`font-bold ${grade.code === 'S' ? 'text-emerald-700' : 'text-slate-700'}`}>{grade.code}</span>
