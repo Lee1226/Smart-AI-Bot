@@ -1,8 +1,4 @@
-"""Parse the existing Excel rating-sheet layout into normalized rule data.
-
-Expected columns: 序号 / 功能 / 智能等级 / 评分指标 / 评分维度 / 权重 / 评分规则. Legacy header aliases are also accepted.
-Merged cells are expanded before rows are interpreted. The template contains only data rows; no subtotal row is required.
-"""
+"""Parse scenario-separated Excel sheets into normalized AI rating rules."""
 from __future__ import annotations
 
 import re
@@ -11,6 +7,17 @@ from io import BytesIO
 from typing import Any
 
 from openpyxl import load_workbook
+
+SCENARIOS = {
+    "AI学习": "ai_learning",
+    "AI办公": "ai_office",
+    "AI生活": "ai_life",
+    "AI影像": "ai_imaging",
+    "AI社交": "ai_social",
+}
+SCENARIO_LABELS = {code: name for name, code in SCENARIOS.items()}
+LEGACY_SHEET_NAME = "评分规则"
+UNCLASSIFIED_SCENARIO = "unclassified"
 
 HEADER_ALIASES = {
     "功能": {"功能", "业务功能"},
@@ -59,24 +66,27 @@ def _find_header(ws) -> tuple[int, dict[str, int]]:
                     found[key] = col_idx
         if all(key in found for key in HEADER_ALIASES):
             return row_idx, found
-    raise RatingExcelError("未找到完整表头，需要包含：功能、智能等级、评分指标、评分维度、占比、评分规则")
+    raise RatingExcelError("未找到完整表头，需要包含：功能、智能等级、评分指标、评分维度、权重、评分规则")
 
 
-def _parse_weight(value: str, row_num: int) -> int:
+def _parse_weight(value: str, row_num: int, sheet_name: str) -> int:
     raw = value.strip().replace("％", "%")
-    if raw.endswith("%"):
-        number = float(raw[:-1].strip())
-    else:
-        number = float(raw)
-        if 0 < number <= 1:
-            number *= 100
+    try:
+        if raw.endswith("%"):
+            number = float(raw[:-1].strip())
+        else:
+            number = float(raw)
+            if 0 < number <= 1:
+                number *= 100
+    except (ValueError, TypeError) as exc:
+        raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：权重不是有效数字") from exc
     rounded = round(number)
     if abs(number - rounded) > 1e-6 or rounded < 0 or rounded > 100:
-        raise RatingExcelError(f"第 {row_num} 行：维度占比必须是 0% 到 100% 的整数百分比")
+        raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：维度权重必须是 0% 到 100% 的整数百分比")
     return int(rounded)
 
 
-def _parse_grade_rules(raw: str, row_num: int) -> tuple[float, float, list[dict]]:
+def _parse_grade_rules(raw: str, row_num: int, sheet_name: str) -> tuple[float, float, list[dict]]:
     parsed: dict[str, dict] = {}
     for line in raw.split("\n"):
         line = line.strip()
@@ -89,29 +99,29 @@ def _parse_grade_rules(raw: str, row_num: int) -> tuple[float, float, list[dict]
         lower, upper = float(match.group(2)), float(match.group(3))
         criteria = match.group(4).strip()
         if code in parsed:
-            raise RatingExcelError(f"第 {row_num} 行：评分规则中等级 {code} 重复")
+            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：评分规则中等级 {code} 重复")
         if lower > upper:
-            raise RatingExcelError(f"第 {row_num} 行：等级 {code} 的分数区间上下限颠倒")
+            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级 {code} 的分数区间上下限颠倒")
         if not criteria:
-            raise RatingExcelError(f"第 {row_num} 行：等级 {code} 缺少评分描述")
+            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级 {code} 缺少评分描述")
         parsed[code] = {"code": code, "min_score": lower, "max_score": upper, "criteria": criteria}
 
     required = {"S", "A", "B", "C", "D"}
     missing = required - set(parsed)
     if missing:
         raise RatingExcelError(
-            f"第 {row_num} 行：评分规则缺少等级 {', '.join(sorted(missing))}；"
+            f"工作表「{sheet_name}」第 {row_num} 行：评分规则缺少等级 {', '.join(sorted(missing))}；"
             "每个维度都必须有 S/A/B/C/D 五档规则"
         )
 
     ordered = [parsed[code] for code in ("D", "C", "B", "A", "S")]
     for previous, current in zip(ordered, ordered[1:]):
         if previous["min_score"] >= current["min_score"]:
-            raise RatingExcelError(f"第 {row_num} 行：等级最低分必须按 D、C、B、A、S 严格递增")
+            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级最低分必须按 D、C、B、A、S 严格递增")
         if previous["max_score"] + 1 < current["min_score"]:
-            raise RatingExcelError(f"第 {row_num} 行：等级 {previous['code']} 与 {current['code']} 之间存在分数空档")
+            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级 {previous['code']} 与 {current['code']} 之间存在分数空档")
         if previous["max_score"] >= current["min_score"]:
-            raise RatingExcelError(f"第 {row_num} 行：等级 {previous['code']} 与 {current['code']} 的分数区间重叠")
+            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级 {previous['code']} 与 {current['code']} 的分数区间重叠")
 
     score_min = min(item["min_score"] for item in ordered)
     score_max = max(item["max_score"] for item in ordered)
@@ -122,36 +132,15 @@ def _parse_grade_rules(raw: str, row_num: int) -> tuple[float, float, list[dict]
     ]
 
 
-def parse_rating_workbook(data: bytes) -> dict:
-    try:
-        workbook = load_workbook(BytesIO(data), data_only=True, read_only=False)
-    except Exception as exc:
-        raise RatingExcelError(f"无法读取 Excel 文件：{exc}") from exc
-
-    selected = None
-    header_row = None
-    columns = None
-    for ws in workbook.worksheets:
-        try:
-            header_row, columns = _find_header(ws)
-            selected = ws
-            break
-        except RatingExcelError:
-            continue
-    if selected is None:
-        raise RatingExcelError("工作簿中没有找到包含完整评分字段的工作表")
-
-    ws = selected
+def _parse_sheet(ws, scenario_code: str, header_row: int, columns: dict[str, int],
+                 functions: OrderedDict, row_errors: list[str]) -> int:
     _expand_merged_cells(ws)
-    functions: OrderedDict[str, dict] = OrderedDict()
     current = {"功能": "", "级别": "", "指标": ""}
     source_rows = 0
-    row_errors: list[str] = []
 
     for row_num in range(header_row + 1, ws.max_row + 1):
         values = {key: _text(ws.cell(row_num, col).value) for key, col in columns.items()}
-        raw_cells = [values[key] for key in columns]
-        if not any(raw_cells):
+        if not any(values.values()):
             continue
         for key in ("功能", "级别", "指标"):
             if values[key]:
@@ -169,18 +158,20 @@ def parse_rating_workbook(data: bytes) -> dict:
         if not any((function_name, level_code, indicator_name, dimension_name, weight_raw, rule_raw)):
             continue
         if not all((function_name, level_code, indicator_name, dimension_name, weight_raw, rule_raw)):
-            row_errors.append(f"第 {row_num} 行：功能、智能等级、评分指标、评分维度、权重或评分规则字段不完整")
+            row_errors.append(f"工作表「{ws.title}」第 {row_num} 行：功能、智能等级、评分指标、评分维度、权重或评分规则字段不完整")
             continue
 
         try:
-            weight = _parse_weight(weight_raw, row_num)
-            score_min, score_max, grades = _parse_grade_rules(rule_raw, row_num)
+            weight = _parse_weight(weight_raw, row_num, ws.title)
+            score_min, score_max, grades = _parse_grade_rules(rule_raw, row_num, ws.title)
         except (ValueError, TypeError) as exc:
             row_errors.append(str(exc))
             continue
 
-        function = functions.setdefault(function_name, {
-            "name": function_name, "description": "", "sort_order": len(functions), "indicators": []
+        function_key = (scenario_code, function_name)
+        function = functions.setdefault(function_key, {
+            "scenario_code": scenario_code, "name": function_name, "description": "",
+            "sort_order": len(functions), "indicators": []
         })
         indicator = next((item for item in function["indicators"]
                           if item["level_code"] == level_code and item["name"] == indicator_name), None)
@@ -192,7 +183,7 @@ def parse_rating_workbook(data: bytes) -> dict:
             function["indicators"].append(indicator)
 
         if any(d["name"] == dimension_name for d in indicator["dimensions"]):
-            row_errors.append(f"第 {row_num} 行：评分指标「{indicator_name}」下评分维度「{dimension_name}」重复")
+            row_errors.append(f"工作表「{ws.title}」第 {row_num} 行：评分指标「{indicator_name}」下评分维度「{dimension_name}」重复")
             continue
         indicator["dimensions"].append({
             "name": dimension_name, "description": "", "weight_percent": weight,
@@ -200,32 +191,107 @@ def parse_rating_workbook(data: bytes) -> dict:
             "sort_order": len(indicator["dimensions"]), "grades": grades,
         })
         source_rows += 1
+    return source_rows
 
-    workbook.close()
+
+def parse_rating_workbook(data: bytes) -> dict:
+    try:
+        workbook = load_workbook(BytesIO(data), data_only=True, read_only=False)
+    except Exception as exc:
+        raise RatingExcelError(f"无法读取 Excel 文件：{exc}") from exc
+
+    functions: OrderedDict[tuple[str, str], dict] = OrderedDict()
+    row_errors: list[str] = []
+    source_rows = 0
+    processed_sheets: list[str] = []
+    scenario_counts: dict[str, dict[str, int]] = {}
+
+    try:
+        # New workbooks: each scenario has its own sheet. The old single-sheet
+        # layout remains importable and is deliberately marked unclassified.
+        for ws in workbook.worksheets:
+            if ws.title == "填写说明":
+                continue
+            if ws.title in SCENARIOS:
+                scenario_code = SCENARIOS[ws.title]
+            elif ws.title == LEGACY_SHEET_NAME:
+                scenario_code = UNCLASSIFIED_SCENARIO
+            else:
+                try:
+                    _find_header(ws)
+                except RatingExcelError:
+                    continue
+                raise RatingExcelError(
+                    f"工作表「{ws.title}」包含评分表头，但不是受支持的场景名称。"
+                    f"请使用：{'、'.join(SCENARIOS)}；旧版单表名称为「{LEGACY_SHEET_NAME}」"
+                )
+
+            try:
+                header_row, columns = _find_header(ws)
+            except RatingExcelError:
+                # Empty scenario sheets are valid; a non-empty sheet with no
+                # header is not, because it is likely a misplaced data sheet.
+                if any(_text(cell.value) for row in ws.iter_rows() for cell in row):
+                    raise RatingExcelError(f"工作表「{ws.title}」未找到完整评分表头")
+                continue
+            processed_sheets.append(ws.title)
+            before = source_rows
+            source_rows += _parse_sheet(ws, scenario_code, header_row, columns, functions, row_errors)
+            scenario_counts[scenario_code] = {
+                "source_rows": source_rows - before,
+                "function_count": len([f for f in functions.values() if f["scenario_code"] == scenario_code]),
+                "indicator_count": sum(len(f["indicators"]) for f in functions.values()
+                                       if f["scenario_code"] == scenario_code),
+            }
+    finally:
+        workbook.close()
+
     if row_errors:
         raise RatingExcelError("Excel 内容校验失败：\n" + "\n".join(row_errors[:30]))
     if not source_rows:
-        raise RatingExcelError("没有识别到有效评分维度，请检查工作表内容")
+        raise RatingExcelError("没有识别到有效评分维度，请检查五个场景工作表是否填写了评分数据")
 
-    content = {"functions": list(functions.values())}
+    function_rows = list(functions.values())
+    content = {"functions": function_rows}
     weight_errors = []
-    for function in content["functions"]:
+    for function in function_rows:
         for indicator in function["indicators"]:
             total = sum(d["weight_percent"] for d in indicator["dimensions"])
             if total != 100:
+                scene = SCENARIO_LABELS.get(function["scenario_code"], "未分类")
                 weight_errors.append(
-                    f"「{function['name']} / {indicator['level_code']} / {indicator['name']}」"
+                    f"「{scene} / {function['name']} / {indicator['level_code']} / {indicator['name']}」"
                     f"维度权重合计 {total}%，应为 100%"
                 )
-    level_count = len({item["level_code"] for function in content["functions"]
-                       for item in function["indicators"]})
+
+    level_count = len({item["level_code"] for function in function_rows for item in function["indicators"]})
+    scenario_summary = []
+    for scene_name, scene_code in SCENARIOS.items():
+        scene_functions = [f for f in function_rows if f["scenario_code"] == scene_code]
+        scenario_summary.append({
+            "scenario_code": scene_code, "scenario_name": scene_name,
+            "function_count": len(scene_functions),
+            "indicator_count": sum(len(f["indicators"]) for f in scene_functions),
+            "dimension_count": sum(len(i["dimensions"]) for f in scene_functions for i in f["indicators"]),
+        })
+    legacy_functions = [f for f in function_rows if f["scenario_code"] == UNCLASSIFIED_SCENARIO]
+    if legacy_functions:
+        scenario_summary.append({
+            "scenario_code": UNCLASSIFIED_SCENARIO, "scenario_name": "未分类",
+            "function_count": len(legacy_functions),
+            "indicator_count": sum(len(f["indicators"]) for f in legacy_functions),
+            "dimension_count": sum(len(i["dimensions"]) for f in legacy_functions for i in f["indicators"]),
+        })
+
     return {
-        "sheet_name": ws.title,
+        "sheet_name": processed_sheets[0] if len(processed_sheets) == 1 else "",
+        "sheet_names": processed_sheets,
         "source_rows": source_rows,
-        "function_count": len(content["functions"]),
+        "function_count": len(function_rows),
         "level_count": level_count,
-        "indicator_count": sum(len(f["indicators"]) for f in content["functions"]),
+        "indicator_count": sum(len(f["indicators"]) for f in function_rows),
         "dimension_count": source_rows,
+        "scenario_summary": scenario_summary,
         "weight_errors": weight_errors,
         "content": content,
     }
