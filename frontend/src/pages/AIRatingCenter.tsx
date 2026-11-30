@@ -179,9 +179,9 @@ export default function AIRatingCenter() {
       queryClient.invalidateQueries({ queryKey: ['ai-rating-version', versionId] })
       queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] })
       queryClient.invalidateQueries({ queryKey: ['ai-rating-version', versionId] })
-      setMessage('该版本已恢复为草稿，可以继续编辑。')
+      setMessage('该版本撤回处理完成；如果存在历史引用或其他草稿，版本会保持只读撤回状态。')
     },
-    onError: (error: any) => { const detail = error?.response?.data?.detail; setMessage(typeof detail === 'string' ? detail : detail?.message || '撤回或恢复草稿失败') },
+    onError: (error: any) => { const detail = error?.response?.data?.detail; setMessage(typeof detail === 'string' ? detail : detail?.message || '撤回发布失败') },
   })
   const publishMutation = useMutation({
     mutationFn: () => api.post(`/ratings/versions/${selectedVersionId}/publish`).then(r => r.data),
@@ -506,7 +506,7 @@ export default function AIRatingCenter() {
               } catch (error: any) { setMessage(error?.response?.data?.detail || '评分规则导出失败，请稍后重试') }
             }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">导出当前版本</button>
             <span className={`rounded-md px-2 py-1 text-xs ${versionQuery.data?.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{versionQuery.data?.status ? (statusLabel[versionQuery.data.status] || versionQuery.data.status) : '加载版本…'}</span>
-            {ruleSetDetailQuery.data?.status === 'active' && ['published','withdrawn'].includes(versionQuery.data?.status || '') && versionsQuery.data?.items[0]?.id === selectedVersionId && <button type="button" disabled={withdrawMutation.isPending}
+            {ruleSetDetailQuery.data?.status === 'active' && ['published','withdrawn'].includes(versionQuery.data?.status || '') && <button type="button" disabled={withdrawMutation.isPending}
               onClick={() => { const isLegacyWithdrawn = versionQuery.data?.status === 'withdrawn'; if (window.confirm(isLegacyWithdrawn ? '该版本是旧版撤回状态。恢复后将变成草稿，可以继续编辑；如果已有测试用例关联或评分记录，则需要新建版本。确认恢复？' : '撤回后该版本将恢复为草稿，可以继续编辑；如果已被测试用例关联或已有评分记录，则不能直接撤回修改。确认撤回？')) withdrawMutation.mutate(selectedVersionId) }}
               className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50">{withdrawMutation.isPending ? '处理中…' : versionQuery.data?.status === 'withdrawn' ? '恢复为草稿' : '撤回发布'}</button>}
             {ruleSetDetailQuery.data?.status === 'active' && versionQuery.data?.status === 'draft' && <button type="button" disabled={publishMutation.isPending}
