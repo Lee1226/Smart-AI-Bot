@@ -129,7 +129,6 @@ export default function AIRatingCenter() {
   })
 
   useEffect(() => {
-    if (!ruleSetId) return
     setSelectedRuleSetId(ruleSetId)
     setSelectedVersionId('')
     setSelectedIndicatorId('')
@@ -488,10 +487,10 @@ export default function AIRatingCenter() {
                 const url = window.URL.createObjectURL(response.data)
                 const link = document.createElement('a'); link.href = url
                 const version = versionsQuery.data?.items.find(v => v.id === selectedVersionId) || versionQuery.data
-                const ruleSetName = rulesQuery.data?.items.find(item => item.id === selectedRuleSetId)?.name || 'AI评分规则'
+                const ruleSetName = ruleSetDetailQuery.data?.name || 'AI评分规则'
                 link.download = ruleSetName.replace(/[\\/:*?"<>|]/g, '_') + '_v' + (version?.version || 'unknown') + '_' + (version?.status || 'version') + '.xlsx'
                 document.body.appendChild(link); link.click(); link.remove()
-                window.URL.revokeObjectURL(url)
+                window.setTimeout(() => window.URL.revokeObjectURL(url), 1000)
               } catch (error: any) { setMessage(error?.response?.data?.detail || '评分规则导出失败，请稍后重试') }
             }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">导出当前版本</button>
             <span className={`rounded-md px-2 py-1 text-xs ${versionQuery.data?.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{versionQuery.data?.status ? (statusLabel[versionQuery.data.status] || versionQuery.data.status) : '加载版本…'}</span>
