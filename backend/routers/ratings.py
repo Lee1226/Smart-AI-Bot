@@ -792,7 +792,7 @@ async def download_rating_excel_template(request: Request):
     for row in guide.iter_rows(min_row=2):
         for cell in row:
             cell.alignment = Alignment(vertical="top", wrap_text=True)
-    guide.row_dimensions[9].height = 32
+    guide.row_dimensions[10].height = 80
 
     output = BytesIO()
     workbook.save(output)
