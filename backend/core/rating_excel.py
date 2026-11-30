@@ -1,6 +1,6 @@
 """Parse the existing Excel rating-sheet layout into normalized rule data.
 
-Expected columns: 序号 / 功能 / 级别 / 指标 / 维度 / 占比 / 评分规则.
+Expected columns: 序号 / 功能 / 智能等级 / 评分指标 / 评分维度 / 权重 / 评分规则. Legacy header aliases are also accepted.
 Merged cells are expanded before rows are interpreted. The template contains only data rows; no subtotal row is required.
 """
 from __future__ import annotations
@@ -169,7 +169,7 @@ def parse_rating_workbook(data: bytes) -> dict:
         if not any((function_name, level_code, indicator_name, dimension_name, weight_raw, rule_raw)):
             continue
         if not all((function_name, level_code, indicator_name, dimension_name, weight_raw, rule_raw)):
-            row_errors.append(f"第 {row_num} 行：功能、级别、指标、维度、占比或评分规则字段不完整")
+            row_errors.append(f"第 {row_num} 行：功能、智能等级、评分指标、评分维度、权重或评分规则字段不完整")
             continue
 
         try:
@@ -192,7 +192,7 @@ def parse_rating_workbook(data: bytes) -> dict:
             function["indicators"].append(indicator)
 
         if any(d["name"] == dimension_name for d in indicator["dimensions"]):
-            row_errors.append(f"第 {row_num} 行：指标「{indicator_name}」下维度「{dimension_name}」重复")
+            row_errors.append(f"第 {row_num} 行：评分指标「{indicator_name}」下评分维度「{dimension_name}」重复")
             continue
         indicator["dimensions"].append({
             "name": dimension_name, "description": "", "weight_percent": weight,
