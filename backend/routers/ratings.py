@@ -533,7 +533,7 @@ async def download_rating_excel_template(request: Request):
     workbook = Workbook()
     ws = workbook.active
     ws.title = "评分规则"
-    headers = ["序号", "功能", "级别", "指标", "维度", "占比", "评分规则"]
+    headers = ["序号", "功能", "智能等级", "评分指标", "评分维度", "权重", "评分规则"]
     ws.append(headers)
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = "A1:G1"
@@ -551,13 +551,13 @@ async def download_rating_excel_template(request: Request):
     guidance = [
         ["序号", "可选，用于排序；同一指标的多条维度记录可留空后续行"],
         ["功能", "必填，例如：日程管理"],
-        ["级别", "必填，例如：L1、L2、L3；不同级别分别配置"],
-        ["指标", "必填，例如：MOS评分"],
-        ["维度", "必填，每个维度单独占一行"],
-        ["占比", "必填，同一功能、级别、指标下所有维度权重合计必须为100%"],
+        ["智能等级", "必填，例如：L1、L2、L3；不同智能等级分别配置独立的评分指标和维度"],
+        ["评分指标", "必填，例如：MOS评分；在同一功能和智能等级下定义"],
+        ["评分维度", "必填，每个维度单独占一行；维度归属于对应的评分指标"],
+        ["权重", "必填，同一功能、智能等级、评分指标下所有维度权重合计必须为100%"],
         ["评分规则", "必填，每个维度分别填写S/A/B/C/D五档，格式见下方示例"],
         ["评分规则示例", "S（90-100分）：完全符合\nA（75-89分）：基本符合\nB（60-74分）：部分符合\nC（30-59分）：明显不足\nD（0-29分）：未完成"],
-        ["注意", "不要添加小计或合计行；每个评分维度独立一行；可合并功能、级别、指标单元格，也可重复填写相同内容。"],
+        ["注意", "不要添加小计或合计行；每个评分维度独立一行；可合并功能、智能等级、评分指标单元格，也可重复填写相同内容。旧模板中的“级别”“指标”“维度”“占比”列名仍可识别。"],
     ]
     for row in guidance:
         guide.append(row)
@@ -593,6 +593,7 @@ async def preview_rating_excel(
         "sheet_name": parsed["sheet_name"],
         "source_rows": parsed["source_rows"],
         "function_count": parsed["function_count"],
+        "level_count": parsed["level_count"],
         "indicator_count": parsed["indicator_count"],
         "dimension_count": parsed["dimension_count"],
         "weight_errors": parsed["weight_errors"],
@@ -676,6 +677,7 @@ async def import_rating_excel(
         "import_summary": {
             "sheet_name": parsed["sheet_name"], "source_rows": parsed["source_rows"],
             "function_count": parsed["function_count"],
+            "level_count": parsed["level_count"],
             "indicator_count": parsed["indicator_count"],
             "dimension_count": parsed["dimension_count"],
         },
