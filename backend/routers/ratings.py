@@ -46,6 +46,13 @@ class GradeInput(BaseModel):
     criteria: str = Field(min_length=1)
     sort_order: int = 0
 
+    @model_validator(mode="after")
+    def normalize_code(self):
+        self.code = self.code.strip()
+        if not self.code:
+            raise ValueError("等级名称不能为空")
+        return self
+
 
 class DimensionInput(BaseModel):
     name: str = Field(min_length=1, max_length=160)
