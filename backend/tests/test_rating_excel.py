@@ -55,6 +55,7 @@ def test_parser_expands_merged_cells_and_parses_all_five_sheets():
     assert [d["name"] for d in indicator["dimensions"]] == ["语义解析准确度", "执行结果一致性"]
     assert [d["weight_percent"] for d in indicator["dimensions"]] == [50, 50]
     assert [g["code"] for g in indicator["dimensions"][0]["grades"]] == ["一般", "良好", "优秀"]
+    assert [(g["min_score"], g["max_score"]) for g in indicator["dimensions"][0]["grades"]] == [(0, 59), (60, 79), (80, 100)]
 
 
 def test_same_function_and_indicator_name_are_separate_by_level():
@@ -152,6 +153,7 @@ def test_exported_workbook_round_trips_all_scenarios_and_descriptions():
     assert restored_indicator["description"] == "指标说明"
     assert restored_indicator["dimensions"][0]["description"] == "维度说明"
     assert [grade["code"] for grade in restored_indicator["dimensions"][0]["grades"]] == ["一般", "良好", "优秀"]
+    assert [(grade["min_score"], grade["max_score"]) for grade in restored_indicator["dimensions"][0]["grades"]] == [(0, 59), (60, 79), (80, 100)]
 
 
 def test_export_keeps_same_named_functions_in_distinct_scenario_sheets():
