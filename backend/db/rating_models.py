@@ -106,6 +106,7 @@ class RatingDimensionGrade(Base):
     dimension_id: Mapped[str] = mapped_column(ForeignKey("rating_dimensions.id", ondelete="CASCADE"), index=True)
     grade_code: Mapped[str] = mapped_column(String(64))
     min_score: Mapped[float] = mapped_column(Numeric(7, 2))
+    max_score: Mapped[float] = mapped_column(Numeric(7, 2))
     criteria: Mapped[str] = mapped_column(Text)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
 
