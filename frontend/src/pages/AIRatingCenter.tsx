@@ -434,22 +434,15 @@ export default function AIRatingCenter() {
                 className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700">配置规则</button>
               <button type="button" onClick={() => setEditingRuleSet(rule)}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">编辑信息</button>
-              <details className="relative">
-                <summary className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="更多操作">
-                  <span className="text-lg leading-none">···</span>
-                </summary>
-                <div className="absolute right-0 z-20 mt-1 min-w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                  <button type="button" onClick={() => {
-                    const name = window.prompt('复制后的规则集名称', rule.name + '（副本）')
-                    if (name?.trim()) copyRuleSetMutation.mutate({ id: rule.id, name: name.trim() })
-                  }} className="block w-full rounded-md px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50">复制</button>
-                  {rule.status === 'inactive'
-                    ? <button type="button" onClick={() => enableMutation.mutate(rule.id)} className="block w-full rounded-md px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50">重新启用</button>
-                    : <button type="button" onClick={() => { if (window.confirm('停用后不能创建新的AI评分任务，已有任务和历史记录不受影响。确认停用？')) disableMutation.mutate(rule.id) }} className="block w-full rounded-md px-3 py-2 text-left text-xs text-amber-700 hover:bg-amber-50">停用</button>}
-                  <button type="button" onClick={() => { if (window.confirm('只有未被用例关联且没有评分记录的规则集才能删除。确认尝试删除？')) deleteMutation.mutate(rule.id) }}
-                    className="block w-full rounded-md px-3 py-2 text-left text-xs text-rose-700 hover:bg-rose-50">删除</button>
-                </div>
-              </details>
+              <button type="button" onClick={() => {
+                const name = window.prompt('复制后的规则集名称', rule.name + '（副本）')
+                if (name?.trim()) copyRuleSetMutation.mutate({ id: rule.id, name: name.trim() })
+              }} className="px-1 py-2 text-xs font-medium text-slate-600 hover:text-blue-700">复制</button>
+              {rule.status === 'inactive'
+                ? <button type="button" onClick={() => enableMutation.mutate(rule.id)} className="px-1 py-2 text-xs font-medium text-slate-600 hover:text-blue-700">重新启用</button>
+                : <button type="button" onClick={() => { if (window.confirm('停用后不能创建新的AI评分任务，已有任务和历史记录不受影响。确认停用？')) disableMutation.mutate(rule.id) }} className="px-1 py-2 text-xs font-medium text-slate-600 hover:text-amber-700">停用</button>}
+              <button type="button" onClick={() => { if (window.confirm('只有未被用例关联且没有评分记录的规则集才能删除。确认尝试删除？')) deleteMutation.mutate(rule.id) }}
+                className="px-1 py-2 text-xs font-medium text-rose-600 hover:text-rose-700">删除</button>
             </div>
           </div>)}</div>}
         {rulesQuery.data && <div className="flex items-center justify-between border-t border-slate-100 px-5 py-2 text-[11px] text-slate-500">
