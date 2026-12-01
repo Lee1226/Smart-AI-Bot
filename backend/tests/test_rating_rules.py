@@ -7,31 +7,37 @@ from routers.ratings import DimensionInput, GradeInput, IndicatorInput, Function
 
 def valid_grades():
     return [
-        {"code": "S", "min_score": 90, "criteria": "全部关键场景表现优秀"},
-        {"code": "A", "min_score": 75, "criteria": "核心场景表现良好"},
-        {"code": "B", "min_score": 60, "criteria": "基本完成但存在明显不足"},
-        {"code": "C", "min_score": 30, "criteria": "频繁出现关键错误"},
-        {"code": "D", "min_score": 0, "criteria": "无法完成目标"},
+        {"code": "一般", "min_score": 0, "criteria": "大面积错误，无法理解"},
+        {"code": "良好", "min_score": 60, "criteria": "少量常见错误但不影响理解"},
+        {"code": "优秀", "min_score": 80, "criteria": "无错字漏字"},
     ]
 
 
-def test_dimension_accepts_independent_grade_thresholds():
+def test_dimension_accepts_custom_three_grade_thresholds():
     dimension = DimensionInput(
         name="语义解析准确度",
         weight_percent=50,
         grades=valid_grades(),
     )
     assert dimension.weight_percent == 50
-    assert len(dimension.grades) == 5
+    assert len(dimension.grades) == 3
 
 
-def test_dimension_rejects_missing_grade_band():
-    grades = valid_grades()[:-1]
+def test_dimension_rejects_duplicate_grade_names():
+    grades = valid_grades()
+    grades[2]["code"] = "良好"
     with pytest.raises(ValidationError):
         DimensionInput(name="维度", weight_percent=100, grades=grades)
 
 
-def test_dimension_rejects_grade_thresholds_not_ordered_by_grade():
+def test_dimension_rejects_nonzero_start_threshold():
+    grades = valid_grades()
+    grades[0]["min_score"] = 1
+    with pytest.raises(ValidationError):
+        DimensionInput(name="维度", weight_percent=100, grades=grades)
+
+
+def test_dimension_rejects_duplicate_grade_thresholds():
     grades = valid_grades()
     grades[0]["min_score"] = 0
     grades[-1]["min_score"] = 90
