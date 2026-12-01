@@ -54,6 +54,31 @@ async def init_db():
                 await conn.exec_driver_sql(f'DROP TABLE IF EXISTS "{table}"')
         await conn.run_sync(Base.metadata.create_all)
 
+        # Add explicit upper bounds to grade bands and backfill the former
+        # derived values once when upgrading an existing rating database.
+        grade_columns = {
+            row[1] for row in (await conn.execute(
+                text("PRAGMA table_info(rating_dimension_grades)")
+            )).fetchall()
+        }
+        if "max_score" not in grade_columns:
+            await conn.exec_driver_sql(
+                "ALTER TABLE rating_dimension_grades "
+                "ADD COLUMN max_score NUMERIC(7, 2) NOT NULL DEFAULT 100"
+            )
+            await conn.exec_driver_sql("""
+                UPDATE rating_dimension_grades AS current_grade
+                SET max_score = COALESCE(
+                    (
+                        SELECT MIN(next_grade.min_score) - 1
+                        FROM rating_dimension_grades AS next_grade
+                        WHERE next_grade.dimension_id = current_grade.dimension_id
+                          AND next_grade.min_score > current_grade.min_score
+                    ),
+                    100
+                )
+            """)
+
         # ── Auto-migrate: add new columns to existing tables ─────────────
         # SQLite supports ADD COLUMN but not DROP/RENAME, so we just add
         # missing columns idempotently.
