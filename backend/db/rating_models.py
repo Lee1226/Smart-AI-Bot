@@ -100,12 +100,11 @@ class RatingDimensionGrade(Base):
     __tablename__ = "rating_dimension_grades"
     __table_args__ = (
         UniqueConstraint("dimension_id", "grade_code", name="uq_rating_dimension_grade_code"),
-        CheckConstraint("grade_code IN ('S','A','B','C','D')", name="ck_rating_grade_code"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
     dimension_id: Mapped[str] = mapped_column(ForeignKey("rating_dimensions.id", ondelete="CASCADE"), index=True)
-    grade_code: Mapped[str] = mapped_column(String(1))
+    grade_code: Mapped[str] = mapped_column(String(64))
     min_score: Mapped[float] = mapped_column(Numeric(7, 2))
     criteria: Mapped[str] = mapped_column(Text)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
@@ -169,7 +168,7 @@ class AIQualityDimensionResult(Base):
     dimension_snapshot_json: Mapped[str] = mapped_column(Text, default="{}")
     weight_percent: Mapped[int] = mapped_column(Integer, default=0)
     score: Mapped[Optional[float]] = mapped_column(Numeric(7, 2), nullable=True)
-    grade_code: Mapped[str] = mapped_column(String(1), default="")
+    grade_code: Mapped[str] = mapped_column(String(64), default="")
     reasoning: Mapped[str] = mapped_column(Text, default="")
     evidence_json: Mapped[str] = mapped_column(Text, default="[]")
     confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
