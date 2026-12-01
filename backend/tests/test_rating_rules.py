@@ -39,8 +39,7 @@ def test_dimension_rejects_nonzero_start_threshold():
 
 def test_dimension_rejects_duplicate_grade_thresholds():
     grades = valid_grades()
-    grades[0]["min_score"] = 0
-    grades[-1]["min_score"] = 90
+    grades[1]["min_score"] = 0
     with pytest.raises(ValidationError):
         DimensionInput(name="维度", weight_percent=100, grades=grades)
 
