@@ -630,7 +630,7 @@ export default function AIRatingCenter() {
                               <button type="button" className="text-[11px] text-rose-600" onClick={() => { if (window.confirm(`删除维度「${dim.name}」？`)) deleteRuleMutation.mutate({kind:'dimension',id:dim.id}) }}>删除</button></></div></div>
                         <div className="mt-3 space-y-2">{[...dim.grades].sort((a, b) => a.min_score - b.min_score).map((grade, index, grades) => <div key={grade.code} className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 text-xs">
                           <span className="font-bold text-slate-700">{grade.code}</span>
-                          <div><div className="font-medium text-slate-700">{grade.min_score}–{index + 1 < grades.length ? grades[index + 1].min_score - 1 : dim.score_max} 分</div><p className="mt-0.5 whitespace-pre-wrap leading-5 text-slate-600">{grade.criteria}</p></div>
+                          <div><div className="font-medium text-slate-700">{grade.min_score}–{grade.max_score} 分</div><p className="mt-0.5 whitespace-pre-wrap leading-5 text-slate-600">{grade.criteria}</p></div>
                         </div>)}</div>
                       </div>)}</div>
                     </> : compareQuery.isLoading ? <div className="py-6 text-xs text-slate-400">正在比较不同智能等级…</div>
@@ -640,7 +640,7 @@ export default function AIRatingCenter() {
                         {level.dimensions.map(dim => <div key={dim.id} className="border-t border-slate-100 py-2">
                           <div className="flex items-center justify-between gap-2 text-xs"><span className="font-medium text-slate-700">{dim.name}</span><span className="tabular-nums text-slate-500">{dim.weight_percent}%</span></div>
                           <div className="mt-2 space-y-1.5">{[...dim.grades].sort((a, b) => a.min_score - b.min_score).map((grade, index, grades) => <div key={grade.code} className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 text-[11px]">
-                            <span className="font-semibold text-slate-600">{grade.code}</span><span className="leading-5 text-slate-500">{grade.min_score}–{index + 1 < grades.length ? grades[index + 1].min_score - 1 : dim.score_max} 分 · {grade.criteria}</span>
+                            <span className="font-semibold text-slate-600">{grade.code}</span><span className="leading-5 text-slate-500">{grade.min_score}–{grade.max_score} 分 · {grade.criteria}</span>
                           </div>)}</div>
                         </div>)}
                       </div>)}</div>}
