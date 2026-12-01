@@ -114,8 +114,8 @@ def test_parser_rejects_noncanonical_grade_range_formats():
 
 def test_parser_rejects_grade_ranges_with_gaps_or_overlaps():
     invalid_rules = (
-        "一般（0-58分）：较差\n良好（60-79）：合格\n优秀（80-100）：优秀",
-        "一般（0-60分）：较差\n良好（60-79）：合格\n优秀（80-100）：优秀",
+        "一般（0-58）：较差\n良好（60-79）：合格\n优秀（80-100）：优秀",
+        "一般（0-60）：较差\n良好（60-79）：合格\n优秀（80-100）：优秀",
     )
     for rules in invalid_rules:
         wb = _empty_workbook()
