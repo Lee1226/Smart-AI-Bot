@@ -261,10 +261,26 @@ export default function AIRatingCenter() {
     queryClient.invalidateQueries({ queryKey: ['ai-rating-indicator-compare', selectedContentId] })
   }
   const gradeDefaults = () => [
-    { code: 'S', min_score: 90, criteria: '' }, { code: 'A', min_score: 80, criteria: '' },
-    { code: 'B', min_score: 60, criteria: '' }, { code: 'C', min_score: 30, criteria: '' },
-    { code: 'D', min_score: 0, criteria: '' },
+    { code: '一般', min_score: 0, criteria: '' },
+    { code: '良好', min_score: 60, criteria: '' },
+    { code: '优秀', min_score: 80, criteria: '' },
   ]
+  const addGrade = () => setEditForm((value: any) => {
+    const grades = [...(value.grades || gradeDefaults())]
+    const thresholds = grades.map((grade: any) => Number(grade.min_score)).sort((a, b) => a - b)
+    let candidate = 50
+    let largestGap = 0
+    for (let index = 0; index < thresholds.length; index++) {
+      const upper = index + 1 < thresholds.length ? thresholds[index + 1] : 101
+      const gap = upper - thresholds[index]
+      if (gap > largestGap && gap > 1) {
+        largestGap = gap
+        candidate = Math.floor((thresholds[index] + upper) / 2)
+      }
+    }
+    grades.push({ code: '新等级', min_score: candidate, criteria: '' })
+    return { ...value, grades }
+  })
   const saveRuleMutation = useMutation({
     mutationFn: async () => {
       if (!editor || !selectedContentId) throw new Error('请先打开一个评分规则集')
@@ -460,7 +476,7 @@ export default function AIRatingCenter() {
       {isRuleSetDetail && selectedContentId && <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div><h2 className="text-base font-semibold text-slate-800">评分规则配置</h2>
-            <p className="mt-1 text-xs text-slate-500">指标列表负责定位，详情区按需加载评分维度和五级评分标准。</p></div>
+            <p className="mt-1 text-xs text-slate-500">指标列表负责定位，详情区按需加载评分维度和自定义评分等级。</p></div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" disabled={!selectedContentId} onClick={async () => {
               try {
@@ -585,9 +601,9 @@ export default function AIRatingCenter() {
                           <div className="flex items-center gap-2"><span className="text-xs font-semibold tabular-nums text-blue-700">{dim.weight_percent}%</span>
                             <><button type="button" className="text-[11px] text-blue-700" onClick={() => openEditor('dimension','edit',dim,dim.id)}>编辑</button>
                               <button type="button" className="text-[11px] text-rose-600" onClick={() => { if (window.confirm(`删除维度「${dim.name}」？`)) deleteRuleMutation.mutate({kind:'dimension',id:dim.id}) }}>删除</button></></div></div>
-                        <div className="mt-3 space-y-2">{[...dim.grades].sort((a, b) => ['S','A','B','C','D'].indexOf(a.code) - ['S','A','B','C','D'].indexOf(b.code)).map(grade => <div key={grade.code} className="grid grid-cols-[24px_minmax(0,1fr)] gap-2 text-xs">
-                          <span className={`font-bold ${grade.code === 'S' ? 'text-emerald-700' : 'text-slate-700'}`}>{grade.code}</span>
-                          <div><div className="font-medium text-slate-700">≥ {grade.min_score} 分</div><p className="mt-0.5 whitespace-pre-wrap leading-5 text-slate-600">{grade.criteria}</p></div>
+                        <div className="mt-3 space-y-2">{[...dim.grades].sort((a, b) => a.min_score - b.min_score).map((grade, index, grades) => <div key={grade.code} className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 text-xs">
+                          <span className="font-bold text-slate-700">{grade.code}</span>
+                          <div><div className="font-medium text-slate-700">{grade.min_score}–{index + 1 < grades.length ? grades[index + 1].min_score - 1 : dim.score_max} 分</div><p className="mt-0.5 whitespace-pre-wrap leading-5 text-slate-600">{grade.criteria}</p></div>
                         </div>)}</div>
                       </div>)}</div>
                     </> : compareQuery.isLoading ? <div className="py-6 text-xs text-slate-400">正在比较不同智能等级…</div>
@@ -596,8 +612,8 @@ export default function AIRatingCenter() {
                         <div className="mb-2 flex items-center justify-between"><span className="text-sm font-semibold text-slate-800">{level.level_code}</span><span className="text-xs text-slate-500">{level.dimensions.length} 个维度 · 权重 {level.weight_total}%</span></div>
                         {level.dimensions.map(dim => <div key={dim.id} className="border-t border-slate-100 py-2">
                           <div className="flex items-center justify-between gap-2 text-xs"><span className="font-medium text-slate-700">{dim.name}</span><span className="tabular-nums text-slate-500">{dim.weight_percent}%</span></div>
-                          <div className="mt-2 space-y-1.5">{[...dim.grades].sort((a, b) => ['S','A','B','C','D'].indexOf(a.code) - ['S','A','B','C','D'].indexOf(b.code)).map(grade => <div key={grade.code} className="grid grid-cols-[18px_minmax(0,1fr)] gap-2 text-[11px]">
-                            <span className="font-semibold text-slate-600">{grade.code}</span><span className="leading-5 text-slate-500">≥ {grade.min_score} 分 · {grade.criteria}</span>
+                          <div className="mt-2 space-y-1.5">{[...dim.grades].sort((a, b) => a.min_score - b.min_score).map((grade, index, grades) => <div key={grade.code} className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 text-[11px]">
+                            <span className="font-semibold text-slate-600">{grade.code}</span><span className="leading-5 text-slate-500">{grade.min_score}–{index + 1 < grades.length ? grades[index + 1].min_score - 1 : dim.score_max} 分 · {grade.criteria}</span>
                           </div>)}</div>
                         </div>)}
                       </div>)}</div>}
@@ -666,17 +682,22 @@ export default function AIRatingCenter() {
               <label className="block text-xs text-slate-600">权重（%）<input required type="number" min="0" max="100" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={editForm.weight_percent ?? 0} onChange={e=>setEditForm((v:any)=>({...v,weight_percent:e.target.value}))}/></label>
               <label className="block text-xs text-slate-600 sm:col-span-2">维度说明<textarea rows={2} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={editForm.description || ''} onChange={e=>setEditForm((v:any)=>({...v,description:e.target.value}))}/></label>
             </div>
-            <div className="border-b border-slate-100 pb-2 text-xs font-semibold text-slate-700">S / A / B / C / D 评分标准</div>
-            <div className="space-y-2">{['S','A','B','C','D'].map(code => {
-              const grades = editForm.grades || gradeDefaults()
-              const grade = grades.find((g:any)=>g.code===code) || {code,min_score:0,criteria:''}
-              return <div key={code} className="grid grid-cols-[24px_88px_minmax(0,1fr)] items-start gap-2">
-                <span className="pt-2 text-xs font-bold">{code}</span>
-                <label className="text-[10px] text-slate-500">最低分<input type="number" min="0" max="100" className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs" value={grade.min_score} onChange={e=>setEditForm((v:any)=>({...v,grades:(v.grades||gradeDefaults()).map((g:any)=>g.code===code?{...g,min_score:Number(e.target.value)}:g)}))}/></label>
-                <label className="text-[10px] text-slate-500">判定条件<textarea required rows={2} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs" value={grade.criteria} onChange={e=>setEditForm((v:any)=>({...v,grades:(v.grades||gradeDefaults()).map((g:any)=>g.code===code?{...g,criteria:e.target.value}:g)}))}/></label>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <span className="text-xs font-semibold text-slate-700">自定义评分等级</span>
+              <button type="button" onClick={addGrade} className="text-[11px] font-medium text-blue-700">+ 新增等级</button>
+            </div>
+            <div className="space-y-3">{(editForm.grades || gradeDefaults()).map((grade: any, originalIndex: number) => ({ ...grade, originalIndex })).sort((a: any, b: any) => Number(a.min_score) - Number(b.min_score)).map((grade: any, index: number, grades: any[]) => <div key={grade.originalIndex} className="rounded-lg border border-slate-200 p-3">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-700">{grade.min_score}–{index + 1 < grades.length ? Number(grades[index + 1].min_score) - 1 : 100} 分</span>
+                <button type="button" disabled={grades.length <= 1} onClick={() => setEditForm((v: any) => ({ ...v, grades: (v.grades || gradeDefaults()).filter((_: any, i: number) => i !== grade.originalIndex) }))} className="text-[11px] text-rose-600 disabled:opacity-40">删除等级</button>
               </div>
-            })}</div>
-            <p className="text-[11px] text-slate-500">同一指标下所有维度权重合计必须为 100%。</p>
+              <div className="grid gap-2 sm:grid-cols-[minmax(120px,0.7fr)_100px_minmax(0,2fr)]">
+                <label className="text-[10px] text-slate-500">等级名称<input required maxLength={64} value={grade.code} onChange={e => setEditForm((v: any) => ({ ...v, grades: (v.grades || gradeDefaults()).map((g: any, i: number) => i === grade.originalIndex ? { ...g, code: e.target.value } : g) }))} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs"/></label>
+                <label className="text-[10px] text-slate-500">最低分<input required type="number" min="0" max="100" step="1" value={grade.min_score} onChange={e => setEditForm((v: any) => ({ ...v, grades: (v.grades || gradeDefaults()).map((g: any, i: number) => i === grade.originalIndex ? { ...g, min_score: Number(e.target.value) } : g) }))} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs"/></label>
+                <label className="text-[10px] text-slate-500">评分标准<textarea required rows={2} value={grade.criteria} onChange={e => setEditForm((v: any) => ({ ...v, grades: (v.grades || gradeDefaults()).map((g: any, i: number) => i === grade.originalIndex ? { ...g, criteria: e.target.value } : g) }))} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs"/></label>
+              </div>
+            </div>)}</div>
+            <p className="text-[11px] text-slate-500">分数按整数计分，等级最低分从 0 开始并递增，最高等级覆盖至 100 分；同一指标下所有维度权重合计必须为 100%。</p>
           </div>}
           <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-3">
             <button type="button" onClick={closeEditor} className="rounded-md border border-slate-300 px-3 py-2 text-xs">取消</button>
