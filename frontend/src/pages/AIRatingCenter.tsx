@@ -23,7 +23,7 @@ type IndicatorDetail = {
   dimensions: Array<{
     id: string; name: string; description: string; weight_percent: number
     score_min: number; score_max: number
-    grades: Array<{ code: string; min_score: number; criteria: string }>
+    grades: Array<{ code: string; min_score: number; max_score: number; criteria: string }>
   }>
 }
 type Preview = {
@@ -34,6 +34,32 @@ type Preview = {
   indicators_preview: Array<{ scenario_code: string; scenario_name: string; function_name: string; level_code: string; name: string; dimension_count: number; weight_total: number }>
 }
 const PAGE_SIZE = 20
+
+function validateGradeBands(grades: any[]): string {
+  if (!grades.length) return '至少需要配置一个评分等级'
+  const names = grades.map(grade => String(grade.code || '').trim().toLocaleLowerCase())
+  if (names.some(name => !name)) return '等级名称不能为空'
+  if (new Set(names).size !== names.length) return '等级名称不能重复'
+  const ordered = [...grades].sort((a, b) => Number(a.min_score) - Number(b.min_score))
+  for (const grade of ordered) {
+    const min = Number(grade.min_score), max = Number(grade.max_score)
+    if (grade.min_score === '' || grade.max_score === '' ||
+        !Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max > 100) {
+      return '分数必须是 0-100 之间的整数'
+    }
+    if (min > max) return `等级「${grade.code}」的最低分不能大于最高分`
+    if (!String(grade.criteria || '').trim()) return `等级「${grade.code}」的评分标准不能为空`
+  }
+  if (Number(ordered[0].min_score) !== 0) return '第一个等级的最低分必须为 0'
+  if (Number(ordered[ordered.length - 1].max_score) !== 100) return '最后一个等级的最高分必须为 100'
+  for (let index = 1; index < ordered.length; index++) {
+    const previousMax = Number(ordered[index - 1].max_score)
+    const currentMin = Number(ordered[index].min_score)
+    if (currentMin <= previousMax) return `等级「${ordered[index - 1].code}」与「${ordered[index].code}」的分数区间重叠`
+    if (currentMin !== previousMax + 1) return `等级「${ordered[index - 1].code}」与「${ordered[index].code}」之间存在分数空档`
+  }
+  return ''
+}
 
 export default function AIRatingCenter() {
   const queryClient = useQueryClient()
@@ -261,9 +287,9 @@ export default function AIRatingCenter() {
     queryClient.invalidateQueries({ queryKey: ['ai-rating-indicator-compare', selectedContentId] })
   }
   const gradeDefaults = () => [
-    { code: '一般', min_score: 0, criteria: '' },
-    { code: '良好', min_score: 60, criteria: '' },
-    { code: '优秀', min_score: 80, criteria: '' },
+    { code: '一般', min_score: 0, max_score: 59, criteria: '' },
+    { code: '良好', min_score: 60, max_score: 79, criteria: '' },
+    { code: '优秀', min_score: 80, max_score: 100, criteria: '' },
   ]
   const addGrade = () => setEditForm((value: any) => {
     const grades = [...(value.grades || gradeDefaults())]
@@ -278,7 +304,7 @@ export default function AIRatingCenter() {
         candidate = Math.floor((thresholds[index] + upper) / 2)
       }
     }
-    grades.push({ code: '新等级', min_score: candidate, criteria: '' })
+    grades.push({ code: '新等级', min_score: candidate, max_score: candidate, criteria: '' })
     return { ...value, grades }
   })
   const saveRuleMutation = useMutation({
@@ -304,7 +330,8 @@ export default function AIRatingCenter() {
         weight_percent: Number(editForm.weight_percent), score_min: Number(editForm.score_min ?? 0),
         score_max: Number(editForm.score_max ?? 100), sort_order: Number(editForm.sort_order || 0),
         grades: (editForm.grades || gradeDefaults()).map((g: any, index: number) => ({
-          code: g.code, min_score: Number(g.min_score), criteria: String(g.criteria || '').trim(), sort_order: index,
+          code: g.code, min_score: Number(g.min_score), max_score: Number(g.max_score),
+          criteria: String(g.criteria || '').trim(), sort_order: index,
         })) }
       return editor.mode === 'create'
         ? api.post(`${base}/indicators/${selectedIndicatorId}/dimensions`, payload).then(r => r.data)
@@ -688,20 +715,22 @@ export default function AIRatingCenter() {
             </div>
             <div className="space-y-3">{(editForm.grades || gradeDefaults()).map((grade: any, originalIndex: number) => ({ ...grade, originalIndex })).sort((a: any, b: any) => Number(a.min_score) - Number(b.min_score)).map((grade: any, index: number, grades: any[]) => <div key={grade.originalIndex} className="rounded-lg border border-slate-200 p-3">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-700">{grade.min_score}–{index + 1 < grades.length ? Number(grades[index + 1].min_score) - 1 : 100} 分</span>
+                <span className="text-[11px] font-semibold text-slate-700">{grade.min_score}–{grade.max_score} 分</span>
                 <button type="button" disabled={grades.length <= 1} onClick={() => setEditForm((v: any) => ({ ...v, grades: (v.grades || gradeDefaults()).filter((_: any, i: number) => i !== grade.originalIndex) }))} className="text-[11px] text-rose-600 disabled:opacity-40">删除等级</button>
               </div>
-              <div className="grid gap-2 sm:grid-cols-[minmax(120px,0.7fr)_100px_minmax(0,2fr)]">
+              <div className="grid gap-2 sm:grid-cols-[minmax(110px,0.7fr)_88px_88px_minmax(0,2fr)]">
                 <label className="text-[10px] text-slate-500">等级名称<input required maxLength={64} value={grade.code} onChange={e => setEditForm((v: any) => ({ ...v, grades: (v.grades || gradeDefaults()).map((g: any, i: number) => i === grade.originalIndex ? { ...g, code: e.target.value } : g) }))} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs"/></label>
-                <label className="text-[10px] text-slate-500">最低分<input required type="number" min="0" max="100" step="1" value={grade.min_score} onChange={e => setEditForm((v: any) => ({ ...v, grades: (v.grades || gradeDefaults()).map((g: any, i: number) => i === grade.originalIndex ? { ...g, min_score: Number(e.target.value) } : g) }))} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs"/></label>
+                <label className="text-[10px] text-slate-500">最低分<input required type="number" min="0" max="100" step="1" value={grade.min_score} onChange={e => setEditForm((v: any) => ({ ...v, grades: (v.grades || gradeDefaults()).map((g: any, i: number) => i === grade.originalIndex ? { ...g, min_score: e.target.value === '' ? '' : Number(e.target.value) } : g) }))} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs"/></label>
+                <label className="text-[10px] text-slate-500">最高分<input required type="number" min="0" max="100" step="1" value={grade.max_score} onChange={e => setEditForm((v: any) => ({ ...v, grades: (v.grades || gradeDefaults()).map((g: any, i: number) => i === grade.originalIndex ? { ...g, max_score: e.target.value === '' ? '' : Number(e.target.value) } : g) }))} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs"/></label>
                 <label className="text-[10px] text-slate-500">评分标准<textarea required rows={2} value={grade.criteria} onChange={e => setEditForm((v: any) => ({ ...v, grades: (v.grades || gradeDefaults()).map((g: any, i: number) => i === grade.originalIndex ? { ...g, criteria: e.target.value } : g) }))} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-xs"/></label>
               </div>
             </div>)}</div>
-            <p className="text-[11px] text-slate-500">分数按整数计分，等级最低分从 0 开始并递增，最高等级覆盖至 100 分；同一指标下所有维度权重合计必须为 100%。</p>
+            {validateGradeBands(editForm.grades || gradeDefaults()) && <p role="alert" className="rounded-md bg-rose-50 px-3 py-2 text-[11px] text-rose-700">{validateGradeBands(editForm.grades || gradeDefaults())}</p>}
+            <p className="text-[11px] text-slate-500">每档最低分和最高分均可编辑；所有等级必须连续覆盖 0-100，不允许重叠或空档。同一指标下所有维度权重合计必须为 100%。</p>
           </div>}
           <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-3">
             <button type="button" onClick={closeEditor} className="rounded-md border border-slate-300 px-3 py-2 text-xs">取消</button>
-            <button type="submit" disabled={saveRuleMutation.isPending} className="rounded-md bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{saveRuleMutation.isPending ? '保存中…' : '保存规则'}</button>
+            <button type="submit" disabled={saveRuleMutation.isPending || (editor.kind === 'dimension' && !!validateGradeBands(editForm.grades || gradeDefaults()))} className="rounded-md bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{saveRuleMutation.isPending ? '保存中…' : '保存规则'}</button>
           </div>
         </form>
       </div>}
