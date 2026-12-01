@@ -33,6 +33,7 @@ import SkillLibrary from './pages/SkillLibrary'
 import OpenPlatform from './pages/OpenPlatform'
 import OpenApiDocs from './pages/OpenApiDocs'
 import AIRatingCenter from './pages/AIRatingCenter'
+import CaseRatingConfig from './pages/CaseRatingConfig'
 
 type NavigationItem = { to: string; label: { zh: string; en: string }; icon: string; iconStyle: string; paths: string[]; children?: NavigationItem[] }
 const NAV_GROUPS: { label: { zh: string; en: string }; items: NavigationItem[] }[] = [
@@ -76,6 +77,7 @@ const PAGE_TABS = {
   ],
   cases: [
     { to: '/suites', zh: '用例套件', en: 'Suites' },
+    { to: '/case-rating-config', zh: 'AI 评分配置', en: 'AI rating configuration' },
     { to: '/library', zh: '步骤复用库', en: 'Reusable steps' },
     { to: '/automation', zh: 'Maestro 用例', en: 'Maestro cases' },
     { to: '/recorder', zh: '录制用例', en: 'Record' },
@@ -355,6 +357,7 @@ function AppLayout() {
               <Route path="/execution-plans" element={<PageTabs section="cases"><ExecutionPlanStudio /></PageTabs>} />
               <Route path="/apps" element={<PageTabs section="cases"><AppManagement /></PageTabs>} />
               <Route path="/suites" element={<PageTabs section="cases"><Suites /></PageTabs>} />
+              <Route path="/case-rating-config" element={<PageTabs section="cases"><CaseRatingConfig /></PageTabs>} />
               <Route path="/suites/:suiteId" element={<PageTabs section="cases"><SuiteDetail /></PageTabs>} />
               <Route path="/library" element={<PageTabs section="cases"><Library /></PageTabs>} />
               <Route path="/automation" element={<PageTabs section="cases"><AutomationCatalog /></PageTabs>} />
