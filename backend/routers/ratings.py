@@ -869,8 +869,8 @@ async def replace_rating_dimension(
     ))
     db.add_all([RatingDimensionGrade(
         dimension_id=dimension.id, grade_code=grade.code,
-        min_score=grade.min_score, criteria=grade.criteria.strip(),
-        sort_order=grade.sort_order,
+        min_score=grade.min_score, max_score=grade.max_score,
+        criteria=grade.criteria.strip(), sort_order=grade.sort_order,
     ) for grade in body.grades])
     await _touch_rule_set(db, content.rule_set_id)
     await db.commit()
