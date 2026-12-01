@@ -90,6 +90,9 @@ class DimensionInput(BaseModel):
                 raise ValueError(f"等级「{previous.code}」与「{current.code}」之间存在分数空档")
         if any(not grade.criteria.strip() for grade in ordered):
             raise ValueError("评分规则不能为空")
+        self.grades = ordered
+        for index, grade in enumerate(self.grades):
+            grade.sort_order = index
         return self
 
 
