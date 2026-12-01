@@ -53,6 +53,7 @@ export default function AIRatingCenter() {
   const [ruleSetSort, setRuleSetSort] = useState('updated_at')
   const [ruleSetSortOrder, setRuleSetSortOrder] = useState('desc')
   const [showCreateDialog, setShowCreateDialog] = useState(false)
+  const [editingRuleSet, setEditingRuleSet] = useState<RatingRuleSet | null>(null)
   const [newRuleSetName, setNewRuleSetName] = useState('')
   const [newRuleSetDescription, setNewRuleSetDescription] = useState('')
   const [selectedIndicatorId, setSelectedIndicatorId] = useState('')
@@ -190,7 +191,7 @@ export default function AIRatingCenter() {
   const updateRuleMutation = useMutation({
     mutationFn: (input: { id: string; name: string; description: string }) =>
       api.patch(`/ratings/rule-sets/${input.id}`, { name: input.name, description: input.description }).then(r => r.data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setMessage('规则集信息已更新。') },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setEditingRuleSet(null); setMessage('规则集信息已更新。') },
     onError: (error: any) => setMessage(error?.response?.data?.detail || '更新规则集失败'),
   })
   const disableMutation = useMutation({
@@ -403,7 +404,7 @@ export default function AIRatingCenter() {
       <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 px-5 py-4">
           <h2 className="text-base font-semibold text-slate-800">规则集列表</h2>
-          <p className="mt-1 text-xs text-slate-500">选择规则集进入独立工作台，管理其场景规则与评分标准。</p>
+          <p className="mt-1 text-xs text-slate-500">进入规则配置，维护场景、功能、指标和评分标准。</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <input value={ruleSetSearch} onChange={e => setRuleSetSearch(e.target.value)} placeholder="搜索规则集名称或说明"
               className="min-w-[220px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-blue-500" />
@@ -428,17 +429,27 @@ export default function AIRatingCenter() {
               <div className="mt-2 flex flex-wrap items-center gap-2">
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <button type="button" onClick={() => {
-                const name = window.prompt('复制后的规则集名称', rule.name + '（副本）')
-                if (name?.trim()) copyRuleSetMutation.mutate({ id: rule.id, name: name.trim() })
-              }} className="text-[11px] text-slate-600 hover:underline">复制</button>
-              <button type="button" onClick={() => navigate(`/ratings/${rule.id}`)} className="text-[11px] font-semibold text-blue-700 hover:underline">打开工作台</button>
-              <button type="button" onClick={() => { const name = window.prompt('评分规则集名称', rule.name); if (name === null) return; const desc = window.prompt('评分规则集说明', rule.description || ''); if (desc !== null) updateRuleMutation.mutate({ id: rule.id, name, description: desc }) }} className="text-[11px] text-blue-700 hover:underline">编辑信息</button>
-              {rule.status === 'inactive'
-                ? <button type="button" onClick={() => enableMutation.mutate(rule.id)} className="text-[11px] text-blue-700 hover:underline">重新启用</button>
-                : <button type="button" onClick={() => { if (window.confirm('停用后不能创建新的AI评分任务，已有任务和历史记录不受影响。确认停用？')) disableMutation.mutate(rule.id) }} className="text-[11px] text-amber-700 hover:underline">停用</button>}
-              <button type="button" onClick={() => { if (window.confirm('只有未被用例关联且没有评分记录的规则集才能删除。确认尝试删除？')) deleteMutation.mutate(rule.id) }} className="text-[11px] text-rose-700 hover:underline">删除</button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => navigate(`/ratings/${rule.id}`)}
+                className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700">配置规则</button>
+              <button type="button" onClick={() => setEditingRuleSet(rule)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">编辑信息</button>
+              <details className="relative">
+                <summary className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="更多操作">
+                  <span className="text-lg leading-none">···</span>
+                </summary>
+                <div className="absolute right-0 z-20 mt-1 min-w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                  <button type="button" onClick={() => {
+                    const name = window.prompt('复制后的规则集名称', rule.name + '（副本）')
+                    if (name?.trim()) copyRuleSetMutation.mutate({ id: rule.id, name: name.trim() })
+                  }} className="block w-full rounded-md px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50">复制</button>
+                  {rule.status === 'inactive'
+                    ? <button type="button" onClick={() => enableMutation.mutate(rule.id)} className="block w-full rounded-md px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50">重新启用</button>
+                    : <button type="button" onClick={() => { if (window.confirm('停用后不能创建新的AI评分任务，已有任务和历史记录不受影响。确认停用？')) disableMutation.mutate(rule.id) }} className="block w-full rounded-md px-3 py-2 text-left text-xs text-amber-700 hover:bg-amber-50">停用</button>}
+                  <button type="button" onClick={() => { if (window.confirm('只有未被用例关联且没有评分记录的规则集才能删除。确认尝试删除？')) deleteMutation.mutate(rule.id) }}
+                    className="block w-full rounded-md px-3 py-2 text-left text-xs text-rose-700 hover:bg-rose-50">删除</button>
+                </div>
+              </details>
             </div>
           </div>)}</div>}
         {rulesQuery.data && <div className="flex items-center justify-between border-t border-slate-100 px-5 py-2 text-[11px] text-slate-500">
@@ -608,6 +619,34 @@ export default function AIRatingCenter() {
           <label className="mt-3 block text-xs font-medium text-slate-600">说明（可选）<textarea rows={3} value={newRuleSetDescription} onChange={e => setNewRuleSetDescription(e.target.value)} placeholder="描述规则集的适用范围" className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"/></label>
           <p className="mt-3 text-[11px] text-slate-500">创建后进入规则工作台，可逐项添加场景、功能和评分指标。</p>
           <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setShowCreateDialog(false)} className="rounded-md border border-slate-300 px-3 py-2 text-xs">取消</button><button type="submit" disabled={!newRuleSetName.trim() || createRuleSetMutation.isPending} className="rounded-md bg-blue-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">{createRuleSetMutation.isPending ? '创建中…' : '创建并进入工作台'}</button></div>
+        </form>
+      </div>}
+      {editingRuleSet && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-3" onMouseDown={e => { if (e.target === e.currentTarget) setEditingRuleSet(null) }}>
+        <form onSubmit={e => { e.preventDefault(); updateRuleMutation.mutate({ id: editingRuleSet.id, name: editingRuleSet.name.trim(), description: editingRuleSet.description || '' }) }}
+          className="w-full max-w-lg rounded-xl bg-white p-5 shadow-2xl">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-base font-semibold text-slate-900">编辑规则集信息</h3>
+            <button type="button" onClick={() => setEditingRuleSet(null)} className="text-xl text-slate-400">×</button>
+          </div>
+          <p className="mt-1 text-xs text-slate-500">统一修改规则集名称和说明，不会修改其中的评分规则。</p>
+          <label className="mt-4 block text-xs font-medium text-slate-600">规则集名称
+            <input autoFocus required maxLength={160} value={editingRuleSet.name}
+              onChange={e => setEditingRuleSet(v => v ? { ...v, name: e.target.value } : v)}
+              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500" />
+          </label>
+          <label className="mt-3 block text-xs font-medium text-slate-600">规则集说明
+            <textarea rows={4} maxLength={2000} value={editingRuleSet.description || ''}
+              onChange={e => setEditingRuleSet(v => v ? { ...v, description: e.target.value } : v)}
+              placeholder="说明规则集的适用范围和用途"
+              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500" />
+          </label>
+          <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-3">
+            <button type="button" onClick={() => setEditingRuleSet(null)} className="rounded-md border border-slate-300 px-3 py-2 text-xs">取消</button>
+            <button type="submit" disabled={!editingRuleSet.name.trim() || updateRuleMutation.isPending}
+              className="rounded-md bg-blue-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+              {updateRuleMutation.isPending ? '保存中…' : '保存修改'}
+            </button>
+          </div>
         </form>
       </div>}
       {editor && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-3" onMouseDown={e => { if (e.target === e.currentTarget) closeEditor() }}>
