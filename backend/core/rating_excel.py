@@ -24,9 +24,7 @@ EXPORT_HEADERS = ["序号", "功能", "功能说明", "智能等级", "评分指
 GRADE_LINE = re.compile(
     r"^\s*([^（）():：]+?)\s*[（(]\s*(.*?)\s*[）)]\s*[:：]\s*(.*?)\s*$",
 )
-GRADE_RANGE = re.compile(r"^(\d+(?:\.\d+)?)\s*[-－~～至]\s*(\d+(?:\.\d+)?)\s*分?$")
-GRADE_LOWER = re.compile(r"^(\d+(?:\.\d+)?)\s*分?\s*(以下|及以下|以内)$")
-GRADE_UPPER = re.compile(r"^(\d+(?:\.\d+)?)\s*分?\s*(以上|及以上)$")
+GRADE_RANGE = re.compile(r"^(\d+)\s*-\s*(\d+)$")
 
 
 class RatingExcelError(ValueError):
@@ -95,18 +93,11 @@ def _parse_grade_rules(raw: str, row_num: int, sheet_name: str) -> tuple[float, 
         criteria = match.group(3).strip()
 
         range_match = GRADE_RANGE.fullmatch(range_text)
-        lower_match = GRADE_LOWER.fullmatch(range_text)
-        upper_match = GRADE_UPPER.fullmatch(range_text)
-        if range_match:
-            lower, upper = float(range_match.group(1)), float(range_match.group(2))
-        elif lower_match:
-            lower, upper = 0.0, float(lower_match.group(1))
-        elif upper_match:
-            lower, upper = float(upper_match.group(1)), 100.0
-        else:
+        if not range_match:
             raise RatingExcelError(
-                f"工作表「{sheet_name}」第 {row_num} 行：等级「{name}」的分数范围格式无法识别，请使用 0-59分、59以下或80以上等格式"
+                f"工作表「{sheet_name}」第 {row_num} 行：等级「{name}」的分数范围格式无法识别，请统一使用 0-50 这样的整数区间格式"
             )
+        lower, upper = float(range_match.group(1)), float(range_match.group(2))
 
         key = name.casefold()
         if key in seen_names:
