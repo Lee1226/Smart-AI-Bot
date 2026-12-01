@@ -972,9 +972,12 @@ async def list_rating_config_cases(
         select(TestCase, TestSuite, TestCaseRatingBinding, RatingIndicator,
                RatingFunction, RatingRuleContent, RatingRuleSet)
         .join(TestSuite, TestCase.suite_id == TestSuite.id)
-        .outerjoin(TestCaseRatingBinding, (
-            (TestCaseRatingBinding.test_case_id == TestCase.id)
-            & (TestCaseRatingBinding.account_id == account_id)
+        .outerjoin(TestCaseRatingBinding, TestCaseRatingBinding.id == (
+            select(TestCaseRatingBinding.id).where(
+                TestCaseRatingBinding.test_case_id == TestCase.id,
+                TestCaseRatingBinding.account_id == account_id,
+            ).order_by(TestCaseRatingBinding.enabled.desc(), TestCaseRatingBinding.created_at.desc())
+            .limit(1).scalar_subquery()
         ))
         .outerjoin(RatingIndicator, TestCaseRatingBinding.indicator_id == RatingIndicator.id)
         .outerjoin(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
