@@ -23,6 +23,18 @@ def test_dimension_accepts_custom_three_grade_thresholds():
     assert len(dimension.grades) == 3
 
 
+def test_dimension_accepts_five_custom_grade_levels():
+    grades = [
+        {"code": "未达标", "min_score": 0, "criteria": "无法完成"},
+        {"code": "待改进", "min_score": 30, "criteria": "问题较多"},
+        {"code": "合格", "min_score": 60, "criteria": "基本完成"},
+        {"code": "良好", "min_score": 80, "criteria": "表现较好"},
+        {"code": "优秀", "min_score": 90, "criteria": "表现优秀"},
+    ]
+    dimension = DimensionInput(name="维度", weight_percent=100, grades=grades)
+    assert len(dimension.grades) == 5
+
+
 def test_dimension_rejects_duplicate_grade_names():
     grades = valid_grades()
     grades[2]["code"] = "良好"
