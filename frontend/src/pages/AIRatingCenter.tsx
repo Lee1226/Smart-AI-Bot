@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
+import { useToast } from '../components/ToastProvider'
 
 type RatingContent = { id: string; source_type: string; source_filename: string; created_at: string; functions?: any[] }
 type RatingRuleSet = { id: string; name: string; description: string; status: string; created_at?: string; updated_at?: string; content_id: string | null }
@@ -36,6 +37,7 @@ const PAGE_SIZE = 20
 
 export default function AIRatingCenter() {
   const queryClient = useQueryClient()
+  const { notify } = useToast()
   const navigate = useNavigate()
   const location = useLocation()
   const ruleSetId = location.pathname.match(/^\/ratings\/([^/]+)$/)?.[1] || ''
@@ -171,9 +173,9 @@ export default function AIRatingCenter() {
       if (id && contentId) {
         setSelectedContentId(contentId)
         navigate(`/ratings/${id}`)
-      } else setMessage('规则集已创建，但未能读取规则内容信息，请从列表重新打开。')
+      } else notify({ type: 'error', message: '规则集已创建，但未能读取规则内容信息，请从列表重新打开。' })
     },
-    onError: (error: any) => setMessage(error?.response?.data?.detail || '创建规则集失败'),
+    onError: (error: any) => notify({ type: 'error', message: error?.response?.data?.detail || '创建规则集失败' }),
   })
   const copyRuleSetMutation = useMutation({
     mutationFn: (input: { id: string; name: string }) =>
@@ -184,32 +186,32 @@ export default function AIRatingCenter() {
         setSelectedContentId(data.content_id)
         navigate(`/ratings/${data.rule_set.id}`)
       }
-      setMessage('规则集已复制，副本与原规则集相互独立。')
+      notify({ type: 'success', message: '规则集已复制，副本与原规则集相互独立。' })
     },
-    onError: (error: any) => setMessage(error?.response?.data?.detail || '复制规则集失败'),
+    onError: (error: any) => notify({ type: 'error', message: error?.response?.data?.detail || '复制规则集失败' }),
   })
   const updateRuleMutation = useMutation({
     mutationFn: (input: { id: string; name: string; description: string }) =>
       api.patch(`/ratings/rule-sets/${input.id}`, { name: input.name, description: input.description }).then(r => r.data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setEditingRuleSet(null); setMessage('规则集信息已更新。') },
-    onError: (error: any) => setMessage(error?.response?.data?.detail || '更新规则集失败'),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setEditingRuleSet(null); notify({ type: 'success', message: '规则集信息已更新。' }) },
+    onError: (error: any) => notify({ type: 'error', message: error?.response?.data?.detail || '更新规则集失败' }),
   })
   const disableMutation = useMutation({
     mutationFn: (id: string) => api.patch(`/ratings/rule-sets/${id}/disable`).then(r => r.data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setMessage('规则集已停用，已有任务和历史评分记录不受影响。') },
-    onError: (error: any) => { const detail = error?.response?.data?.detail; setMessage(typeof detail === 'string' ? detail : detail?.message || '停用失败') },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); notify({ type: 'success', message: '规则集已停用，已有任务和历史评分记录不受影响。' }) },
+    onError: (error: any) => { const detail = error?.response?.data?.detail; notify({ type: 'error', message: typeof detail === 'string' ? detail : detail?.message || '停用失败' }) },
   })
   const enableMutation = useMutation({
     mutationFn: (id: string) => api.patch(`/ratings/rule-sets/${id}/enable`).then(r => r.data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setMessage('规则集已重新启用，可以继续使用。') },
-    onError: (error: any) => setMessage(error?.response?.data?.detail || '启用失败'),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); notify({ type: 'success', message: '规则集已重新启用，可以继续使用。' }) },
+    onError: (error: any) => notify({ type: 'error', message: error?.response?.data?.detail || '启用失败' }),
   })
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/ratings/rule-sets/${id}`).then(r => r.data),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setSelectedContentId(''); setMessage('规则集已删除。') },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] }); setSelectedContentId(''); notify({ type: 'success', message: '规则集已删除。' }) },
     onError: (error: any) => {
       const detail = error?.response?.data?.detail
-      setMessage(typeof detail === 'string' ? detail : detail?.message || '规则集已被引用，不能删除。')
+      notify({ type: 'error', message: typeof detail === 'string' ? detail : detail?.message || '规则集已被引用，不能删除。' })
     },
   })
   const previewMutation = useMutation({
@@ -227,7 +229,7 @@ export default function AIRatingCenter() {
       return api.post('/ratings/excel/import', form).then(r => r.data)
     },
     onSuccess: (data: any) => {
-      setMessage('评分规则已导入，可以直接编辑和使用。')
+      notify({ type: 'success', message: '评分规则已导入，可以直接编辑和使用。' })
       setFile(null); setPreview(null); setDescription('')
       queryClient.invalidateQueries({ queryKey: ['ai-rating-rule-sets'] })
       if (data?.rule_set?.id && data?.content_id) {
@@ -297,9 +299,9 @@ export default function AIRatingCenter() {
       closeEditor(); refreshRuleConfiguration()
       if (kind === 'function' && mode === 'create' && data?.id) setFunctionFilter(data.id)
       if (kind === 'indicator' && mode === 'create' && data?.id) setSelectedIndicatorId(data.id)
-      setMessage('评分规则已保存。')
+      notify({ type: 'success', message: '评分规则已保存。' })
     },
-    onError: (error: any) => setMessage(error?.response?.data?.detail || error?.message || '保存失败'),
+    onError: (error: any) => notify({ type: 'error', message: error?.response?.data?.detail || error?.message || '保存失败' }),
   })
   const deleteRuleMutation = useMutation({
     mutationFn: (target: { kind: 'function' | 'indicator' | 'dimension'; id: string }) => {
@@ -309,9 +311,9 @@ export default function AIRatingCenter() {
     onSuccess: (_: any, target) => {
       if (target.kind === 'function') { setFunctionFilter(''); setSelectedIndicatorId('') }
       if (target.kind === 'indicator') setSelectedIndicatorId('')
-      refreshRuleConfiguration(); setMessage('所选规则已删除。')
+      refreshRuleConfiguration(); notify({ type: 'success', message: '所选规则已删除。' })
     },
-    onError: (error: any) => setMessage(error?.response?.data?.detail || '删除失败'),
+    onError: (error: any) => notify({ type: 'error', message: error?.response?.data?.detail || '删除失败' }),
   })
 
   return (
@@ -335,6 +337,7 @@ export default function AIRatingCenter() {
 
       {!isRuleSetDetail && (
       <details className="rounded-xl border border-slate-200 bg-white shadow-sm"><summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-slate-700">Excel 批量导入与模板 <span className="ml-2 text-xs font-normal text-slate-400">按需展开</span></summary><div className="border-t border-slate-100 p-5">
+        {message && <div role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{message}</div>}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="text-base font-semibold text-slate-800">导入 Excel 评分标准</h2>
             <p className="mt-1 text-xs text-slate-500">支持合并单元格、智能等级、维度权重及 S/A/B/C/D 分档规则。</p></div>
@@ -344,7 +347,7 @@ export default function AIRatingCenter() {
               const url = window.URL.createObjectURL(response.data); const link = document.createElement('a')
               link.href = url; link.download = 'ai_rating_rule_template.xlsx'; document.body.appendChild(link)
               link.click(); link.remove(); window.URL.revokeObjectURL(url)
-            } catch { setMessage('评分规则模板下载失败，请稍后重试') }
+            } catch { notify({ type: 'error', message: '评分规则模板下载失败，请稍后重试' }) }
           }} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">下载 Excel 模板</button>
         </div>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -397,8 +400,6 @@ export default function AIRatingCenter() {
         </>}
       </div></details>
       )}
-
-      {message && <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">{message}</div>}
 
       {!isRuleSetDetail && (
       <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -470,7 +471,7 @@ export default function AIRatingCenter() {
                 link.download = ruleSetName.replace(/[\\/:*?"<>|]/g, '_') + '.xlsx'
                 document.body.appendChild(link); link.click(); link.remove()
                 window.setTimeout(() => window.URL.revokeObjectURL(url), 1000)
-              } catch (error: any) { setMessage(error?.response?.data?.detail || '评分规则导出失败，请稍后重试') }
+              } catch (error: any) { notify({ type: 'error', message: error?.response?.data?.detail || '评分规则导出失败，请稍后重试' }) }
             }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">导出规则</button>
           </div>
         </div>
