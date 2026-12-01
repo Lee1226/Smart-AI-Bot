@@ -356,7 +356,7 @@ export default function AIRatingCenter() {
         {message && <div role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{message}</div>}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="text-base font-semibold text-slate-800">导入 Excel 评分标准</h2>
-            <p className="mt-1 text-xs text-slate-500">支持合并单元格、智能等级、维度权重及 S/A/B/C/D 分档规则。</p></div>
+            <p className="mt-1 text-xs text-slate-500">支持合并单元格、智能等级、维度权重及自定义评分等级。</p></div>
           <button type="button" onClick={async () => {
             try {
               const response = await api.get('/ratings/excel/template', { responseType: 'blob' })
