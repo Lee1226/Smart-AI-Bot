@@ -45,7 +45,7 @@ const NAV_GROUPS: { label: { zh: string; en: string }; items: NavigationItem[] }
     { to: '/audio-corpus', label: { zh: '语料库', en: 'Corpus library' }, icon: '▤', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/audio-corpus'], children: [
       { to: '/audio-corpus', label: { zh: '音频语料库', en: 'Audio corpus' }, icon: '♫', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/audio-corpus'] },
     ] },
-    { to: '/suites', label: { zh: '用例中心', en: 'Cases' }, icon: '⚗', iconStyle: 'from-fuchsia-500 to-purple-600', paths: ['/suites', '/library', '/automation', '/recorder', '/knowledge', '/execution-plans', '/apps'] },
+    { to: '/suites', label: { zh: '用例中心', en: 'Cases' }, icon: '⚗', iconStyle: 'from-fuchsia-500 to-purple-600', paths: ['/suites', '/case-rating-config', '/library', '/automation', '/recorder', '/knowledge', '/execution-plans', '/apps'] },
     { to: '/runs', label: { zh: '测试结果中心', en: 'Test results' }, icon: '▤', iconStyle: 'from-sky-400 to-blue-600', paths: ['/runs', '/recordings'], children: [
       { to: '/runs', label: { zh: '测试任务', en: 'Test tasks' }, icon: '▶', iconStyle: 'from-sky-400 to-blue-600', paths: ['/runs'] },
       { to: '/runs/compare', label: { zh: '结果对比', en: 'Result comparison' }, icon: '⇄', iconStyle: 'from-indigo-400 to-violet-600', paths: ['/runs/compare'] },
