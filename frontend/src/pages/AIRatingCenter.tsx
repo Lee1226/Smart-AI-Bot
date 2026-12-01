@@ -631,7 +631,7 @@ export default function AIRatingCenter() {
                           <div className="flex items-center gap-2"><span className="text-xs font-semibold tabular-nums text-blue-700">{dim.weight_percent}%</span>
                             <><button type="button" className="text-[11px] text-blue-700" onClick={() => openEditor('dimension','edit',dim,dim.id)}>编辑</button>
                               <button type="button" className="text-[11px] text-rose-600" onClick={() => { if (window.confirm(`删除维度「${dim.name}」？`)) deleteRuleMutation.mutate({kind:'dimension',id:dim.id}) }}>删除</button></></div></div>
-                        <div className="mt-3 space-y-2">{[...dim.grades].sort((a, b) => a.min_score - b.min_score).map((grade, index, grades) => <div key={grade.code} className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 text-xs">
+                        <div className="mt-3 space-y-2">{[...dim.grades].sort((a, b) => a.min_score - b.min_score).map(grade => <div key={grade.code} className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 text-xs">
                           <span className="font-bold text-slate-700">{grade.code}</span>
                           <div><div className="font-medium text-slate-700">{grade.min_score}–{grade.max_score} 分</div><p className="mt-0.5 whitespace-pre-wrap leading-5 text-slate-600">{grade.criteria}</p></div>
                         </div>)}</div>
@@ -642,7 +642,7 @@ export default function AIRatingCenter() {
                         <div className="mb-2 flex items-center justify-between"><span className="text-sm font-semibold text-slate-800">{level.level_code}</span><span className="text-xs text-slate-500">{level.dimensions.length} 个维度 · 权重 {level.weight_total}%</span></div>
                         {level.dimensions.map(dim => <div key={dim.id} className="border-t border-slate-100 py-2">
                           <div className="flex items-center justify-between gap-2 text-xs"><span className="font-medium text-slate-700">{dim.name}</span><span className="tabular-nums text-slate-500">{dim.weight_percent}%</span></div>
-                          <div className="mt-2 space-y-1.5">{[...dim.grades].sort((a, b) => a.min_score - b.min_score).map((grade, index, grades) => <div key={grade.code} className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 text-[11px]">
+                          <div className="mt-2 space-y-1.5">{[...dim.grades].sort((a, b) => a.min_score - b.min_score).map(grade => <div key={grade.code} className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 text-[11px]">
                             <span className="font-semibold text-slate-600">{grade.code}</span><span className="leading-5 text-slate-500">{grade.min_score}–{grade.max_score} 分 · {grade.criteria}</span>
                           </div>)}</div>
                         </div>)}
@@ -716,7 +716,7 @@ export default function AIRatingCenter() {
               <span className="text-xs font-semibold text-slate-700">自定义评分等级</span>
               <button type="button" onClick={addGrade} className="text-[11px] font-medium text-blue-700">+ 新增等级</button>
             </div>
-            <div className="space-y-3">{(editForm.grades || gradeDefaults()).map((grade: any, originalIndex: number) => ({ ...grade, originalIndex })).sort((a: any, b: any) => Number(a.min_score) - Number(b.min_score)).map((grade: any, index: number, grades: any[]) => <div key={grade.originalIndex} className="rounded-lg border border-slate-200 p-3">
+            <div className="space-y-3">{(editForm.grades || gradeDefaults()).map((grade: any, originalIndex: number) => ({ ...grade, originalIndex })).sort((a: any, b: any) => Number(a.min_score) - Number(b.min_score)).map((grade: any, _index: number, grades: any[]) => <div key={grade.originalIndex} className="rounded-lg border border-slate-200 p-3">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-slate-700">{grade.min_score}–{grade.max_score} 分</span>
                 <button type="button" disabled={grades.length <= 1} onClick={() => setEditForm((v: any) => ({ ...v, grades: (v.grades || gradeDefaults()).filter((_: any, i: number) => i !== grade.originalIndex) }))} className="text-[11px] text-rose-600 disabled:opacity-40">删除等级</button>
