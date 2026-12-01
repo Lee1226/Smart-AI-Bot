@@ -28,7 +28,6 @@ from db.models import TestCase, TestSuite
 from core.rating_excel import (parse_rating_workbook, build_rating_workbook, RatingExcelError, SCENARIOS, SCENARIO_LABELS, EXPORT_HEADERS)
 
 router = APIRouter(prefix="/api/ratings", tags=["AI ratings"])
-GRADE_ORDER = {"D": 0, "C": 1, "B": 2, "A": 3, "S": 4}
 
 
 async def get_db():
@@ -42,7 +41,7 @@ class RuleSetCreate(BaseModel):
 
 
 class GradeInput(BaseModel):
-    code: str = Field(pattern="^[SABCD]$")
+    code: str = Field(min_length=1, max_length=64)
     min_score: float = Field(ge=0, le=100)
     criteria: str = Field(min_length=1)
     sort_order: int = 0
@@ -55,23 +54,26 @@ class DimensionInput(BaseModel):
     score_min: float = Field(default=0, ge=0, le=100)
     score_max: float = Field(default=100, gt=0, le=100)
     sort_order: int = 0
-    grades: list[GradeInput] = Field(min_length=5, max_length=5)
+    grades: list[GradeInput] = Field(min_length=1)
 
     @model_validator(mode="after")
     def validate_grades(self):
-        codes = [g.code for g in self.grades]
-        if set(codes) != set(GRADE_ORDER) or len(codes) != 5:
-            raise ValueError("每个维度必须且只能配置 S/A/B/C/D 五个等级")
-        if self.score_min >= self.score_max:
-            raise ValueError("维度最低分必须小于最高分")
-        by_grade = {g.code: g for g in self.grades}
-        ordered = [by_grade[code] for code in ("D", "C", "B", "A", "S")]
-        if ordered[0].min_score != self.score_min:
-            raise ValueError("D 等级最低分阈值必须等于维度最低分")
+        if self.score_min != 0 or self.score_max != 100:
+            raise ValueError("评分等级必须覆盖完整的 0-100 分区间")
+        names = [grade.code.strip().casefold() for grade in self.grades]
+        if any(not name for name in names):
+            raise ValueError("等级名称不能为空")
+        if len(set(names)) != len(names):
+            raise ValueError("同一维度下等级名称不能重复")
+        ordered = sorted(self.grades, key=lambda grade: grade.min_score)
+        if ordered[0].min_score != 0:
+            raise ValueError("最低分等级的起始阈值必须为 0")
+        if any(not grade.min_score.is_integer() for grade in ordered):
+            raise ValueError("等级最低分阈值必须为整数")
         if any(a.min_score >= b.min_score for a, b in zip(ordered, ordered[1:])):
-            raise ValueError("等级阈值必须按 D、C、B、A、S 严格递增")
-        if any(g.min_score > self.score_max or not g.criteria.strip() for g in ordered):
-            raise ValueError("等级阈值不能超过维度最高分，且评分规则不能为空")
+            raise ValueError("各等级最低分阈值不能重复，且必须形成递增区间")
+        if any(not grade.criteria.strip() for grade in ordered):
+            raise ValueError("评分规则不能为空")
         return self
 
 
@@ -820,7 +822,7 @@ async def replace_rating_dimension(
     content_id: str, dimension_id: str, body: DimensionInput,
     request: Request, db: AsyncSession = Depends(get_db),
 ):
-    """Update one dimension and its five grade criteria without replacing the content."""
+    """Update one dimension and its configurable grade criteria without replacing the content."""
     require_role(request, "owner", "admin")
     content = await _owned_content(db, require_account_id(request), content_id)
     row = (await db.execute(select(RatingDimension, RatingIndicator, RatingFunction)
