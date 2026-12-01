@@ -938,6 +938,73 @@ async def delete_rating_dimension(
     return {"deleted": True}
 
 
+@router.get("/test-cases")
+async def list_rating_config_cases(
+    request: Request, q: str = "", status: str = "",
+    page: int = 1, page_size: int = 20,
+    db: AsyncSession = Depends(get_db),
+):
+    """Paginated test-case catalog with its optional AI rating binding."""
+    account_id = require_account_id(request)
+    page, page_size = max(1, page), min(100, max(1, page_size))
+    base = select(TestCase.id).join(TestSuite, TestCase.suite_id == TestSuite.id).where(
+        TestSuite.account_id == account_id
+    )
+    if q.strip():
+        term = f"%{q.strip()}%"
+        base = base.where((TestCase.path.ilike(term)) | (TestSuite.name.ilike(term)))
+    if status == "configured":
+        base = base.where(TestCase.id.in_(
+            select(TestCaseRatingBinding.test_case_id).where(
+                TestCaseRatingBinding.account_id == account_id,
+                TestCaseRatingBinding.enabled.is_(True),
+            )
+        ))
+    elif status == "unconfigured":
+        base = base.where(~TestCase.id.in_(
+            select(TestCaseRatingBinding.test_case_id).where(
+                TestCaseRatingBinding.account_id == account_id,
+                TestCaseRatingBinding.enabled.is_(True),
+            )
+        ))
+    total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
+    rows = (await db.execute(
+        select(TestCase, TestSuite, TestCaseRatingBinding, RatingIndicator,
+               RatingFunction, RatingRuleContent, RatingRuleSet)
+        .join(TestSuite, TestCase.suite_id == TestSuite.id)
+        .outerjoin(TestCaseRatingBinding, (
+            (TestCaseRatingBinding.test_case_id == TestCase.id)
+            & (TestCaseRatingBinding.account_id == account_id)
+        ))
+        .outerjoin(RatingIndicator, TestCaseRatingBinding.indicator_id == RatingIndicator.id)
+        .outerjoin(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+        .outerjoin(RatingRuleContent, TestCaseRatingBinding.rule_content_id == RatingRuleContent.id)
+        .outerjoin(RatingRuleSet, RatingRuleContent.rule_set_id == RatingRuleSet.id)
+        .where(TestCase.id.in_(base))
+        .order_by(TestSuite.created_at.desc(), TestCase.order, TestCase.id)
+        .offset((page - 1) * page_size).limit(page_size)
+    )).all()
+    return {
+        "items": [{
+            "id": case.id, "suite_id": suite.id, "suite_name": suite.name,
+            "path": case.path, "expected": case.expected, "order": case.order,
+            "binding_id": binding.id if binding else None,
+            "rule_content_id": binding.rule_content_id if binding else None,
+            "rule_set_id": content.rule_set_id if content else None,
+            "rule_set_name": rule_set.name if rule_set else None,
+            "rule_set_status": rule_set.status if rule_set else None,
+            "indicator_id": indicator.id if indicator else None,
+            "scenario_code": function.scenario_code if function else None,
+            "scenario_name": SCENARIO_LABELS[function.scenario_code] if function else None,
+            "function_name": function.name if function else None,
+            "level_code": indicator.level_code if indicator else None,
+            "indicator_name": indicator.name if indicator else None,
+            "enabled": binding.enabled if binding else False,
+        } for case, suite, binding, indicator, function, content, rule_set in rows],
+        "page": page, "page_size": page_size, "total": total,
+    }
+
+
 class BindingInput(BaseModel):
     rule_content_id: str
     indicator_id: str
@@ -980,8 +1047,8 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
     ))).scalar_one_or_none()
     if not case:
         raise HTTPException(404, "测试用例不存在")
-    if len({b.indicator_id for b in bindings}) != len(bindings):
-        raise HTTPException(422, "同一用例不能重复关联相同评分指标")
+    if len(bindings) > 1:
+        raise HTTPException(422, "一个测试用例只能配置一个评分指标，请在不同等级之间二选一")
     if len({b.rule_content_id for b in bindings}) > 1:
         raise HTTPException(422, "同一个用例的评分指标必须来自同一个规则集")
     if sum(1 for b in bindings if b.is_primary) > 1:
