@@ -22,9 +22,8 @@ HEADERS = ["功能", "智能等级", "评分指标", "评分维度", "权重", "
 OPTIONAL_HEADERS = ["功能说明", "指标说明", "维度说明"]
 EXPORT_HEADERS = ["序号", "功能", "功能说明", "智能等级", "评分指标", "指标说明", "评分维度", "维度说明", "权重", "评分规则"]
 GRADE_LINE = re.compile(
-    r"^\s*([SABCD])\s*[（(]\s*(\d+(?:\.\d+)?)\s*[-－~～至]\s*"
+    r"^\s*([^（）():：]+?)\s*[（(]\s*(\d+(?:\.\d+)?)\s*[-－~～至]\s*"
     r"(\d+(?:\.\d+)?)\s*分?\s*[）)]\s*[:：]\s*(.*?)\s*$",
-    re.IGNORECASE,
 )
 
 
@@ -80,7 +79,8 @@ def _parse_weight(value: str, row_num: int, sheet_name: str) -> int:
 
 
 def _parse_grade_rules(raw: str, row_num: int, sheet_name: str) -> tuple[float, float, list[dict]]:
-    parsed: dict[str, dict] = {}
+    parsed: list[dict] = []
+    seen_names: set[str] = set()
     for line in raw.split("\n"):
         line = line.strip()
         if not line:
@@ -88,37 +88,33 @@ def _parse_grade_rules(raw: str, row_num: int, sheet_name: str) -> tuple[float, 
         match = GRADE_LINE.match(line)
         if not match:
             continue
-        code = match.group(1).upper()
+        name = match.group(1).strip()
         lower, upper = float(match.group(2)), float(match.group(3))
         criteria = match.group(4).strip()
-        if code in parsed:
-            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：评分规则中等级 {code} 重复")
-        if lower > upper:
-            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级 {code} 的分数区间上下限颠倒")
+        key = name.casefold()
+        if key in seen_names:
+            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：评分规则中等级「{name}」重复")
+        if not lower.is_integer() or not upper.is_integer():
+            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级「{name}」的分数边界必须是整数")
+        if lower < 0 or upper > 100 or lower > upper:
+            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级「{name}」的分数区间必须在 0-100 内且下限不大于上限")
         if not criteria:
-            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级 {code} 缺少评分描述")
-        parsed[code] = {"code": code, "min_score": lower, "max_score": upper, "criteria": criteria}
+            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级「{name}」缺少评分描述")
+        seen_names.add(key)
+        parsed.append({"code": name, "min_score": lower, "max_score": upper, "criteria": criteria})
 
-    required = {"S", "A", "B", "C", "D"}
-    missing = required - set(parsed)
-    if missing:
-        raise RatingExcelError(
-            f"工作表「{sheet_name}」第 {row_num} 行：评分规则缺少等级 {', '.join(sorted(missing))}；"
-            "每个维度都必须有 S/A/B/C/D 五档规则"
-        )
-
-    ordered = [parsed[code] for code in ("D", "C", "B", "A", "S")]
+    if not parsed:
+        raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：至少需要配置一个评分等级")
+    ordered = sorted(parsed, key=lambda item: item["min_score"])
+    if ordered[0]["min_score"] != 0 or ordered[-1]["max_score"] != 100:
+        raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：评分等级必须完整覆盖 0-100 分")
     for previous, current in zip(ordered, ordered[1:]):
-        if previous["min_score"] >= current["min_score"]:
-            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级最低分必须按 D、C、B、A、S 严格递增")
-        if previous["max_score"] + 1 < current["min_score"]:
-            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级 {previous['code']} 与 {current['code']} 之间存在分数空档")
-        if previous["max_score"] >= current["min_score"]:
-            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级 {previous['code']} 与 {current['code']} 的分数区间重叠")
+        if current["min_score"] <= previous["max_score"]:
+            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级「{previous['code']}」与「{current['code']}」的分数区间重叠")
+        if current["min_score"] != previous["max_score"] + 1:
+            raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级「{previous['code']}」与「{current['code']}」之间存在分数空档")
 
-    score_min = min(item["min_score"] for item in ordered)
-    score_max = max(item["max_score"] for item in ordered)
-    return score_min, score_max, [
+    return 0, 100, [
         {"code": item["code"], "min_score": item["min_score"], "criteria": item["criteria"],
          "sort_order": index}
         for index, item in enumerate(ordered)
@@ -299,19 +295,24 @@ def build_rating_workbook(content: dict) -> bytes:
                                     key=lambda item: (item.get("sort_order", 0), item.get("name", "")))
                 for dimension in dimensions:
                     serial += 1
-                    grades = {grade["code"]: grade for grade in dimension.get("grades", [])}
-                    if set(grades) != {"S", "A", "B", "C", "D"}:
-                        raise RatingExcelError(f"维度「{dimension.get('name', '')}」必须包含 S/A/B/C/D 五档评分标准")
+                    grades = sorted(
+                        dimension.get("grades", []),
+                        key=lambda grade: (float(grade.get("min_score", 0)), grade.get("sort_order", 0)),
+                    )
+                    if not grades or float(grades[0]["min_score"]) != 0:
+                        raise RatingExcelError(f"维度「{dimension.get('name', '')}」的评分等级必须从 0 分开始")
+                    if len({str(grade.get("code", "")).strip().casefold() for grade in grades}) != len(grades):
+                        raise RatingExcelError(f"维度「{dimension.get('name', '')}」存在重复的等级名称")
                     grade_lines = []
-                    for code in ("S", "A", "B", "C", "D"):
-                        lower = float(grades[code]["min_score"])
-                        if code == "S":
-                            upper = float(dimension.get("score_max", 100))
-                        else:
-                            next_code = {"D": "C", "C": "B", "B": "A", "A": "S"}[code]
-                            upper = float(grades[next_code]["min_score"]) - 1
+                    for index, grade in enumerate(grades):
+                        lower = float(grade["min_score"])
+                        upper = float(grades[index + 1]["min_score"]) - 1 if index + 1 < len(grades) else float(dimension.get("score_max", 100))
+                        if index + 1 < len(grades) and upper < lower:
+                            raise RatingExcelError(f"维度「{dimension.get('name', '')}」的等级分数阈值无效")
+                        if not str(grade.get("code", "")).strip() or not str(grade.get("criteria", "")).strip():
+                            raise RatingExcelError(f"维度「{dimension.get('name', '')}」存在等级名称或评分描述为空")
                         grade_lines.append(
-                            f"{code}（{_format_number(lower)}-{_format_number(upper)}分）：{grades[code]['criteria']}"
+                            f"{grade['code']}（{_format_number(lower)}-{_format_number(upper)}分）：{grade['criteria']}"
                         )
                     ws.append([
                         serial, function.get("name", ""), function.get("description", ""),
@@ -334,8 +335,8 @@ def build_rating_workbook(content: dict) -> bytes:
         ["评分指标 / 指标说明", "填写指标名称及说明；同名指标在不同智能等级下独立存在。"],
         ["评分维度 / 维度说明", "每个维度单独占一行，填写维度名称及说明。"],
         ["权重", "同一评分指标下所有维度权重合计必须为 100%。"],
-        ["评分规则", "每个维度分别填写 S/A/B/C/D 五档评分区间和描述。"],
-        ["注意", "导出文件可直接重新导入；不要添加小计或合计行。空场景工作表也会保留。"],
+        ["评分规则", "每个维度可配置任意数量的等级；分数从 0 到 100 连续覆盖，按分数从低到高填写等级名称、区间和描述。"],
+        ["注意", "导出文件可直接重新导入；评分区间必须覆盖 0-100 分且不能重叠或留空档；不要添加小计或合计行。空场景工作表也会保留。"],
     ]
     for row in guidance:
         guide.append(row)
