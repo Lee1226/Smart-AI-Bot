@@ -43,6 +43,7 @@ class RuleSetCreate(BaseModel):
 class GradeInput(BaseModel):
     code: str = Field(min_length=1, max_length=64)
     min_score: float = Field(ge=0, le=100)
+    max_score: float = Field(ge=0, le=100)
     criteria: str = Field(min_length=1)
     sort_order: int = 0
 
@@ -74,11 +75,19 @@ class DimensionInput(BaseModel):
             raise ValueError("同一维度下等级名称不能重复")
         ordered = sorted(self.grades, key=lambda grade: grade.min_score)
         if ordered[0].min_score != 0:
-            raise ValueError("最低分等级的起始阈值必须为 0")
-        if any(not grade.min_score.is_integer() for grade in ordered):
-            raise ValueError("等级最低分阈值必须为整数")
-        if any(a.min_score >= b.min_score for a, b in zip(ordered, ordered[1:])):
-            raise ValueError("各等级最低分阈值不能重复，且必须形成递增区间")
+            raise ValueError("第一个等级的最低分必须为 0")
+        if ordered[-1].max_score != 100:
+            raise ValueError("最后一个等级的最高分必须为 100")
+        for grade in ordered:
+            if not grade.min_score.is_integer() or not grade.max_score.is_integer():
+                raise ValueError("等级分数边界必须为整数")
+            if grade.min_score > grade.max_score:
+                raise ValueError(f"等级「{grade.code}」的最低分不能大于最高分")
+        for previous, current in zip(ordered, ordered[1:]):
+            if current.min_score <= previous.max_score:
+                raise ValueError(f"等级「{previous.code}」与「{current.code}」的分数区间重叠")
+            if current.min_score != previous.max_score + 1:
+                raise ValueError(f"等级「{previous.code}」与「{current.code}」之间存在分数空档")
         if any(not grade.criteria.strip() for grade in ordered):
             raise ValueError("评分规则不能为空")
         return self
@@ -162,7 +171,8 @@ async def _content_detail(db, content):
                     "weight_percent": dimension.weight_percent, "score_min": float(dimension.score_min),
                     "score_max": float(dimension.score_max), "sort_order": dimension.sort_order,
                     "grades": [{"code": g.grade_code, "min_score": float(g.min_score),
-                                "criteria": g.criteria, "sort_order": g.sort_order} for g in grades],
+                                "max_score": float(g.max_score), "criteria": g.criteria,
+                                "sort_order": g.sort_order} for g in grades],
                 })
             indicator_rows.append({
                 "id": indicator.id, "level_code": indicator.level_code, "name": indicator.name,
@@ -342,8 +352,8 @@ async def copy_rule_set(rule_set_id: str, body: RuleSetCopy, request: Request,
                 for grade in old_grades:
                     db.add(RatingDimensionGrade(
                         dimension_id=dim.id, grade_code=grade.grade_code,
-                        min_score=grade.min_score, criteria=grade.criteria,
-                        sort_order=grade.sort_order,
+                        min_score=grade.min_score, max_score=grade.max_score,
+                        criteria=grade.criteria, sort_order=grade.sort_order,
                     ))
     await db.commit()
     return {"rule_set": {"id": target.id, "name": target.name,
@@ -582,7 +592,8 @@ async def get_content_indicator(
             "score_min": float(dimension.score_min), "score_max": float(dimension.score_max),
             "grades": [{
                 "code": grade.grade_code, "min_score": float(grade.min_score),
-                "criteria": grade.criteria, "sort_order": grade.sort_order,
+                "max_score": float(grade.max_score), "criteria": grade.criteria,
+                "sort_order": grade.sort_order,
             } for grade in grades],
         })
     return {
@@ -733,8 +744,8 @@ async def create_rating_dimension(
     await db.flush()
     db.add_all([RatingDimensionGrade(
         dimension_id=dimension.id, grade_code=grade.code,
-        min_score=grade.min_score, criteria=grade.criteria.strip(),
-        sort_order=grade.sort_order,
+        min_score=grade.min_score, max_score=grade.max_score,
+        criteria=grade.criteria.strip(), sort_order=grade.sort_order,
     ) for grade in body.grades])
     await _touch_rule_set(db, content.rule_set_id)
     await db.commit()
@@ -1190,8 +1201,8 @@ async def import_rating_excel(
                 for g in d["grades"]:
                     db.add(RatingDimensionGrade(
                         dimension_id=dimension.id, grade_code=g["code"],
-                        min_score=g["min_score"], criteria=g["criteria"],
-                        sort_order=g["sort_order"],
+                        min_score=g["min_score"], max_score=g["max_score"],
+                        criteria=g["criteria"], sort_order=g["sort_order"],
                     ))
     await db.commit()
     await db.refresh(content)
