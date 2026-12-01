@@ -96,6 +96,23 @@ def test_parser_reports_weight_sum_errors():
     assert "90%" in parsed["weight_errors"][0]
 
 
+def test_parser_accepts_open_ended_grade_ranges():
+    wb = _empty_workbook()
+    wb["AI学习"].append([
+        1, "日程管理", "L2", "MOS评分", "准确度", "100%",
+        "一般（59以下）：大面积错误，偏离原始内容，无法理解\n"
+        "良好（60-79分）：少量常见字错误但不影响整体理解\n"
+        "优秀（80以上）：无错字漏字",
+    ])
+    output = BytesIO()
+    wb.save(output)
+    parsed = parse_rating_workbook(output.getvalue())
+    grades = parsed["content"]["functions"][0]["indicators"][0]["dimensions"][0]["grades"]
+    assert [(grade["code"], grade["min_score"]) for grade in grades] == [
+        ("一般", 0), ("良好", 60), ("优秀", 80)
+    ]
+
+
 def test_parser_rejects_grade_ranges_with_gaps_or_overlaps():
     invalid_rules = (
         "一般（0-58分）：较差\n良好（60-79分）：合格\n优秀（80-100分）：优秀",
