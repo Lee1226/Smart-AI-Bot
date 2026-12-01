@@ -252,7 +252,7 @@ export default function AIRatingCenter() {
   const openEditor = (kind: 'function' | 'indicator' | 'dimension', mode: 'create' | 'edit', initial: any = {}, id?: string) => {
     setEditor({ kind, mode, id }); setEditForm(initial)
   }
-  const refreshWorkbench = () => {
+  const refreshRuleConfiguration = () => {
     queryClient.invalidateQueries({ queryKey: ['ai-rating-functions', selectedContentId] })
     queryClient.invalidateQueries({ queryKey: ['ai-rating-indicators', selectedContentId] })
     queryClient.invalidateQueries({ queryKey: ['ai-rating-indicator', selectedContentId] })
@@ -294,7 +294,7 @@ export default function AIRatingCenter() {
     },
     onSuccess: (data: any) => {
       const kind = editor?.kind, mode = editor?.mode
-      closeEditor(); refreshWorkbench()
+      closeEditor(); refreshRuleConfiguration()
       if (kind === 'function' && mode === 'create' && data?.id) setFunctionFilter(data.id)
       if (kind === 'indicator' && mode === 'create' && data?.id) setSelectedIndicatorId(data.id)
       setMessage('评分规则已保存。')
@@ -309,7 +309,7 @@ export default function AIRatingCenter() {
     onSuccess: (_: any, target) => {
       if (target.kind === 'function') { setFunctionFilter(''); setSelectedIndicatorId('') }
       if (target.kind === 'indicator') setSelectedIndicatorId('')
-      refreshWorkbench(); setMessage('所选规则已删除。')
+      refreshRuleConfiguration(); setMessage('所选规则已删除。')
     },
     onError: (error: any) => setMessage(error?.response?.data?.detail || '删除失败'),
   })
@@ -385,7 +385,7 @@ export default function AIRatingCenter() {
                 <div className="min-w-0"><span className="text-slate-500">{item.scenario_name} / {item.function_name} / {item.level_code}</span><span className="ml-2 font-medium text-slate-800">{item.name}</span></div>
                 <span className={item.weight_total === 100 ? 'text-emerald-700' : 'text-amber-700'}>{item.dimension_count} 个维度 · 权重 {item.weight_total}%</span>
               </div>)}
-              {preview.indicator_count > previewRows.length && <div className="px-3 py-2 text-xs text-slate-500">当前仅返回前 {preview.preview_limit} 条预览记录以控制响应体积；完整规则将在导入后通过分页工作台检索。</div>}
+              {preview.indicator_count > previewRows.length && <div className="px-3 py-2 text-xs text-slate-500">当前仅返回前 {preview.preview_limit} 条预览记录以控制响应体积；完整规则可在导入后通过分页列表查看。</div>}
             </div>
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
@@ -463,7 +463,7 @@ export default function AIRatingCenter() {
 
       {isRuleSetDetail && selectedContentId && <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-          <div><h2 className="text-base font-semibold text-slate-800">评分规则工作台</h2>
+          <div><h2 className="text-base font-semibold text-slate-800">评分规则配置</h2>
             <p className="mt-1 text-xs text-slate-500">指标列表负责定位，详情区按需加载评分维度和五级评分标准。</p></div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" disabled={!selectedContentId} onClick={async () => {
@@ -617,8 +617,8 @@ export default function AIRatingCenter() {
           <div className="flex items-center justify-between"><h3 className="text-base font-semibold text-slate-900">新建评分规则集</h3><button type="button" onClick={() => setShowCreateDialog(false)} className="text-xl text-slate-400">×</button></div>
           <label className="mt-4 block text-xs font-medium text-slate-600">规则集名称<input autoFocus required maxLength={160} value={newRuleSetName} onChange={e => setNewRuleSetName(e.target.value)} placeholder="例如：手机 AI 能力评分标准" className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"/></label>
           <label className="mt-3 block text-xs font-medium text-slate-600">说明（可选）<textarea rows={3} value={newRuleSetDescription} onChange={e => setNewRuleSetDescription(e.target.value)} placeholder="描述规则集的适用范围" className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"/></label>
-          <p className="mt-3 text-[11px] text-slate-500">创建后进入规则工作台，可逐项添加场景、功能和评分指标。</p>
-          <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setShowCreateDialog(false)} className="rounded-md border border-slate-300 px-3 py-2 text-xs">取消</button><button type="submit" disabled={!newRuleSetName.trim() || createRuleSetMutation.isPending} className="rounded-md bg-blue-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">{createRuleSetMutation.isPending ? '创建中…' : '创建并进入工作台'}</button></div>
+          <p className="mt-3 text-[11px] text-slate-500">创建后进入规则配置页面，可逐项添加场景、功能和评分指标。</p>
+          <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setShowCreateDialog(false)} className="rounded-md border border-slate-300 px-3 py-2 text-xs">取消</button><button type="submit" disabled={!newRuleSetName.trim() || createRuleSetMutation.isPending} className="rounded-md bg-blue-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">{createRuleSetMutation.isPending ? '创建中…' : '创建并配置规则'}</button></div>
         </form>
       </div>}
       {editingRuleSet && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-3" onMouseDown={e => { if (e.target === e.currentTarget) setEditingRuleSet(null) }}>
