@@ -13,11 +13,9 @@ HEADERS = ["序号", "功能", "智能等级", "评分指标", "评分维度", "
 def _grade_text():
     return "\n".join([
         "考察点：按用户意图完成任务",
-        "S（90-100分）：所有关键要素均正确",
-        "A（75-89分）：核心流程正确",
-        "B（60-74分）：基本完成但存在不足",
-        "C（30-59分）：关键步骤存在错误",
-        "D（0-29分）：无法完成目标",
+        "一般（0-59分）：大面积错误，偏离原始内容，无法理解",
+        "良好（60-79分）：少量常见字错误但不影响整体理解",
+        "优秀（80-100分）：无错字漏字",
     ])
 
 
@@ -56,7 +54,7 @@ def test_parser_expands_merged_cells_and_parses_all_five_sheets():
     assert indicator["level_code"] == "L2"
     assert [d["name"] for d in indicator["dimensions"]] == ["语义解析准确度", "执行结果一致性"]
     assert [d["weight_percent"] for d in indicator["dimensions"]] == [50, 50]
-    assert [g["code"] for g in indicator["dimensions"][0]["grades"]] == ["S", "A", "B", "C", "D"]
+    assert [g["code"] for g in indicator["dimensions"][0]["grades"]] == ["一般", "良好", "优秀"]
 
 
 def test_same_function_and_indicator_name_are_separate_by_level():
@@ -98,13 +96,18 @@ def test_parser_reports_weight_sum_errors():
     assert "90%" in parsed["weight_errors"][0]
 
 
-def test_parser_rejects_missing_grade_band():
-    wb = _empty_workbook()
-    wb["AI学习"].append([1, "日程管理", "L2", "MOS评分", "准确度", "100%", "D（0-29分）：无法完成"])
-    output = BytesIO()
-    wb.save(output)
-    with pytest.raises(RatingExcelError, match="缺少等级"):
-        parse_rating_workbook(output.getvalue())
+def test_parser_rejects_grade_ranges_with_gaps_or_overlaps():
+    invalid_rules = (
+        "一般（0-58分）：较差\n良好（60-79分）：合格\n优秀（80-100分）：优秀",
+        "一般（0-60分）：较差\n良好（60-79分）：合格\n优秀（80-100分）：优秀",
+    )
+    for rules in invalid_rules:
+        wb = _empty_workbook()
+        wb["AI学习"].append([1, "日程管理", "L2", "MOS评分", "准确度", "100%", rules])
+        output = BytesIO()
+        wb.save(output)
+        with pytest.raises(RatingExcelError):
+            parse_rating_workbook(output.getvalue())
 
 
 def test_parser_requires_exactly_the_five_scenario_sheets_and_guide():
@@ -133,7 +136,7 @@ def test_exported_workbook_round_trips_all_scenarios_and_descriptions():
     restored_indicator = restored_function["indicators"][0]
     assert restored_indicator["description"] == "指标说明"
     assert restored_indicator["dimensions"][0]["description"] == "维度说明"
-    assert [grade["code"] for grade in restored_indicator["dimensions"][0]["grades"]] == ["D", "C", "B", "A", "S"]
+    assert [grade["code"] for grade in restored_indicator["dimensions"][0]["grades"]] == ["一般", "良好", "优秀"]
 
 
 def test_export_keeps_same_named_functions_in_distinct_scenario_sheets():
