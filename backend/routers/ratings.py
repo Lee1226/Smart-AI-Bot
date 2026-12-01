@@ -977,7 +977,7 @@ async def list_rating_config_cases(
                 TestCaseRatingBinding.test_case_id == TestCase.id,
                 TestCaseRatingBinding.account_id == account_id,
             ).order_by(TestCaseRatingBinding.enabled.desc(), TestCaseRatingBinding.created_at.desc())
-            .limit(1).scalar_subquery()
+            .limit(1).correlate(TestCase).scalar_subquery()
         ))
         .outerjoin(RatingIndicator, TestCaseRatingBinding.indicator_id == RatingIndicator.id)
         .outerjoin(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
