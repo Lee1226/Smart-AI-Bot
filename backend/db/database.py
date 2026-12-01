@@ -54,40 +54,6 @@ async def init_db():
                 await conn.exec_driver_sql(f'DROP TABLE IF EXISTS "{table}"')
         await conn.run_sync(Base.metadata.create_all)
 
-        # Rebuild the grade table when upgrading from the fixed S/A/B/C/D
-        # schema. Existing grade rows are copied into the unconstrained schema.
-        grade_table_sql = (await conn.execute(text(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name='rating_dimension_grades'"
-        ))).scalar_one_or_none() or ""
-        if "ck_rating_grade_code" in grade_table_sql or "grade_code VARCHAR(1)" in grade_table_sql:
-            await conn.exec_driver_sql("DROP TABLE IF EXISTS rating_dimension_grades_dynamic")
-            await conn.exec_driver_sql("""
-                CREATE TABLE rating_dimension_grades_dynamic (
-                    id VARCHAR NOT NULL PRIMARY KEY,
-                    dimension_id VARCHAR NOT NULL,
-                    grade_code VARCHAR(64) NOT NULL,
-                    min_score NUMERIC(7, 2) NOT NULL,
-                    criteria TEXT NOT NULL,
-                    sort_order INTEGER NOT NULL,
-                    CONSTRAINT uq_rating_dimension_grade_code UNIQUE (dimension_id, grade_code),
-                    FOREIGN KEY(dimension_id) REFERENCES rating_dimensions (id) ON DELETE CASCADE
-                )
-            """)
-            await conn.exec_driver_sql("""
-                INSERT INTO rating_dimension_grades_dynamic
-                    (id, dimension_id, grade_code, min_score, criteria, sort_order)
-                SELECT id, dimension_id, grade_code, min_score, criteria, sort_order
-                FROM rating_dimension_grades
-            """)
-            await conn.exec_driver_sql("DROP TABLE rating_dimension_grades")
-            await conn.exec_driver_sql(
-                "ALTER TABLE rating_dimension_grades_dynamic RENAME TO rating_dimension_grades"
-            )
-            await conn.exec_driver_sql(
-                "CREATE INDEX IF NOT EXISTS ix_rating_dimension_grades_dimension_id "
-                "ON rating_dimension_grades (dimension_id)"
-            )
-
         # ── Auto-migrate: add new columns to existing tables ─────────────
         # SQLite supports ADD COLUMN but not DROP/RENAME, so we just add
         # missing columns idempotently.
