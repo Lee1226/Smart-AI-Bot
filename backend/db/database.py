@@ -35,13 +35,19 @@ async def init_db():
         rating_columns = {
             row[1] for row in (await conn.execute(text("PRAGMA table_info(rating_functions)"))).fetchall()
         }
+        grade_table = (await conn.execute(text(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rating_dimension_grades'"
+        ))).scalar_one_or_none()
+        grade_columns = {
+            row[1] for row in (await conn.execute(text("PRAGMA table_info(rating_dimension_grades)"))).fetchall()
+        }
         legacy_version_table = (await conn.execute(text(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rating_rule_versions'"
         ))).scalar_one_or_none()
         if legacy_version_table or (rating_table and (
             "ck_rating_function_scenario" not in rating_table
             or "version_id" in rating_columns
-        )):
+        )) or (grade_table and "max_score" not in grade_columns):
             # The rating-rule subsystem is still being finalized and contains no user rules.
             # Recreate only its own tables using the rule-set/content schema.
             for table in (
