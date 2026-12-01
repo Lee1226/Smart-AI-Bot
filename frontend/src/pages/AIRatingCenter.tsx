@@ -72,7 +72,6 @@ export default function AIRatingCenter() {
   const [ruleName, setRuleName] = useState('')
   const [description, setDescription] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
-  const [message, setMessage] = useState('')
   const [selectedContentId, setSelectedContentId] = useState('')
   const [ruleSetPage, setRuleSetPage] = useState(1)
   const [ruleSetSearch, setRuleSetSearch] = useState('')
@@ -245,10 +244,12 @@ export default function AIRatingCenter() {
       const form = new FormData(); form.append('file', selected)
       return api.post<Preview>('/ratings/excel/preview', form).then(r => r.data)
     },
-    onSuccess: data => { setPreview(data); setMessage(''); if (!ruleName.trim()) setRuleName(data.filename.replace(/\.(xlsx|xlsm)$/i, '')) },
-    onError: (error: any) => { setPreview(null); setMessage(error?.response?.data?.detail || 'Excel 预览失败，请检查文件格式和内容') },
+    onMutate: () => notify({ type: 'info', message: '正在解析并校验 Excel 文件…' }),
+    onSuccess: data => { setPreview(data); if (!ruleName.trim()) setRuleName(data.filename.replace(/\.(xlsx|xlsm)$/i, '')); notify({ type: 'success', message: 'Excel 文件解析完成，请核对预览内容。' }) },
+    onError: (error: any) => { setPreview(null); notify({ type: 'error', message: error?.response?.data?.detail || 'Excel 预览失败，请检查文件格式和内容' }) },
   })
   const importMutation = useMutation({
+    onMutate: () => notify({ type: 'info', message: '正在导入评分规则集…' }),
     mutationFn: () => {
       if (!file) throw new Error('请先选择 Excel 文件')
       const form = new FormData(); form.append('file', file); form.append('name', ruleName.trim()); form.append('description', description.trim())
@@ -265,7 +266,7 @@ export default function AIRatingCenter() {
     },
     onError: (error: any) => {
       const detail = error?.response?.data?.detail
-      setMessage(typeof detail === 'string' ? detail : detail?.message || '导入失败，请检查评分规则')
+      notify({ type: 'error', message: typeof detail === 'string' ? detail : detail?.message || '导入失败，请检查评分规则' })
     },
   })
 
@@ -380,16 +381,17 @@ export default function AIRatingCenter() {
 
       {!isRuleSetDetail && (
       <details className="rounded-xl border border-slate-200 bg-white shadow-sm"><summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-slate-700">Excel 批量导入与模板 <span className="ml-2 text-xs font-normal text-slate-400">按需展开</span></summary><div className="border-t border-slate-100 p-5">
-        {message && <div role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{message}</div>}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="text-base font-semibold text-slate-800">导入 Excel 评分标准</h2>
             <p className="mt-1 text-xs text-slate-500">支持合并单元格、智能等级、维度权重及自定义评分等级。</p></div>
           <button type="button" onClick={async () => {
+            notify({ type: 'info', message: '正在下载 Excel 模板…' })
             try {
               const response = await api.get('/ratings/excel/template', { responseType: 'blob' })
               const url = window.URL.createObjectURL(response.data); const link = document.createElement('a')
               link.href = url; link.download = 'ai_rating_rule_template.xlsx'; document.body.appendChild(link)
               link.click(); link.remove(); window.URL.revokeObjectURL(url)
+              notify({ type: 'success', message: 'Excel 模板已下载。' })
             } catch { notify({ type: 'error', message: '评分规则模板下载失败，请稍后重试' }) }
           }} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">下载 Excel 模板</button>
         </div>
@@ -404,12 +406,11 @@ export default function AIRatingCenter() {
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
             <span>选择 Excel 文件</span><input type="file" accept=".xlsx,.xlsm" className="sr-only" onChange={e => {
-              const selected = e.target.files?.[0] || null; setFile(selected); setPreview(null); setMessage('')
+              const selected = e.target.files?.[0] || null; setFile(selected); setPreview(null)
               if (selected) previewMutation.mutate(selected)
             }} /></label>
           <span className="min-w-0 truncate text-xs text-slate-500">{file?.name || '尚未选择文件'}</span>
-          {previewMutation.isPending && <span className="text-xs text-blue-600">正在解析并校验…</span>}
-          {file && <button type="button" onClick={() => { setFile(null); setPreview(null); setMessage('') }} className="text-xs text-slate-500 hover:text-slate-800">清除</button>}
+          {file && <button type="button" onClick={() => { setFile(null); setPreview(null) }} className="text-xs text-slate-500 hover:text-slate-800">清除</button>}
         </div>
         {preview && <>
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
