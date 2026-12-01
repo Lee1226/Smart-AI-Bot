@@ -123,8 +123,8 @@ def _parse_grade_rules(raw: str, row_num: int, sheet_name: str) -> tuple[float, 
             raise RatingExcelError(f"工作表「{sheet_name}」第 {row_num} 行：等级「{previous['code']}」与「{current['code']}」之间存在分数空档")
 
     return 0, 100, [
-        {"code": item["code"], "min_score": item["min_score"], "criteria": item["criteria"],
-         "sort_order": index}
+        {"code": item["code"], "min_score": item["min_score"], "max_score": item["max_score"],
+         "criteria": item["criteria"], "sort_order": index}
         for index, item in enumerate(ordered)
     ]
 
@@ -308,19 +308,23 @@ def build_rating_workbook(content: dict) -> bytes:
                         key=lambda grade: (float(grade.get("min_score", 0)), grade.get("sort_order", 0)),
                     )
                     if not grades or float(grades[0]["min_score"]) != 0:
-                        raise RatingExcelError(f"维度「{dimension.get('name', '')}」的评分等级必须从 0 分开始")
+                        raise RatingExcelError(f"维度「{dimension.get('name', '')}」的第一个等级必须从 0 分开始")
                     if len({str(grade.get("code", "")).strip().casefold() for grade in grades}) != len(grades):
                         raise RatingExcelError(f"维度「{dimension.get('name', '')}」存在重复的等级名称")
+                    if float(grades[-1]["max_score"]) != 100:
+                        raise RatingExcelError(f"维度「{dimension.get('name', '')}」的最后一个等级必须覆盖到 100 分")
                     grade_lines = []
                     for index, grade in enumerate(grades):
                         lower = float(grade["min_score"])
-                        upper = float(grades[index + 1]["min_score"]) - 1 if index + 1 < len(grades) else float(dimension.get("score_max", 100))
-                        if index + 1 < len(grades) and upper < lower:
-                            raise RatingExcelError(f"维度「{dimension.get('name', '')}」的等级分数阈值无效")
+                        upper = float(grade["max_score"])
+                        if not lower.is_integer() or not upper.is_integer() or lower < 0 or upper > 100 or lower > upper:
+                            raise RatingExcelError(f"维度「{dimension.get('name', '')}」的等级「{grade.get('code', '')}」分数区间无效")
+                        if index and lower != float(grades[index - 1]["max_score"]) + 1:
+                            raise RatingExcelError(f"维度「{dimension.get('name', '')}」的评分等级存在重叠或分数空档")
                         if not str(grade.get("code", "")).strip() or not str(grade.get("criteria", "")).strip():
                             raise RatingExcelError(f"维度「{dimension.get('name', '')}」存在等级名称或评分描述为空")
                         grade_lines.append(
-                            f"{grade['code']}（{_format_number(lower)}-{_format_number(upper)}分）：{grade['criteria']}"
+                            f"{grade['code']}（{_format_number(lower)}-{_format_number(upper)}）：{grade['criteria']}"
                         )
                     ws.append([
                         serial, function.get("name", ""), function.get("description", ""),
