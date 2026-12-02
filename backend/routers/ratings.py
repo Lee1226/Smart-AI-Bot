@@ -952,7 +952,9 @@ async def list_rating_config_cases(
     )
     if q.strip():
         term = f"%{q.strip()}%"
-        base = base.where((TestCase.path.ilike(term)) | (TestSuite.name.ilike(term)))
+        base = base.where(
+            (TestCase.name.ilike(term)) | (TestCase.path.ilike(term)) | (TestSuite.name.ilike(term))
+        )
     if status == "configured":
         base = base.where(TestCase.id.in_(
             select(TestCaseRatingBinding.test_case_id).where(
@@ -990,6 +992,7 @@ async def list_rating_config_cases(
     return {
         "items": [{
             "id": case.id, "suite_id": suite.id, "suite_name": suite.name,
+            "name": case.name or case.path or case.expected,
             "path": case.path, "expected": case.expected, "order": case.order,
             "binding_id": binding.id if binding else None,
             "rule_content_id": binding.rule_content_id if binding else None,
