@@ -480,6 +480,7 @@ async def search_content_functions(
             "sort_order": item.sort_order, "levels": levels_by_function.get(item.id, []),
         } for item in functions],
         "scenario_counts": scenario_counts,
+        "all_count": sum(scenario_counts.values()),
         "page": page, "page_size": page_size, "total": total,
     }
 
