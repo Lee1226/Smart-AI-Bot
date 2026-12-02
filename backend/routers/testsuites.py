@@ -484,6 +484,9 @@ async def duplicate_suite(
                     db.add(snapshot)
                     await db.flush()
                     tail_id = snapshot.id
+            # A plan step that referenced the link node must now target
+            # the terminal node of the expanded snapshot chain.
+            node_id_map[node.id] = tail_id
             for child in children_by_parent.get(node.id, []):
                 await clone_branch(child, tail_id, child.order)
             return tail_id
