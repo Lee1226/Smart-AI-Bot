@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 from sqlalchemy import text
@@ -104,10 +105,38 @@ async def init_db():
         })
 
         await _ensure_columns("test_cases", {
+            "name": "VARCHAR DEFAULT ''",
             "parameters": "TEXT DEFAULT ''",
             "checkpoints": "TEXT DEFAULT ''",
             "loop_task": "BOOLEAN DEFAULT 0",
         })
+
+        # Backfill a user-facing name for existing cases without changing their
+        # execution target (path) or verification data (expected).
+        legacy_cases = (await conn.execute(text("""
+            SELECT c.id, c.path, c.expected, c.checkpoints, s.source_format
+            FROM test_cases c
+            JOIN test_suites s ON s.id = c.suite_id
+            WHERE c.name IS NULL OR c.name = ''
+        """))).fetchall()
+        for case_id, path, expected, checkpoints, source_format in legacy_cases:
+            name = ""
+            if source_format in {"xmind", "markdown"}:
+                try:
+                    steps = json.loads(checkpoints or "[]")
+                except (TypeError, ValueError):
+                    steps = []
+                if len(steps) > 1:
+                    name = (path or "").rsplit(" > ", 1)[-1]
+                elif len(steps) == 1:
+                    name = (steps[0].get("action") or "").strip()
+                name = name or (expected or "").strip() or (path or "").strip()
+            else:
+                name = (path or "").strip() or (expected or "").strip()
+            await conn.execute(
+                text("UPDATE test_cases SET name = :name WHERE id = :id"),
+                {"name": name, "id": case_id},
+            )
         await _ensure_columns("test_cases", {
             "replay_steps": "TEXT DEFAULT ''",
             "recorder_events": "TEXT DEFAULT ''",
