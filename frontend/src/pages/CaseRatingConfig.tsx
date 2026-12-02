@@ -59,6 +59,7 @@ function ConfigDrawer({ item, ruleSets, onClose, onSaved }: { item: CaseRow; rul
   const qc = useQueryClient()
   const [ruleSetId, setRuleSetId] = useState(item.rule_set_id || '')
   const [selectedLevels, setSelectedLevels] = useState<Record<string, string>>({})
+  const [selectedFunctionNames, setSelectedFunctionNames] = useState<Record<string, string>>({})
   const [search, setSearch] = useState('')
   const [scenario, setScenario] = useState('')
   const [page, setPage] = useState(1)
@@ -71,8 +72,13 @@ function ConfigDrawer({ item, ruleSets, onClose, onSaved }: { item: CaseRow; rul
   useEffect(() => {
     if (existing.length) {
       const grouped: Record<string, string> = {}
-      existing.forEach((binding: any) => { grouped[binding.function_id] = binding.level_code })
+      const names: Record<string, string> = {}
+      existing.forEach((binding: any) => {
+        grouped[binding.function_id] = binding.level_code
+        names[binding.function_id] = binding.function_name
+      })
       setSelectedLevels(grouped)
+      setSelectedFunctionNames(names)
     }
   }, [existing])
   const currentRule = ruleSets.find(r => r.id === ruleSetId) || (item.rule_set_id === ruleSetId && item.rule_content_id ? { id: ruleSetId, name: item.rule_set_name || '当前关联规则集', status: item.rule_set_status || 'inactive', content_id: item.rule_content_id } : undefined)
@@ -102,8 +108,14 @@ function ConfigDrawer({ item, ruleSets, onClose, onSaved }: { item: CaseRow; rul
   const toggleLevel = (functionId: string, levelCode: string) => {
     setSelectedLevels(current => {
       const next = { ...current }
-      if (next[functionId] === levelCode) delete next[functionId]
-      else next[functionId] = levelCode
+      if (next[functionId] === levelCode) {
+        delete next[functionId]
+        setSelectedFunctionNames(names => { const copy = { ...names }; delete copy[functionId]; return copy })
+      } else {
+        next[functionId] = levelCode
+        const functionName = functions.find(fn => fn.id === functionId)?.name
+        if (functionName) setSelectedFunctionNames(names => ({ ...names, [functionId]: functionName }))
+      }
       return next
     })
   }
@@ -122,7 +134,7 @@ function ConfigDrawer({ item, ruleSets, onClose, onSaved }: { item: CaseRow; rul
     <aside className="fixed inset-y-0 right-0 z-[60] flex w-full max-w-[700px] flex-col border-l border-slate-200 bg-white shadow-2xl">
       <header className="flex items-start justify-between border-b border-slate-200/80 bg-slate-50/60 px-6 py-5"><div className="min-w-0"><p className="text-xs font-medium tracking-wide text-slate-500">测试用例评分配置</p><h2 className="mt-1.5 truncate text-xl font-semibold tracking-tight text-slate-900">{item.name}</h2><div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500"><span className="truncate">所属套件：{item.suite_name}</span><span className="truncate">执行目标：{item.path}</span></div></div><button onClick={onClose} aria-label="关闭配置" className="ml-4 rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700">✕</button></header>
       <div className="flex-1 space-y-6 overflow-y-auto bg-slate-50/40 px-6 py-5">
-        <section className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-sm shadow-slate-200/30"><div className="mb-3 flex items-center gap-2.5"><span className="flex h-6 w-6 items-center justify-center rounded-md bg-blue-50 text-xs font-semibold text-blue-700">01</span><label className="text-sm font-semibold text-slate-800">评分规则集</label></div><select value={ruleSetId} onChange={e => { setRuleSetId(e.target.value); setSelectedLevels({}); setPage(1); setScenario(''); setSearch('') }} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"><option value="">不配置 AI 评分</option>{ruleSets.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}{item.rule_set_id && !ruleSets.some(r => r.id === item.rule_set_id) && <option value={item.rule_set_id}>{item.rule_set_name || '当前关联规则集'}（已停用）</option>}</select>{currentRule?.status === 'inactive' && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">该规则集已停用，当前配置仅供查看；重新启用后才能修改。</p>}</section>
+        <section className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-sm shadow-slate-200/30"><div className="mb-3 flex items-center gap-2.5"><span className="flex h-6 w-6 items-center justify-center rounded-md bg-blue-50 text-xs font-semibold text-blue-700">01</span><label className="text-sm font-semibold text-slate-800">评分规则集</label></div><select value={ruleSetId} onChange={e => { setRuleSetId(e.target.value); setSelectedLevels({}); setSelectedFunctionNames({}); setPage(1); setScenario(''); setSearch('') }} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"><option value="">不配置 AI 评分</option>{ruleSets.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}{item.rule_set_id && !ruleSets.some(r => r.id === item.rule_set_id) && <option value={item.rule_set_id}>{item.rule_set_name || '当前关联规则集'}（已停用）</option>}</select>{currentRule?.status === 'inactive' && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">该规则集已停用，当前配置仅供查看；重新启用后才能修改。</p>}</section>
         {ruleSetId && canEdit && <section className="space-y-3">
           <div className="flex items-center justify-between"><div className="flex items-center gap-2.5"><span className="flex h-6 w-6 items-center justify-center rounded-md bg-blue-50 text-xs font-semibold text-blue-700">02</span><h3 className="text-sm font-semibold text-slate-800">选择评分指标</h3></div><span className="text-xs text-slate-400">先选功能，再选 L2 / L3</span></div>
           <input value={search} onChange={e => { setSearch(e.target.value); setPage(1) }} placeholder="搜索功能名称…" className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"/>
@@ -152,14 +164,14 @@ function ConfigDrawer({ item, ruleSets, onClose, onSaved }: { item: CaseRow; rul
           <div className="flex items-center justify-between border-t border-slate-200 pt-3"><span className="text-xs text-slate-500">显示第 {functionPage?.total ? (page - 1) * 10 + 1 : 0}–{Math.min(page * 10, functionPage?.total || 0)} 项，共 {functionPage?.total || 0} 项</span><div className="flex items-center gap-2"><button disabled={page <= 1} onClick={() => setPage(v => v - 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 disabled:opacity-40">上一页</button><span className="text-xs tabular-nums text-slate-500">{page} / {totalPages}</span><button disabled={page >= totalPages} onClick={() => setPage(v => v + 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 disabled:opacity-40">下一页</button></div></div>
         </section>}
         {ruleSetId && !canEdit && <section className="space-y-2"><h3 className="text-sm font-semibold text-slate-800">当前关联规则（只读）</h3>{bindingLoading && <p className="text-xs text-slate-400">正在读取当前配置…</p>}{savedGroups.map(([key, group]: any) => <div key={key} className="flex items-center justify-between rounded-lg border border-slate-200 bg-white p-3"><span className="text-sm">{group.function_name} · {group.level_code}</span><span className="text-xs text-slate-500">{group.count} 个指标</span></div>)}</section>}
-        {chosenCount > 0 && <div className="rounded-lg border border-blue-100 bg-blue-50/70 px-3.5 py-3"><div className="flex items-center justify-between"><span className="text-xs font-semibold text-blue-900">已选择 {chosenCount} 个功能</span><button onClick={() => setSelectedLevels({})} className="text-xs text-blue-700 hover:text-blue-900">清空选择</button></div><div className="mt-2 flex flex-wrap gap-1.5">{Object.entries(selectedLevels).map(([functionId, levelCode]) => {
+        {chosenCount > 0 && <div className="rounded-lg border border-blue-100 bg-blue-50/70 px-3.5 py-3"><div className="flex items-center justify-between"><span className="text-xs font-semibold text-blue-900">已选择 {chosenCount} 个功能</span><button onClick={() => { setSelectedLevels({}); setSelectedFunctionNames({}) }} className="text-xs text-blue-700 hover:text-blue-900">清空选择</button></div><div className="mt-2 flex flex-wrap gap-1.5">{Object.entries(selectedLevels).map(([functionId, levelCode]) => {
           const fn = functions.find(x => x.id === functionId)
-          return <span key={functionId} className="rounded-md border border-blue-100 bg-white px-2 py-1 text-xs text-blue-800">{fn?.name || existing.find((x: any) => x.function_id === functionId)?.function_name || '已选功能'} · {levelCode}</span>
+          return <span key={functionId} className="rounded-md border border-blue-100 bg-white px-2 py-1 text-xs text-blue-800">{selectedFunctionNames[functionId] || fn?.name || '已选功能'} · {levelCode}</span>
         })}</div></div>}
         {save.isError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{(save.error as any)?.response?.data?.detail || '保存失败，请稍后重试。'}</p>}
         {bindingLoading && <p className="text-xs text-slate-400">正在读取当前配置…</p>}
       </div>
-      <footer className="flex items-center justify-between border-t border-slate-200/80 bg-white px-6 py-4 shadow-[0_-4px_16px_rgba(15,23,42,0.035)]"><button onClick={() => { setRuleSetId(''); setSelectedLevels({}) }} className="text-sm text-slate-500 hover:text-rose-600">清除配置</button><div className="flex gap-2"><button onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-600">取消</button><button onClick={() => save.mutate()} disabled={save.isPending || (!!ruleSetId && (!currentRule?.content_id || !canEdit))} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{save.isPending ? '保存中…' : '保存配置'}</button></div></footer>
+      <footer className="flex items-center justify-between border-t border-slate-200/80 bg-white px-6 py-4 shadow-[0_-4px_16px_rgba(15,23,42,0.035)]"><button onClick={() => { setRuleSetId(''); setSelectedLevels({}); setSelectedFunctionNames({}) }} className="text-sm text-slate-500 hover:text-rose-600">清除配置</button><div className="flex gap-2"><button onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-600">取消</button><button onClick={() => save.mutate()} disabled={save.isPending || (!!ruleSetId && (!currentRule?.content_id || !canEdit))} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{save.isPending ? '保存中…' : '保存配置'}</button></div></footer>
     </aside>
     {detail && <RuleDetail {...detail} onClose={() => setDetail(null)} />}
   </>
