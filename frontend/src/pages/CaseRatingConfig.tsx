@@ -9,33 +9,7 @@ type CaseRow = {
   rule_set_status: string | null; indicator_id: string | null; scenario_name: string | null
   function_name: string | null; level_code: string | null; indicator_name: string | null; enabled: boolean
 }
-type Grade = { code: string; min_score: number; max_score: number; criteria: string }
-type Dimension = { id: string; name: string; description: string; weight_percent: number; score_min: number; score_max: number; grades: Grade[] }
-type Indicator = { id: string; level_code: string; name: string; description: string; dimensions: Dimension[] }
-type RuleContent = { id: string; functions: { id: string; name: string; scenario_name: string; indicators: Indicator[] }[] }
-type IndicatorDetail = Indicator & { function_name: string; scenario_name: string; weight_total: number }
 const PAGE_SIZE = 20
-
-function RuleDetail({ contentId, indicatorId, heading, onClose }: { contentId: string; indicatorId: string; heading: string; onClose: () => void }) {
-  const query = useQuery({
-    queryKey: ['case-rating-indicator-detail', contentId, indicatorId],
-    queryFn: () => api.get<IndicatorDetail>(`/ratings/content/${contentId}/indicators/${indicatorId}`).then(r => r.data),
-  })
-  const data = query.data
-  return <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/35 p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-    <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-      <header className="flex items-start justify-between border-b border-slate-100 px-6 py-4"><div><p className="text-xs text-slate-400">{heading}</p><h3 className="mt-1 text-lg font-semibold text-slate-900">评分规则详情</h3></div><button onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm text-slate-500 hover:bg-slate-100">关闭</button></header>
-      <div className="overflow-y-auto p-6">
-        {query.isLoading && <p className="text-sm text-slate-500">正在读取规则详情…</p>}
-        {query.isError && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">无法读取评分规则详情。</p>}
-        {data && <div className="space-y-5">
-          <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-4"><p className="text-xs text-slate-500">{data.scenario_name} / {data.function_name} / {data.level_code}</p><h4 className="mt-1 font-semibold text-slate-900">{data.name}</h4>{data.description && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">{data.description}</p>}<p className="mt-2 text-xs text-slate-500">{data.dimensions.length} 个评分维度 · 权重合计 {data.weight_total}%</p></div>
-          {data.dimensions.map((dim, index) => <section key={dim.id} className="rounded-xl border border-slate-200 p-4"><div className="flex items-center justify-between gap-2"><h5 className="font-semibold text-slate-800">{index + 1}. {dim.name}</h5><span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs text-slate-600">权重 {dim.weight_percent}%</span></div>{dim.description && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">{dim.description}</p>}<div className="mt-3 overflow-hidden rounded-lg border border-slate-200"><div className="grid grid-cols-[90px_100px_1fr] gap-3 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500"><span>等级</span><span>分数区间</span><span>评分标准</span></div>{dim.grades.map(g => <div key={g.code} className="grid grid-cols-[90px_100px_1fr] gap-3 border-t border-slate-100 px-3 py-3 text-sm"><span className="font-medium text-slate-800">{g.code}</span><span className="tabular-nums text-slate-600">{g.min_score}-{g.max_score}</span><span className="whitespace-pre-wrap text-slate-600">{g.criteria}</span></div>)}</div></section>)}
-        </div>}
-      </div>
-    </div>
-  </div>
-}
 
 type FunctionRow = {
   id: string; name: string; scenario_code: string; scenario_name: string;
@@ -64,7 +38,6 @@ function ConfigDrawer({ item, ruleSets, onClose, onSaved }: { item: CaseRow; rul
   const [scenario, setScenario] = useState('')
   const [page, setPage] = useState(1)
   const [expanded, setExpanded] = useState<string[]>([])
-  const [detail, setDetail] = useState<{ contentId: string; indicatorId: string; heading: string } | null>(null)
   const { data: existing = [], isLoading: bindingLoading } = useQuery({
     queryKey: ['case-rating-binding', item.id],
     queryFn: () => api.get<any[]>(`/ratings/test-cases/${item.id}/bindings`).then(r => r.data),
@@ -89,7 +62,7 @@ function ConfigDrawer({ item, ruleSets, onClose, onSaved }: { item: CaseRow; rul
       params: { q: search, scenario_code: scenario, page, page_size: 10 },
     }).then(r => r.data),
     enabled: !!currentRule?.content_id,
-    keepPreviousData: true,
+    placeholderData: previousData => previousData,
   })
   const functionPage = functionQuery.data
   const functions = functionPage?.items || []
@@ -173,7 +146,6 @@ function ConfigDrawer({ item, ruleSets, onClose, onSaved }: { item: CaseRow; rul
       </div>
       <footer className="flex items-center justify-between border-t border-slate-200/80 bg-white px-6 py-4 shadow-[0_-4px_16px_rgba(15,23,42,0.035)]"><button onClick={() => { setRuleSetId(''); setSelectedLevels({}); setSelectedFunctionNames({}) }} className="text-sm text-slate-500 hover:text-rose-600">清除配置</button><div className="flex gap-2"><button onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-600">取消</button><button onClick={() => save.mutate()} disabled={save.isPending || (!!ruleSetId && (!currentRule?.content_id || !canEdit))} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{save.isPending ? '保存中…' : '保存配置'}</button></div></footer>
     </aside>
-    {detail && <RuleDetail {...detail} onClose={() => setDetail(null)} />}
   </>
 }
 
