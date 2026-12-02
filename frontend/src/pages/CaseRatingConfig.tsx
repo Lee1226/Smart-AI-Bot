@@ -20,6 +20,7 @@ type FunctionRow = {
 type FunctionPage = {
   items: FunctionRow[];
   scenario_counts: Record<string, number>;
+  all_count: number;
   page: number; page_size: number; total: number;
 }
 const SCENARIOS = [
@@ -80,18 +81,19 @@ function ConfigDrawer({ item, ruleSets, onClose, onSaved }: { item: CaseRow; rul
     },
   })
   const toggleLevel = (functionId: string, levelCode: string) => {
+    const removing = selectedLevels[functionId] === levelCode
     setSelectedLevels(current => {
       const next = { ...current }
-      if (next[functionId] === levelCode) {
-        delete next[functionId]
-        setSelectedFunctionNames(names => { const copy = { ...names }; delete copy[functionId]; return copy })
-      } else {
-        next[functionId] = levelCode
-        const functionName = functions.find(fn => fn.id === functionId)?.name
-        if (functionName) setSelectedFunctionNames(names => ({ ...names, [functionId]: functionName }))
-      }
+      if (removing) delete next[functionId]
+      else next[functionId] = levelCode
       return next
     })
+    if (removing) {
+      setSelectedFunctionNames(names => { const copy = { ...names }; delete copy[functionId]; return copy })
+    } else {
+      const functionName = functions.find(fn => fn.id === functionId)?.name
+      if (functionName) setSelectedFunctionNames(names => ({ ...names, [functionId]: functionName }))
+    }
   }
   const toggleExpanded = (functionId: string) => setExpanded(current =>
     current.includes(functionId) ? current.filter(id => id !== functionId) : [...current, functionId]
@@ -113,7 +115,7 @@ function ConfigDrawer({ item, ruleSets, onClose, onSaved }: { item: CaseRow; rul
           <div className="flex items-center justify-between"><div className="flex items-center gap-2.5"><span className="flex h-6 w-6 items-center justify-center rounded-md bg-blue-50 text-xs font-semibold text-blue-700">02</span><h3 className="text-sm font-semibold text-slate-800">选择评分指标</h3></div><span className="text-xs text-slate-400">先选功能，再选 L2 / L3</span></div>
           <input value={search} onChange={e => { setSearch(e.target.value); setPage(1) }} placeholder="搜索功能名称…" className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"/>
           <div className="flex flex-wrap gap-2">
-            <button onClick={() => { setScenario(''); setPage(1) }} className={`rounded-full border px-3 py-1.5 text-xs font-medium ${!scenario ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>全部 ({functionPage?.total ?? '—'})</button>
+            <button onClick={() => { setScenario(''); setPage(1) }} className={`rounded-full border px-3 py-1.5 text-xs font-medium ${!scenario ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>全部 ({functionPage?.all_count ?? '—'})</button>
             {SCENARIOS.map(s => <button key={s.code} onClick={() => { setScenario(s.code); setPage(1) }} className={`rounded-full border px-3 py-1.5 text-xs font-medium ${scenario === s.code ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>{s.label} ({functionPage?.scenario_counts?.[s.code] ?? 0})</button>)}
           </div>
           <div className="flex items-center justify-between"><h4 className="text-sm font-semibold text-slate-800">功能列表</h4><span className="text-xs text-slate-400">共 {functionPage?.total ?? 0} 个功能</span></div>
