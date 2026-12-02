@@ -1021,6 +1021,27 @@ async def list_rating_config_cases(
         .order_by(TestSuite.created_at.desc(), TestCase.order, TestCase.id)
         .offset((page - 1) * page_size).limit(page_size)
     )).all()
+    page_case_ids = [case.id for case, *_ in rows]
+    selections_by_case = {}
+    if page_case_ids:
+        selection_rows = (await db.execute(
+            select(TestCaseRatingBinding.test_case_id, RatingFunction.name,
+                   RatingIndicator.level_code)
+            .join(RatingIndicator, TestCaseRatingBinding.indicator_id == RatingIndicator.id)
+            .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+            .where(
+                TestCaseRatingBinding.account_id == account_id,
+                TestCaseRatingBinding.test_case_id.in_(page_case_ids),
+                TestCaseRatingBinding.enabled.is_(True),
+            )
+            .order_by(RatingFunction.scenario_code, RatingFunction.sort_order,
+                      RatingFunction.name, RatingIndicator.level_code)
+        )).all()
+        for case_id, function_name, level_code in selection_rows:
+            selections_by_case.setdefault(case_id, [])
+            label = f"{function_name} · {level_code}"
+            if label not in selections_by_case[case_id]:
+                selections_by_case[case_id].append(label)
     return {
         "items": [{
             "id": case.id, "suite_id": suite.id, "suite_name": suite.name,
@@ -1037,6 +1058,7 @@ async def list_rating_config_cases(
             "function_name": function.name if function else None,
             "level_code": indicator.level_code if indicator else None,
             "indicator_name": indicator.name if indicator else None,
+            "rating_selections": selections_by_case.get(case.id, []),
             "enabled": binding.enabled if binding else False,
         } for case, suite, binding, indicator, function, content, rule_set in rows],
         "page": page, "page_size": page_size, "total": total,
