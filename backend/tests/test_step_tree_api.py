@@ -1,4 +1,5 @@
 """Async tests for the step-tree model + node API."""
+import json
 import pytest
 import pytest_asyncio
 from sqlalchemy import select
@@ -267,3 +268,90 @@ async def test_copy_chain_into_suite(client, session):
     assert login["parent_id"] == root.id and login["suite_id"] == dst.id
     voice = next(n for n in nodes if n["action"] == "语音")
     assert voice["expected"] == "进入语音页" and voice["parent_id"] == login["id"]
+
+
+
+@pytest.mark.asyncio
+async def test_duplicate_suite_expands_live_links_into_independent_snapshot(client, session):
+    from db.models import ExecutionPlan
+
+    external = TestSuite(account_id="fixture-account", name="external", source_format="manual")
+    source = TestSuite(account_id="fixture-account", name="source", source_format="manual")
+    session.add_all([external, source])
+    await session.flush()
+
+    ext_root = StepNode(
+        account_id="fixture-account", suite_id=external.id,
+        parent_id=None, action="打开应用", order=0,
+    )
+    session.add(ext_root)
+    await session.flush()
+    ext_target = StepNode(
+        account_id="fixture-account", suite_id=external.id,
+        parent_id=ext_root.id, action="进入语音页", expected="语音页显示",
+        order=0,
+    )
+    session.add(ext_target)
+    await session.flush()
+
+    link = StepNode(
+        account_id="fixture-account", suite_id=source.id,
+        parent_id=None, action="复用语音流程", order=0, ref_id=ext_target.id,
+    )
+    session.add(link)
+    await session.flush()
+    link_child = StepNode(
+        account_id="fixture-account", suite_id=source.id,
+        parent_id=link.id, action="开始识别", expected="识别成功", order=0,
+    )
+    session.add(link_child)
+    case = TestCase(
+        account_id="fixture-account", suite_id=source.id, name="语音测试",
+        path="语音测试路径", expected="最终成功", order=0,
+    )
+    session.add(case)
+    await session.flush()
+    plan = ExecutionPlan(
+        account_id="fixture-account", suite_id=source.id, test_case_id=case.id,
+        version=3, status="published", source="recorded", platform="android",
+        app_package="com.example.app",
+        metadata_json='{"source_case_id":"' + case.id + '"}',
+        steps_json='[{"step_id":"s1","node_id":"' + link.id + '"}]',
+        warnings_json="[]", validated_run_id="old-run",
+    )
+    session.add(plan)
+    await session.commit()
+
+    response = await client.post(
+        f"/api/suites/{source.id}/duplicate",
+        json={"name": "source copy"},
+    )
+    assert response.status_code == 201, response.text
+    duplicate_id = response.json()["id"]
+
+    copied_nodes = (await session.execute(
+        select(StepNode).where(StepNode.suite_id == duplicate_id).order_by(StepNode.order)
+    )).scalars().all()
+    assert [node.action for node in copied_nodes] == ["打开应用", "进入语音页", "开始识别"]
+    assert all(node.ref_id is None for node in copied_nodes)
+    copied_target = next(node for node in copied_nodes if node.action == "进入语音页")
+    copied_child = next(node for node in copied_nodes if node.action == "开始识别")
+    assert copied_target.expected == "语音页显示"
+    assert copied_child.parent_id == copied_target.id
+    assert copied_target.id != ext_target.id
+
+    copied_case = (await session.execute(
+        select(TestCase).where(TestCase.suite_id == duplicate_id)
+    )).scalar_one()
+    assert copied_case.id != case.id
+    copied_plan = (await session.execute(
+        select(ExecutionPlan).where(ExecutionPlan.suite_id == duplicate_id)
+    )).scalar_one()
+    assert copied_plan.status == "draft"
+    assert copied_plan.version == 1
+    assert copied_plan.validated_run_id == ""
+    assert copied_plan.test_case_id == copied_case.id
+    assert json.loads(copied_plan.metadata_json)["source_case_id"] == copied_case.id
+    assert json.loads(copied_plan.steps_json)[0]["node_id"] == next(
+        node.id for node in copied_nodes if node.action == "打开应用"
+    )
