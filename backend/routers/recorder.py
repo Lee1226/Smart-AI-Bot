@@ -801,6 +801,7 @@ async def save_recording(req: SaveRequest, request: Request):
 
         case = TestCase(
             suite_id=suite.id,
+            name=case_name or path,
             path=path,
             expected=req.expected.strip(),
             order=0,
