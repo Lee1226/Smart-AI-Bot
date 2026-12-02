@@ -81,20 +81,25 @@ function ConfigDrawer({ item, ruleSets, onClose, onSaved }: { item: CaseRow; rul
     },
   })
   const toggleLevel = (functionId: string, levelCode: string) => {
-    const removing = selectedLevels[functionId] === levelCode
-    if (removing) {
+    const alreadySelected = selectedLevels[functionId] === levelCode
+    const hasLegacyMultiple = Object.keys(selectedLevels).length > 1
+    if (alreadySelected && !hasLegacyMultiple) {
       setSelectedLevels({})
       setSelectedFunctionNames({})
       return
     }
+    // If older data contains multiple functions, choosing any one explicitly
+    // normalizes the draft to that single function/level.
     setSelectedLevels({ [functionId]: levelCode })
     const functionName = functions.find(fn => fn.id === functionId)?.name
-    setSelectedFunctionNames(functionName ? { [functionId]: functionName } : {})
+    const knownName = functionName || selectedFunctionNames[functionId]
+    setSelectedFunctionNames(knownName ? { [functionId]: knownName } : {})
   }
   const toggleExpanded = (functionId: string) => setExpanded(current =>
     current.includes(functionId) ? current.filter(id => id !== functionId) : [...current, functionId]
   )
   const chosenCount = Object.keys(selectedLevels).length
+  const selectedDraftCount = chosenCount
   const savedGroups = Object.entries(existing.reduce((acc: Record<string, any>, binding: any) => {
     const key = binding.function_id
     if (!acc[key]) acc[key] = { function_id: key, function_name: binding.function_name, scenario_name: binding.scenario_name, level_code: binding.level_code, count: 0 }
@@ -161,7 +166,7 @@ function ConfigDrawer({ item, ruleSets, onClose, onSaved }: { item: CaseRow; rul
         {save.isError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{(save.error as any)?.response?.data?.detail || '保存失败，请稍后重试。'}</p>}
         {bindingLoading && <p className="text-xs text-slate-400">正在读取当前配置…</p>}
       </div>
-      <footer className="flex items-center justify-between border-t border-slate-200/80 bg-white px-6 py-4 shadow-[0_-4px_16px_rgba(15,23,42,0.035)]"><button onClick={() => { setRuleSetId(''); setSelectedLevels({}); setSelectedFunctionNames({}) }} className="text-sm text-slate-500 hover:text-rose-600">清除配置</button><div className="flex gap-2"><button onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-600">取消</button><button onClick={() => save.mutate()} disabled={save.isPending || (!!ruleSetId && (!currentRule?.content_id || !canEdit))} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{save.isPending ? '保存中…' : '保存配置'}</button></div></footer>
+      <footer className="flex items-center justify-between border-t border-slate-200/80 bg-white px-6 py-4 shadow-[0_-4px_16px_rgba(15,23,42,0.035)]"><button onClick={() => { setRuleSetId(''); setSelectedLevels({}); setSelectedFunctionNames({}) }} className="text-sm text-slate-500 hover:text-rose-600">清除配置</button><div className="flex gap-2"><button onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-600">取消</button><button onClick={() => save.mutate()} disabled={save.isPending || (!!ruleSetId && (!currentRule?.content_id || !canEdit)) || selectedDraftCount > 1} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{save.isPending ? '保存中…' : '保存配置'}</button></div></footer>
     </aside>
   </>
 }
