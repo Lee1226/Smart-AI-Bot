@@ -16,6 +16,7 @@ class DraftModel(BaseModel):
 
 class SourceCase(DraftModel):
     id: str = Field(min_length=1, max_length=80)
+    name: str = Field(default="", max_length=500)
     path: str = Field(max_length=5000)
     expected: str = Field(max_length=5000)
     steps: list[dict[str, str]] = Field(default_factory=list, max_length=100)
@@ -55,7 +56,8 @@ class ImportDraft(Organization):
 def source_cases(cases: list[TestCaseData]) -> list[SourceCase]:
     if not cases or len(cases) > 100:
         raise ValueError("AI 整理支持 1–100 条原始用例，请拆分较大的文件")
-    return [SourceCase(id=f"source-{i + 1}", path=c.path, expected=c.expected,
+    return [SourceCase(id=f"source-{i + 1}", name=c.name or c.expected or c.path,
+                       path=c.path, expected=c.expected,
                        steps=[{"action": s.action, "expected": s.expected} for s in c.steps])
             for i, c in enumerate(cases)]
 
