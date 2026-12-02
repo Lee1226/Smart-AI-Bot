@@ -445,12 +445,38 @@ async def search_content_functions(
     if q.strip():
         query = query.where(RatingFunction.name.ilike(f"%{q.strip()}%"))
     total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
-    functions = (await db.execute(query.order_by(RatingFunction.sort_order, RatingFunction.name)
-        .offset((page - 1) * page_size).limit(page_size))).scalars().all()
-    return {"items": [{"id": item.id, "name": item.name, "scenario_code": item.scenario_code,
-        "scenario_name": SCENARIO_LABELS[item.scenario_code], "description": item.description,
-        "sort_order": item.sort_order} for item in functions],
-        "page": page, "page_size": page_size, "total": total}
+    scenario_rows = (await db.execute(
+        select(RatingFunction.scenario_code, func.count(RatingFunction.id))
+        .where(RatingFunction.id.in_(query.with_only_columns(RatingFunction.id).subquery()))
+        .group_by(RatingFunction.scenario_code)
+    )).all()
+    scenario_counts = {code: count for code, count in scenario_rows}
+    functions = (await db.execute(query.order_by(
+        RatingFunction.scenario_code, RatingFunction.sort_order, RatingFunction.name, RatingFunction.id
+    ).offset((page - 1) * page_size).limit(page_size))).scalars().all()
+    level_rows = []
+    if functions:
+        level_rows = (await db.execute(
+            select(RatingIndicator.function_id, RatingIndicator.level_code,
+                   func.count(RatingIndicator.id))
+            .where(RatingIndicator.function_id.in_([item.id for item in functions]))
+            .group_by(RatingIndicator.function_id, RatingIndicator.level_code)
+            .order_by(RatingIndicator.level_code)
+        )).all()
+    levels_by_function = {}
+    for function_id, level_code, indicator_count in level_rows:
+        levels_by_function.setdefault(function_id, []).append({
+            "level_code": level_code, "indicator_count": indicator_count,
+        })
+    return {
+        "items": [{
+            "id": item.id, "name": item.name, "scenario_code": item.scenario_code,
+            "scenario_name": SCENARIO_LABELS[item.scenario_code], "description": item.description,
+            "sort_order": item.sort_order, "levels": levels_by_function.get(item.id, []),
+        } for item in functions],
+        "scenario_counts": scenario_counts,
+        "page": page, "page_size": page_size, "total": total,
+    }
 
 
 @router.get("/content/{content_id}/indicators")
@@ -1013,8 +1039,8 @@ async def list_rating_config_cases(
 
 class BindingInput(BaseModel):
     rule_content_id: str
-    indicator_id: str
-    is_primary: bool = False
+    function_id: str
+    level_code: str = Field(min_length=1, max_length=32)
     enabled: bool = True
 
 
@@ -1035,8 +1061,9 @@ async def list_case_bindings(test_case_id: str, request: Request, db: AsyncSessi
     )).all()
     return [{
         "id": binding.id, "rule_content_id": binding.rule_content_id,
-        "indicator_id": binding.indicator_id, "is_primary": binding.is_primary,
-        "enabled": binding.enabled, "scenario_code": function.scenario_code,
+        "indicator_id": binding.indicator_id, "function_id": function.id,
+        "is_primary": binding.is_primary, "enabled": binding.enabled,
+        "scenario_code": function.scenario_code,
         "scenario_name": SCENARIO_LABELS[function.scenario_code],
         "function_name": function.name, "level_code": indicator.level_code,
         "indicator_name": indicator.name,
@@ -1046,6 +1073,7 @@ async def list_case_bindings(test_case_id: str, request: Request, db: AsyncSessi
 @router.put("/test-cases/{test_case_id}/bindings")
 async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
                                 request: Request, db: AsyncSession = Depends(get_db)):
+    """Bind whole function-level groups; each group expands to all its indicators."""
     require_role(request, "owner", "admin")
     account_id = require_account_id(request)
     case = (await db.execute(select(TestCase).join(TestSuite).where(
@@ -1053,31 +1081,42 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
     ))).scalar_one_or_none()
     if not case:
         raise HTTPException(404, "测试用例不存在")
-    if len(bindings) > 1:
-        raise HTTPException(422, "一个测试用例只能配置一个评分指标，请在不同等级之间二选一")
     if len({b.rule_content_id for b in bindings}) > 1:
-        raise HTTPException(422, "同一个用例的评分指标必须来自同一个规则集")
-    if sum(1 for b in bindings if b.is_primary) > 1:
-        raise HTTPException(422, "一个用例最多只能有一个主评分指标")
+        raise HTTPException(422, "同一个用例的功能等级必须来自同一个评分规则集")
+    group_keys = [(b.function_id, b.level_code.strip()) for b in bindings]
+    if len(set(group_keys)) != len(group_keys):
+        raise HTTPException(422, "同一个功能等级不能重复配置")
+    expanded_rows = []
     for binding in bindings:
         content = await _owned_content(db, account_id, binding.rule_content_id)
         rule_set = await _owned_rule_set(db, account_id, content.rule_set_id)
         if rule_set.status != "active":
             raise HTTPException(422, "已停用的评分规则集不能新增或修改用例关联；历史关联不受影响")
-        indicator = (await db.execute(select(RatingIndicator).join(RatingFunction).where(
-            RatingIndicator.id == binding.indicator_id,
-            RatingFunction.content_id == content.id
+        function = (await db.execute(select(RatingFunction).where(
+            RatingFunction.id == binding.function_id,
+            RatingFunction.content_id == content.id,
         ))).scalar_one_or_none()
-        if not indicator:
-            raise HTTPException(422, "评分指标不属于指定的评分规则集")
+        if not function:
+            raise HTTPException(422, "所选功能不属于指定的评分规则集")
+        indicators = (await db.execute(select(RatingIndicator).where(
+            RatingIndicator.function_id == function.id,
+            RatingIndicator.level_code == binding.level_code.strip(),
+        ).order_by(RatingIndicator.sort_order, RatingIndicator.name))).scalars().all()
+        if not indicators:
+            raise HTTPException(422, f"功能「{function.name}」没有配置等级「{binding.level_code}」的评分指标")
+        expanded_rows.extend(
+            TestCaseRatingBinding(
+                account_id=account_id, test_case_id=case.id,
+                rule_content_id=content.id, indicator_id=indicator.id,
+                is_primary=False, enabled=binding.enabled,
+            )
+            for indicator in indicators
+        )
     await db.execute(delete(TestCaseRatingBinding).where(
         TestCaseRatingBinding.account_id == account_id,
         TestCaseRatingBinding.test_case_id == case.id
     ))
-    rows = [TestCaseRatingBinding(account_id=account_id, test_case_id=case.id,
-                                  rule_content_id=b.rule_content_id, indicator_id=b.indicator_id,
-                                  is_primary=b.is_primary, enabled=b.enabled) for b in bindings]
-    db.add_all(rows)
+    db.add_all(expanded_rows)
     await db.commit()
     saved = (await db.execute(
         select(TestCaseRatingBinding, RatingIndicator, RatingFunction)
@@ -1085,11 +1124,14 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
         .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
         .where(TestCaseRatingBinding.account_id == account_id,
                TestCaseRatingBinding.test_case_id == case.id)
+        .order_by(RatingFunction.scenario_code, RatingFunction.sort_order,
+                  RatingFunction.name, RatingIndicator.level_code, RatingIndicator.sort_order)
     )).all()
     return [{
         "id": binding.id, "rule_content_id": binding.rule_content_id,
-        "indicator_id": binding.indicator_id, "is_primary": binding.is_primary,
-        "enabled": binding.enabled, "scenario_code": function.scenario_code,
+        "indicator_id": binding.indicator_id, "function_id": function.id,
+        "is_primary": binding.is_primary, "enabled": binding.enabled,
+        "scenario_code": function.scenario_code,
         "scenario_name": SCENARIO_LABELS[function.scenario_code],
         "function_name": function.name, "level_code": indicator.level_code,
         "indicator_name": indicator.name,
