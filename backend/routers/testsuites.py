@@ -54,6 +54,7 @@ class SuiteListPage(BaseModel):
 class CaseOut(BaseModel):
     id: str
     order: int
+    name: str
     path: str
     expected: str
     parameters: str = ""
@@ -63,6 +64,7 @@ class CaseOut(BaseModel):
 
 
 class CaseIn(BaseModel):
+    name: Optional[str] = None
     path: str
     expected: str = ""
     parameters: str = ""  # JSON array: [{"key": "val"}, ...]
@@ -262,6 +264,7 @@ async def upload_suite(
             )
         db.add(TestCase(
             suite_id=suite.id,
+            name=c.name or c.expected or c.path,
             path=c.path,
             expected=c.expected,
             order=i,
@@ -387,6 +390,7 @@ async def duplicate_suite(
     for case in source_cases:
         copied_case = TestCase(
             suite_id=duplicate.id,
+            name=case.name or case.path or case.expected,
             path=case.path,
             expected=case.expected or "",
             order=case.order,
@@ -491,7 +495,8 @@ async def list_cases(suite_id: str, db: AsyncSession = Depends(get_db)):
     cases = result.scalars().all()
     return [
         CaseOut(
-            id=c.id, order=c.order, path=c.path, expected=c.expected,
+            id=c.id, order=c.order, name=c.name or c.path or c.expected,
+            path=c.path, expected=c.expected,
             parameters=c.parameters or "", checkpoints=c.checkpoints or "",
             loop_task=c.loop_task,
         )
@@ -524,7 +529,8 @@ async def export_suite(suite_id: str, db: AsyncSession = Depends(get_db)):
         "tag": suite.tag or "",
         "cases": [
             {
-                "path": c.path, "expected": c.expected, "order": c.order,
+                "name": c.name or c.path or c.expected,
+                "path": c.path, "expected": c.expected,
                 "parameters": c.parameters or "", "checkpoints": c.checkpoints or "",
                 "loop_task": c.loop_task, "replay_steps": c.replay_steps or "",
                 "recorder_events": c.recorder_events or "",
@@ -602,7 +608,8 @@ async def confirm_organized_suite(body: ImportDraft, request: Request, db: Async
                                "review_notes": body.review_notes, "changes": body.changes,
                                "source_cases": [s.model_dump() for s in body.sources],
                                "organized_case": case.model_dump(), "model": body.model}, ensure_ascii=False)
-        db.add(TestCase(suite_id=suite.id, path=case.title, expected=expected(case.steps[-1]), order=order,
+        db.add(TestCase(suite_id=suite.id, name=case.title, path=case.title,
+                        expected=expected(case.steps[-1]), order=order,
                         checkpoints=json.dumps([{"action": s.action, "expected": expected(s)} for s in case.steps], ensure_ascii=False),
                         parameters=metadata, account_id=request.state.account_id))
         label = case.title
@@ -652,7 +659,7 @@ async def preview_existing_suite(suite_id: str, body: OrganizeOptions, request: 
         original = [flatten_chain(target.chain) for target in dfs_run_targets(nodes)]
     else:
         rows = (await db.execute(select(TestCase).where(TestCase.suite_id == suite_id).order_by(TestCase.order))).scalars().all()
-        original = [TestCaseData(path=row.path, expected=row.expected,
+        original = [TestCaseData(path=row.path, expected=row.expected, name=row.name or row.path or row.expected,
                     steps=[Step(**s) for s in json.loads(row.checkpoints or "[]")]) for row in rows]
     try:
         sources = source_cases(original)
@@ -686,6 +693,7 @@ async def import_suite(body: ImportSuiteBody, request: Request, db: AsyncSession
     for c in body.cases:
         db.add(TestCase(
             suite_id=suite.id,
+            name=c.get("name") or c.get("path") or c.get("expected", ""),
             path=c.get("path", ""),
             expected=c.get("expected", ""),
             order=int(c.get("order", 0) or 0),
@@ -779,7 +787,8 @@ async def add_case(suite_id: str, body: CaseIn, db: AsyncSession = Depends(get_d
     )
     max_order = res.scalar() or 0
     case = TestCase(
-        suite_id=suite_id, path=body.path, expected=body.expected,
+        suite_id=suite_id, name=(body.name or body.path or body.expected).strip(),
+        path=body.path, expected=body.expected,
         order=max_order + 1, parameters=body.parameters,
         checkpoints=body.checkpoints or "",
         loop_task=bool(body.loop_task),
@@ -789,7 +798,8 @@ async def add_case(suite_id: str, body: CaseIn, db: AsyncSession = Depends(get_d
     await db.commit()
     await db.refresh(case)
     return CaseOut(
-        id=case.id, order=case.order, path=case.path, expected=case.expected,
+        id=case.id, order=case.order, name=case.name or case.path or case.expected,
+        path=case.path, expected=case.expected,
         parameters=case.parameters or "", checkpoints=case.checkpoints or "",
         loop_task=case.loop_task,
     )
@@ -802,6 +812,8 @@ async def update_case(
     case = await db.get(TestCase, case_id)
     if not case or case.suite_id != suite_id:
         raise HTTPException(status_code=404, detail="Case not found")
+    if body.name is not None:
+        case.name = body.name.strip()
     case.path = body.path
     case.expected = body.expected
     case.parameters = body.parameters
@@ -810,7 +822,8 @@ async def update_case(
         case.loop_task = body.loop_task
     await db.commit()
     return CaseOut(
-        id=case.id, order=case.order, path=case.path, expected=case.expected,
+        id=case.id, order=case.order, name=case.name or case.path or case.expected,
+        path=case.path, expected=case.expected,
         parameters=case.parameters or "", checkpoints=case.checkpoints or "",
         loop_task=case.loop_task,
     )
