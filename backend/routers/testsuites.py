@@ -352,11 +352,11 @@ async def duplicate_suite(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Create an independent suite copy, including its current execution plan.
+    """Create a fully independent snapshot of a suite's current assets.
 
-    Execution history is intentionally not copied. Internal step-tree references
-    are remapped to the new nodes; references to reusable nodes in other suites
-    remain live links to those shared library assets.
+    Execution history and rating bindings are not copied. Live step-tree links
+    are expanded into local snapshot nodes so the duplicate never executes
+    against another suite's mutable nodes.
     """
     account_id = require_account_id(request)
     source = (await db.execute(
@@ -387,6 +387,7 @@ async def duplicate_suite(
         select(TestCase).where(TestCase.suite_id == source.id).order_by(TestCase.order)
     )).scalars().all()
     case_id_map: dict[str, str] = {}
+    copied_cases: dict[str, TestCase] = {}
     for case in source_cases:
         copied_case = TestCase(
             suite_id=duplicate.id,
@@ -405,23 +406,98 @@ async def duplicate_suite(
         db.add(copied_case)
         await db.flush()
         case_id_map[case.id] = copied_case.id
+        copied_cases[case.id] = copied_case
 
     source_nodes = (await db.execute(
         select(StepNode).where(StepNode.suite_id == source.id).order_by(StepNode.order)
     )).scalars().all()
+    all_account_nodes = (await db.execute(
+        select(StepNode)
+        .join(TestSuite, TestSuite.id == StepNode.suite_id)
+        .where(TestSuite.account_id == account_id)
+    )).scalars().all()
+    all_nodes_by_id = {node.id: node for node in all_account_nodes}
+    all_node_rows = [
+        NodeRow(
+            id=node.id, parent_id=node.parent_id, action=node.action,
+            expected=node.expected or "", order=node.order,
+        )
+        for node in all_account_nodes
+    ]
+    children_by_parent: dict[Optional[str], list[StepNode]] = {}
+    for node in source_nodes:
+        children_by_parent.setdefault(node.parent_id, []).append(node)
+    for children in children_by_parent.values():
+        children.sort(key=lambda item: item.order)
+
     node_id_map: dict[str, str] = {}
     copied_nodes: dict[str, StepNode] = {}
-    for node in source_nodes:
+
+    def expand_reference_chain(target_id: str, seen: Optional[set[str]] = None) -> list[StepNode]:
+        """Resolve a linked target to a localizable root→target snapshot chain."""
+        seen = set(seen or ())
+        chain = chain_to_node(all_node_rows, target_id)
+        expanded: list[StepNode] = []
+        for item in chain:
+            row = all_nodes_by_id.get(item.node_id)
+            if row is None:
+                continue
+            if row.ref_id:
+                if row.id in seen:
+                    continue
+                expanded.extend(expand_reference_chain(row.ref_id, seen | {row.id}))
+            else:
+                expanded.append(row)
+        return expanded
+
+    async def clone_branch(node: StepNode, new_parent_id: Optional[str], new_order: int) -> Optional[str]:
+        """Clone one node; expand live links inline and return the resulting tail ID."""
+        if node.ref_id:
+            reference_chain = expand_reference_chain(node.ref_id)
+            if not reference_chain:
+                snapshot = StepNode(
+                    suite_id=duplicate.id, parent_id=new_parent_id,
+                    action="（链接目标不存在，已保留为失效快照）", expected="",
+                    order=new_order, reversible=node.reversible,
+                    loop_task=node.loop_task, parameters=node.parameters or "",
+                    source_id=node.ref_id, ref_id=None, account_id=account_id,
+                )
+                db.add(snapshot)
+                await db.flush()
+                tail_id = snapshot.id
+            else:
+                tail_id = new_parent_id
+                for index, referenced in enumerate(reference_chain):
+                    snapshot = StepNode(
+                        suite_id=duplicate.id,
+                        parent_id=tail_id,
+                        action=referenced.action,
+                        expected=referenced.expected or "",
+                        order=new_order if index == 0 else 0,
+                        reversible=referenced.reversible,
+                        loop_task=referenced.loop_task,
+                        parameters=referenced.parameters or "",
+                        source_id=referenced.id,
+                        ref_id=None,
+                        account_id=account_id,
+                    )
+                    db.add(snapshot)
+                    await db.flush()
+                    tail_id = snapshot.id
+            for child in children_by_parent.get(node.id, []):
+                await clone_branch(child, tail_id, child.order)
+            return tail_id
+
         copied_node = StepNode(
             suite_id=duplicate.id,
-            parent_id=None,
+            parent_id=new_parent_id,
             action=node.action,
             expected=node.expected or "",
-            order=node.order,
+            order=new_order,
             reversible=node.reversible,
             loop_task=node.loop_task,
             parameters=node.parameters or "",
-            source_id=None,
+            source_id=node.source_id,
             ref_id=None,
             account_id=account_id,
         )
@@ -429,16 +505,47 @@ async def duplicate_suite(
         await db.flush()
         node_id_map[node.id] = copied_node.id
         copied_nodes[node.id] = copied_node
+        for child in children_by_parent.get(node.id, []):
+            await clone_branch(child, copied_node.id, child.order)
+        return copied_node.id
 
-    for node in source_nodes:
-        copied_node = copied_nodes[node.id]
-        copied_node.parent_id = node_id_map.get(node.parent_id) if node.parent_id else None
-        copied_node.source_id = (
-            node_id_map.get(node.source_id, node.source_id) if node.source_id else None
-        )
-        copied_node.ref_id = (
-            node_id_map.get(node.ref_id, node.ref_id) if node.ref_id else None
-        )
+    for root in children_by_parent.get(None, []):
+        await clone_branch(root, None, root.order)
+
+    # Preserve snapshot provenance for ordinary copied nodes, but remap
+    # references that point to another node within the source suite.
+    for original_id, copied_node in copied_nodes.items():
+        original = next((node for node in source_nodes if node.id == original_id), None)
+        if original and original.source_id:
+            copied_node.source_id = node_id_map.get(original.source_id, original.source_id)
+
+    id_map = {source.id: duplicate.id, **case_id_map, **node_id_map}
+
+    def remap_json_ids(raw: str) -> str:
+        if not raw:
+            return raw
+        try:
+            value = json.loads(raw)
+        except (TypeError, json.JSONDecodeError):
+            return raw
+
+        def visit(item):
+            if isinstance(item, str):
+                return id_map.get(item, item)
+            if isinstance(item, list):
+                return [visit(child) for child in item]
+            if isinstance(item, dict):
+                return {key: visit(child) for key, child in item.items()}
+            return item
+
+        return json.dumps(visit(value), ensure_ascii=False)
+
+    for copied_case in copied_cases.values():
+        copied_case.parameters = remap_json_ids(copied_case.parameters or "")
+        copied_case.checkpoints = remap_json_ids(copied_case.checkpoints or "")
+        copied_case.replay_steps = remap_json_ids(copied_case.replay_steps or "")
+        copied_case.recorder_events = remap_json_ids(copied_case.recorder_events or "")
+        copied_case.lifecycle_actions_json = remap_json_ids(copied_case.lifecycle_actions_json or "{}")
 
     # A suite has one current execution flow; older plan revisions are history.
     source_plan = (await db.execute(
@@ -456,9 +563,9 @@ async def duplicate_suite(
             source=source_plan.source,
             platform=source_plan.platform or "",
             app_package=source_plan.app_package or duplicate.app_package or "",
-            metadata_json=source_plan.metadata_json or "{}",
-            steps_json=source_plan.steps_json or "[]",
-            warnings_json=source_plan.warnings_json or "[]",
+            metadata_json=remap_json_ids(source_plan.metadata_json or "{}"),
+            steps_json=remap_json_ids(source_plan.steps_json or "[]"),
+            warnings_json=remap_json_ids(source_plan.warnings_json or "[]"),
             previous_plan_id=None,
             validated_run_id="",
             account_id=account_id,
