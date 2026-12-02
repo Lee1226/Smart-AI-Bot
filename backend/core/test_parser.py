@@ -50,6 +50,7 @@ class TestCaseData:
     # so the opening retrieval stays specific. The agent can still query for
     # more mid-run via the search_knowledge tool.
     retrieval_query: str = ""
+    name: str = ""  # user-facing test-case name
 
 
 def _split_step(text: str) -> Step | None:
@@ -107,10 +108,11 @@ def _walk_xmind(node: dict, ancestors: list[str], cases: list[TestCaseData]):
             cases.append(TestCaseData(
                 path=case_path,
                 expected=leaf_step.expected,
+                name=leaf_step.action,
                 steps=[leaf_step],
             ))
         else:
-            cases.append(TestCaseData(path=case_path, expected=title))
+            cases.append(TestCaseData(path=case_path, expected=title, name=title))
     else:
         # If ALL children are arrow-style leaves, fold them into ONE
         # multi-checkpoint case under the parent.  Otherwise recurse.
@@ -132,6 +134,7 @@ def _walk_xmind(node: dict, ancestors: list[str], cases: list[TestCaseData]):
             cases.append(TestCaseData(
                 path=case_path,
                 expected=steps[-1].expected if steps else "",  # type: ignore[union-attr]
+                name=title,
                 steps=[s for s in steps if s is not None],
             ))
             return
@@ -252,10 +255,11 @@ def parse_markdown(source: Union[str, Path, bytes]) -> list[TestCaseData]:
                 cases.append(TestCaseData(
                     path=path_str,
                     expected=step.expected,
+                    name=step.action,
                     steps=[step],
                 ))
             else:
-                cases.append(TestCaseData(path=path_str, expected=bullet.text))
+                cases.append(TestCaseData(path=path_str, expected=bullet.text, name=bullet.text))
             return
 
         # Has children — see if ALL children are arrow leaves; if so fold.
@@ -270,6 +274,7 @@ def parse_markdown(source: Union[str, Path, bytes]) -> list[TestCaseData]:
             cases.append(TestCaseData(
                 path=path_str,
                 expected=steps[-1].expected if steps else "",
+                name=bullet.text,
                 steps=steps,
             ))
             return
@@ -308,6 +313,7 @@ def parse_markdown(source: Union[str, Path, bytes]) -> list[TestCaseData]:
             cases.append(TestCaseData(
                 path=_join(head),
                 expected=steps[-1].expected if steps else "",
+                name=next((segment for segment in reversed(head) if segment), ""),
                 steps=steps,
             ))
         else:
