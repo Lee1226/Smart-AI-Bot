@@ -110,8 +110,9 @@ class TestCase(Base):
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
     suite_id: Mapped[str] = mapped_column(ForeignKey("test_suites.id"))
-    path: Mapped[str] = mapped_column(Text)       # "Module > Scenario > Condition"
-    expected: Mapped[str] = mapped_column(Text, default="")   # leaf node / last segment
+    name: Mapped[str] = mapped_column(String, default="")  # user-facing test-case name
+    path: Mapped[str] = mapped_column(Text)       # AI execution target / navigation path
+    expected: Mapped[str] = mapped_column(Text, default="")   # final expected result
     order: Mapped[int] = mapped_column(Integer, default=0)
     parameters: Mapped[str] = mapped_column(Text, default="")  # JSON: [{"key":"val"}, ...] for parameterized runs
     # JSON list of {action, expected} — when non-empty the runner verifies
