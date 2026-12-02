@@ -445,9 +445,14 @@ async def search_content_functions(
     if q.strip():
         query = query.where(RatingFunction.name.ilike(f"%{q.strip()}%"))
     total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
+    # Scenario badges count the search result across all scenarios, independent
+    # of the currently selected scenario filter.
+    scenario_query = select(RatingFunction).where(RatingFunction.content_id == content.id)
+    if q.strip():
+        scenario_query = scenario_query.where(RatingFunction.name.ilike(f"%{q.strip()}%"))
     scenario_rows = (await db.execute(
         select(RatingFunction.scenario_code, func.count(RatingFunction.id))
-        .where(RatingFunction.id.in_(query.with_only_columns(RatingFunction.id).subquery()))
+        .where(RatingFunction.id.in_(scenario_query.with_only_columns(RatingFunction.id).subquery()))
         .group_by(RatingFunction.scenario_code)
     )).all()
     scenario_counts = {code: count for code, count in scenario_rows}
