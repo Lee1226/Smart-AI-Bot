@@ -158,7 +158,6 @@ export default function CaseRatingConfig() {
   const [status, setStatus] = useState('all')
   const [page, setPage] = useState(1)
   const [active, setActive] = useState<CaseRow | null>(null)
-  const [detail, setDetail] = useState<{ contentId: string; indicatorId: string; heading: string } | null>(null)
   const { data: rulePage } = useQuery({ queryKey: ['case-rating-active-rule-sets'], queryFn: () => api.get<{ items: RuleSet[] }>('/ratings/rule-sets', { params: { status: 'active', page: 1, page_size: 50 } }).then(r => r.data) })
   const rules = rulePage?.items || []
   const { data, isLoading, isError } = useQuery({
