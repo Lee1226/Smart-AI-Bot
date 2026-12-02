@@ -1109,6 +1109,8 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
     ))).scalar_one_or_none()
     if not case:
         raise HTTPException(404, "测试用例不存在")
+    if len(bindings) > 1:
+        raise HTTPException(422, "一个测试用例只能选择一个功能和一个智能等级")
     if len({b.rule_content_id for b in bindings}) > 1:
         raise HTTPException(422, "同一个用例的功能等级必须来自同一个评分规则集")
     group_keys = [(b.function_id, b.level_code.strip()) for b in bindings]
