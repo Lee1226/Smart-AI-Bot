@@ -519,126 +519,44 @@ export interface CaseResult {
   finished_at: string | null
 }
 
-// ── Step-tree nodes ───────────────────────────────────────────────────────────
+// ── Test-case step-tree nodes ─────────────────────────────────────────────────
 
 export interface StepNode {
   id: string
   suite_id: string
+  test_case_id: string
   parent_id: string | null
   action: string
   expected: string
   order: number
   reversible: boolean
   loop_task: boolean
-  ref_id?: string | null   // set on a live-link node
-  ref_path?: string        // the source flow's path (for display)
+  ref_id?: string | null
+  ref_path?: string
 }
 
-export const fetchNodes = (suiteId: string) =>
-  api.get<StepNode[]>(`/suites/${suiteId}/nodes`).then(r => r.data)
-
-export const addNode = (
-  suiteId: string,
-  data: { parent_id: string | null; action: string; expected?: string; loop_task?: boolean },
-) => api.post<StepNode>(`/suites/${suiteId}/nodes`, data).then(r => r.data)
-
-export const updateNode = (
-  suiteId: string,
-  nodeId: string,
-  data: { action?: string; expected?: string; loop_task?: boolean; reversible?: boolean },
-) => api.put<StepNode>(`/suites/${suiteId}/nodes/${nodeId}`, data).then(r => r.data)
-
-export const moveNode = (suiteId: string, nodeId: string, newParentId: string | null) =>
-  api.post<StepNode>(`/suites/${suiteId}/nodes/${nodeId}/move`, { new_parent_id: newParentId }).then(r => r.data)
-
-export const deleteNode = (suiteId: string, nodeId: string) =>
-  api.delete(`/suites/${suiteId}/nodes/${nodeId}`)
-
-export const runTree = (data: { suite_id: string; device_id: string; model_id: string; provider?: string; model?: string; max_steps: number; test_account_id?: string }) =>
+const caseNodesPath = (suiteId: string, caseId: string) => `/suites/${suiteId}/cases/${caseId}/nodes`
+export const fetchNodes = (suiteId: string, caseId: string) =>
+  api.get<StepNode[]>(caseNodesPath(suiteId, caseId)).then(r => r.data)
+export const addNode = (suiteId: string, caseId: string, data: { parent_id: string | null; action: string; expected?: string; loop_task?: boolean }) =>
+  api.post<StepNode>(caseNodesPath(suiteId, caseId), data).then(r => r.data)
+export const updateNode = (suiteId: string, caseId: string, nodeId: string, data: { action?: string; expected?: string; loop_task?: boolean; reversible?: boolean }) =>
+  api.put<StepNode>(`${caseNodesPath(suiteId, caseId)}/${nodeId}`, data).then(r => r.data)
+export const moveNode = (suiteId: string, caseId: string, nodeId: string, newParentId: string | null) =>
+  api.post<StepNode>(`${caseNodesPath(suiteId, caseId)}/${nodeId}/move`, { new_parent_id: newParentId }).then(r => r.data)
+export const deleteNode = (suiteId: string, caseId: string, nodeId: string) =>
+  api.delete(`${caseNodesPath(suiteId, caseId)}/${nodeId}`)
+export const runTree = (data: { suite_id: string; test_case_id: string; device_id: string; model_id: string; provider?: string; model?: string; max_steps: number; test_account_id?: string }) =>
   api.post<Run>('/runs/tree', data).then(r => r.data)
-
-export const runNode = (data: { suite_id: string; device_id: string; node_id: string; model_id: string; provider?: string; model?: string; max_steps: number; test_account_id?: string }) =>
+export const runNode = (data: { suite_id: string; test_case_id: string; device_id: string; node_id: string; model_id: string; provider?: string; model?: string; max_steps: number; test_account_id?: string }) =>
   api.post<Run>('/runs/node', data).then(r => r.data)
+export const startBatchRun = (data: { suite_id: string; device_id: string; model_id: string; case_ids: string[]; base_path?: string; max_steps?: number; test_account_id?: string; provider?: string; model?: string }) =>
+  api.post<Run>('/runs/batch', data).then(r => r.data)
 
-export const startBatchRun = (data: {
-  suite_id: string
-  device_id: string
-  model_id: string
-  case_ids: string[]
-  base_path?: string
-  max_steps?: number
-  test_account_id?: string
-  provider?: string
-  model?: string
-}) => api.post<Run>('/runs/batch', data).then(r => r.data)
-
-export interface NodeSearchHit {
-  node_id: string
-  suite_id: string
-  suite_name: string
-  path: string
-  expected: string
-}
-
-export const searchNodes = (q: string) =>
-  api.get<NodeSearchHit[]>('/nodes/search', { params: { q } }).then(r => r.data)
-
-export const copyNode = (suiteId: string, sourceNodeId: string, parentId: string | null, link = false) =>
-  api.post<StepNode[]>(`/suites/${suiteId}/nodes/copy`, { source_node_id: sourceNodeId, parent_id: parentId, link }).then(r => r.data)
-
-export const fetchNodeResults = (nodeId: string) =>
-  api.get<CaseResult[]>(`/nodes/${nodeId}/results`).then(r => r.data)
-
-export const deleteNodeResult = (nodeId: string, resultId: string) =>
-  api.delete(`/nodes/${nodeId}/results/${resultId}`)
-
-export const purgeNodeResults = (nodeId: string, scope: 'all' | 'failed') =>
-  api.delete<{ deleted: number }>(`/nodes/${nodeId}/results`, { params: { scope } }).then(r => r.data)
-
-export interface NodeUsageRef {
-  node_id: string
-  suite_id: string
-  suite_name: string
-  path: string
-  kind: 'link' | 'copy'
-}
-
-export const fetchNodeUsageCounts = () =>
-  api.get<Record<string, { links: number; copies: number }>>('/nodes/usage').then(r => r.data)
-
-export const fetchNodeUsage = (nodeId: string) =>
-  api.get<NodeUsageRef[]>(`/nodes/${nodeId}/usage`).then(r => r.data)
-
-export interface NodeListItem {
-  node_id: string
-  suite_id: string
-  suite_name: string
-  action: string
-  expected: string
-  path: string
-  reuse_count: number
-  child_count: number
-  is_link: boolean
-}
-
-export interface NodeBrief { node_id: string; action: string; expected: string }
-
-export interface NodeContext {
-  node_id: string
-  suite_id: string
-  suite_name: string
-  path: string
-  parent: NodeBrief | null
-  children: NodeBrief[]
-  referrers: NodeUsageRef[]      // who reuses THIS node
-  reuses: NodeUsageRef | null    // what THIS node reuses (its source)
-}
-
-export const fetchAllNodes = (params: { q?: string; suite_id?: string; include_derived?: boolean; offset?: number; limit?: number }) =>
-  api.get<{ total: number; items: NodeListItem[] }>('/nodes/all', { params }).then(r => r.data)
-
-export const fetchNodeContext = (nodeId: string) =>
-  api.get<NodeContext>(`/nodes/${nodeId}/context`).then(r => r.data)
+export interface NodeSearchHit { node_id: string; suite_id: string; suite_name: string; path: string; expected: string }
+export const searchNodes = (q: string) => api.get<NodeSearchHit[]>('/nodes/search', { params: { q } }).then(r => r.data)
+export const copyNode = (suiteId: string, caseId: string, sourceNodeId: string, parentId: string | null, link = false) =>
+  api.post<StepNode[]>(`${caseNodesPath(suiteId, caseId)}/copy`, { source_node_id: sourceNodeId, parent_id: parentId, link }).then(r => r.data)
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 

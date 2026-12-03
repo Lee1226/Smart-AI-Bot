@@ -492,10 +492,12 @@ async def execute_batch_run(run_id: str, state: "RunState", base_path: str,
             active_runs.pop(run_id, None)
 
 
-async def resolved_nodes_for_suite(session, suite_id: str) -> list:
-    """Load a suite's StepNode rows and expand any live-link nodes (resolve_links)."""
+async def resolved_nodes_for_case(session, suite_id: str, case_id: str) -> list:
+    """Load one test case's StepNode forest and expand any live-link nodes."""
     rows = (await session.execute(
-        select(StepNode).where(StepNode.suite_id == suite_id)
+        select(StepNode).where(
+            StepNode.suite_id == suite_id, StepNode.test_case_id == case_id
+        )
     )).scalars().all()
     suite_rows = [
         NodeRow(id=r.id, parent_id=r.parent_id, action=r.action,
@@ -514,14 +516,14 @@ async def resolved_nodes_for_suite(session, suite_id: str) -> list:
     return resolve_links(suite_rows, all_by_id)
 
 
-async def node_targets_for_suite(session, suite_id: str, only_node_id: str = None) -> list:
-    """Return RunTargets for a suite's step-tree (live links resolved).
+async def node_targets_for_case(session, suite_id: str, case_id: str, only_node_id: str = None) -> list:
+    """Return RunTargets for one test case's step-tree (live links resolved).
 
     Default: one target per leaf, in DFS order. When `only_node_id` is given,
     return a single target = the root→that-node chain (the node may be a
     non-leaf), or [] if the node is unknown.
     """
-    node_rows = await resolved_nodes_for_suite(session, suite_id)
+    node_rows = await resolved_nodes_for_case(session, suite_id, case_id)
     if only_node_id is not None:
         chain = chain_to_node(node_rows, only_node_id)
         return [RunTarget(node_id=only_node_id, chain=chain)] if chain else []
@@ -558,9 +560,12 @@ async def execute_tree_run(run_id: str, state: "RunState", max_steps: int = 20,
             device_id, provider, model = run_row.device_id, run_row.provider, run_row.model
             account_id = run_row.account_id
             suite_id = run_row.suite_id
-            targets = await node_targets_for_suite(session, suite_id, only_node_id)
+            case_id = run_row.test_case_id
+            if not case_id:
+                raise RuntimeError("步骤树任务缺少测试用例归属")
+            targets = await node_targets_for_case(session, suite_id, case_id, only_node_id)
             # Resolved node rows (links expanded, incl. reversible) for backtrack planning.
-            node_rows = await resolved_nodes_for_suite(session, suite_id)
+            node_rows = await resolved_nodes_for_case(session, suite_id, case_id)
             res = await session.execute(select(TestResult).where(TestResult.run_id == run_id))
             result_rows = {r.node_id: r for r in res.scalars().all()}
 

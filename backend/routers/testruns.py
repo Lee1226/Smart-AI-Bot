@@ -51,6 +51,7 @@ async def get_db():
 class StartRunRequest(BaseModel):
     test_account_id: str = ""  # empty=project default; -=no login account
     suite_id: str
+    test_case_id: str
     device_id: str
     provider: str = ""
     model: str = ""
@@ -445,12 +446,17 @@ async def create_tree_run(req: StartRunRequest, request: Request, db: AsyncSessi
     await _validate_project_target(db, req.suite_id, req.device_id)
     if not WebSocketDevice(req.device_id).is_connected():
         raise HTTPException(status_code=400, detail=f"Device {req.device_id} is not connected")
-    from core.test_runner import node_targets_for_suite, start_tree_run
-    targets = await node_targets_for_suite(db, req.suite_id)
+    from core.test_runner import node_targets_for_case, start_tree_run
+    case = (await db.execute(select(TestCase).where(
+        TestCase.id == req.test_case_id, TestCase.suite_id == req.suite_id
+    ))).scalar_one_or_none()
+    if not case:
+        raise HTTPException(status_code=404, detail="Test case not found in suite")
+    targets = await node_targets_for_case(db, req.suite_id, case.id)
     if not targets:
         raise HTTPException(status_code=404, detail="Suite has no step-tree nodes")
     provider, model = await _selected_provider_model(db, request.state.account_id, req.model_id)
-    run = TestRun(suite_id=req.suite_id, device_id=req.device_id,
+    run = TestRun(suite_id=req.suite_id, test_case_id=case.id, device_id=req.device_id,
                   provider=provider, model=model, model_id=req.model_id, status="pending",
                   account_id=request.state.account_id, webhook_url=req.webhook_url)
     db.add(run); await db.flush()
@@ -469,6 +475,7 @@ async def create_tree_run(req: StartRunRequest, request: Request, db: AsyncSessi
 class NodeRunRequest(BaseModel):
     test_account_id: str = ""  # empty=project default; -=no login account
     suite_id: str
+    test_case_id: str
     device_id: str
     node_id: str
     provider: str = ""
@@ -485,16 +492,21 @@ async def create_node_run(req: NodeRunRequest, request: Request, db: AsyncSessio
     await require_suite(request, db, req.suite_id)
     await _validate_project_target(db, req.suite_id, req.device_id)
     node = await require_node(request, db, req.node_id)
-    if node.suite_id != req.suite_id:
-        raise HTTPException(status_code=404, detail="Node not found in suite")
+    if node.suite_id != req.suite_id or node.test_case_id != req.test_case_id:
+        raise HTTPException(status_code=404, detail="Node not found in test case")
     if not WebSocketDevice(req.device_id).is_connected():
         raise HTTPException(status_code=400, detail=f"Device {req.device_id} is not connected")
-    from core.test_runner import node_targets_for_suite, start_tree_run
-    targets = await node_targets_for_suite(db, req.suite_id, req.node_id)
+    from core.test_runner import node_targets_for_case, start_tree_run
+    case = (await db.execute(select(TestCase).where(
+        TestCase.id == req.test_case_id, TestCase.suite_id == req.suite_id
+    ))).scalar_one_or_none()
+    if not case:
+        raise HTTPException(status_code=404, detail="Test case not found in suite")
+    targets = await node_targets_for_case(db, req.suite_id, case.id, req.node_id)
     if not targets:
         raise HTTPException(status_code=404, detail="Node not found in this suite's step-tree")
     provider, model = await _selected_provider_model(db, request.state.account_id, req.model_id)
-    run = TestRun(suite_id=req.suite_id, device_id=req.device_id,
+    run = TestRun(suite_id=req.suite_id, test_case_id=case.id, device_id=req.device_id,
                   provider=provider, model=model, model_id=req.model_id, status="pending",
                   account_id=request.state.account_id, webhook_url=req.webhook_url)
     db.add(run); await db.flush()

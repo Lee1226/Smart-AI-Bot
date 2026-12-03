@@ -80,6 +80,7 @@ class CaseIn(BaseModel):
 class NodeOut(BaseModel):
     id: str
     suite_id: str
+    test_case_id: Optional[str] = None
     parent_id: Optional[str] = None
     action: str
     expected: str = ""
@@ -952,62 +953,53 @@ async def delete_case(suite_id: str, case_id: str, db: AsyncSession = Depends(ge
 
 def _node_out(n: StepNode, ref_path: str = "") -> NodeOut:
     return NodeOut(
-        id=n.id, suite_id=n.suite_id, parent_id=n.parent_id, action=n.action,
+        id=n.id, suite_id=n.suite_id, test_case_id=n.test_case_id, parent_id=n.parent_id, action=n.action,
         expected=n.expected or "", order=n.order, reversible=n.reversible,
         loop_task=n.loop_task, ref_id=n.ref_id, ref_path=ref_path,
     )
 
 
-@router.get("/{suite_id}/nodes", response_model=List[NodeOut])
-async def list_nodes(suite_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    async def _load():
-        return (await db.execute(
-            select(StepNode).where(StepNode.suite_id == suite_id)
-            .order_by(StepNode.order)
-        )).scalars().all()
-
-    suite = await db.get(TestSuite, suite_id)
-    rows = await _load()
-    if not (suite and suite.source_format == "recorded") and not rows:
-        # Only legacy non-recorder suites may be materialized from flat cases.
-        # Recorded actions belong to replay_steps / ExecutionPlan, not StepNode.
-        from db.migrate_step_tree import migrate_suite_to_step_tree
-        await migrate_suite_to_step_tree(db, suite_id)
-        rows = await _load()
-    # For live-link nodes, resolve the source's path (cross-suite) for display.
+@router.get("/{suite_id}/cases/{case_id}/nodes", response_model=List[NodeOut])
+async def list_nodes(suite_id: str, case_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    case = await _require_case(suite_id, case_id, db)
+    rows = (await db.execute(
+        select(StepNode).where(
+            StepNode.suite_id == suite_id, StepNode.test_case_id == case.id
+        ).order_by(StepNode.order)
+    )).scalars().all()
     ref_paths: dict = {}
-    link_targets = [r.ref_id for r in rows if r.ref_id]
-    if link_targets:
+    if any(row.ref_id for row in rows):
         all_rows = (await db.execute(
             select(StepNode).join(TestSuite, TestSuite.id == StepNode.suite_id)
             .where(TestSuite.account_id == request.state.account_id)
         )).scalars().all()
-        node_rows = [NodeRow(id=a.id, parent_id=a.parent_id, action=a.action,
-                             expected=a.expected or "", order=a.order) for a in all_rows]
-        for r in rows:
-            if r.ref_id:
-                chain = chain_to_node(node_rows, r.ref_id)
-                ref_paths[r.id] = " > ".join(c.action for c in chain)
-    return [_node_out(n, ref_paths.get(n.id, "")) for n in rows]
+        node_rows = [NodeRow(id=row.id, parent_id=row.parent_id, action=row.action,
+                             expected=row.expected or "", order=row.order) for row in all_rows]
+        for row in rows:
+            if row.ref_id:
+                ref_paths[row.id] = " > ".join(
+                    item.action for item in chain_to_node(node_rows, row.ref_id)
+                )
+    return [_node_out(row, ref_paths.get(row.id, "")) for row in rows]
 
 
-@router.post("/{suite_id}/nodes", response_model=NodeOut, status_code=201)
-async def add_node(suite_id: str, body: NodeIn, request: Request, db: AsyncSession = Depends(get_db)):
-    suite = await db.get(TestSuite, suite_id)
+@router.post("/{suite_id}/cases/{case_id}/nodes", response_model=NodeOut, status_code=201)
+async def add_node(suite_id: str, case_id: str, body: NodeIn, request: Request, db: AsyncSession = Depends(get_db)):
+    case = await _require_case(suite_id, case_id, db)
     if body.parent_id:
         parent = await require_owned_node(request, db, body.parent_id)
-        if parent.suite_id != suite_id:
-            raise HTTPException(status_code=400, detail="Parent node must belong to the target suite")
-    res = await db.execute(
-        select(func.max(StepNode.order))
-        .where(StepNode.suite_id == suite_id, StepNode.parent_id == body.parent_id)
-    )
-    max_order = res.scalar()
+        if parent.suite_id != suite_id or parent.test_case_id != case.id:
+            raise HTTPException(status_code=400, detail="Parent node must belong to the target test case")
+    max_order = (await db.execute(
+        select(func.max(StepNode.order)).where(
+            StepNode.suite_id == suite_id, StepNode.test_case_id == case.id,
+            StepNode.parent_id == body.parent_id,
+        )
+    )).scalar()
     node = StepNode(
-        suite_id=suite_id, parent_id=body.parent_id, action=body.action,
-        expected=body.expected or "", loop_task=body.loop_task,
-        order=(max_order + 1) if max_order is not None else 0,
-        account_id=suite.account_id,
+        suite_id=suite_id, test_case_id=case.id, parent_id=body.parent_id,
+        action=body.action, expected=body.expected or "", loop_task=body.loop_task,
+        order=(max_order + 1) if max_order is not None else 0, account_id=case.account_id,
     )
     db.add(node)
     await db.commit()
@@ -1015,127 +1007,134 @@ async def add_node(suite_id: str, body: NodeIn, request: Request, db: AsyncSessi
     return _node_out(node)
 
 
-@router.put("/{suite_id}/nodes/{node_id}", response_model=NodeOut)
-async def update_node(suite_id: str, node_id: str, body: NodePatch,
+@router.put("/{suite_id}/cases/{case_id}/nodes/{node_id}", response_model=NodeOut)
+async def update_node(suite_id: str, case_id: str, node_id: str, body: NodePatch,
                       db: AsyncSession = Depends(get_db)):
+    await _require_case(suite_id, case_id, db)
     node = await db.get(StepNode, node_id)
-    if not node or node.suite_id != suite_id:
+    if not node or node.suite_id != suite_id or node.test_case_id != case_id:
         raise HTTPException(status_code=404, detail="Node not found")
-    if body.action is not None:
-        node.action = body.action
-    if body.expected is not None:
-        node.expected = body.expected
-    if body.loop_task is not None:
-        node.loop_task = body.loop_task
-    if body.reversible is not None:
-        node.reversible = body.reversible
+    if body.action is not None: node.action = body.action
+    if body.expected is not None: node.expected = body.expected
+    if body.loop_task is not None: node.loop_task = body.loop_task
+    if body.reversible is not None: node.reversible = body.reversible
     await db.commit()
     return _node_out(node)
 
 
-async def _descendant_ids(db: AsyncSession, node_id: str) -> set:
-    """All descendants of node_id (exclusive) — for cycle guard on move."""
+async def _descendant_ids(db: AsyncSession, node_id: str, case_id: str) -> set:
     out, frontier = set(), [node_id]
     while frontier:
         kids = (await db.execute(
-            select(StepNode.id).where(StepNode.parent_id.in_(frontier))
+            select(StepNode.id).where(
+                StepNode.parent_id.in_(frontier), StepNode.test_case_id == case_id
+            )
         )).scalars().all()
-        kids = [k for k in kids if k not in out]
+        kids = [kid for kid in kids if kid not in out]
         out.update(kids)
         frontier = kids
     return out
 
 
-@router.post("/{suite_id}/nodes/{node_id}/move", response_model=NodeOut)
-async def move_node(suite_id: str, node_id: str, body: MoveIn,
+@router.post("/{suite_id}/cases/{case_id}/nodes/{node_id}/move", response_model=NodeOut)
+async def move_node(suite_id: str, case_id: str, node_id: str, body: MoveIn,
                     request: Request, db: AsyncSession = Depends(get_db)):
+    await _require_case(suite_id, case_id, db)
     node = await db.get(StepNode, node_id)
-    if not node or node.suite_id != suite_id:
+    if not node or node.suite_id != suite_id or node.test_case_id != case_id:
         raise HTTPException(status_code=404, detail="Node not found")
-    if body.new_parent_id == node_id or body.new_parent_id in await _descendant_ids(db, node_id):
+    descendants = await _descendant_ids(db, node_id, case_id)
+    if body.new_parent_id == node_id or body.new_parent_id in descendants:
         raise HTTPException(status_code=400, detail="Cannot move a node under itself")
     if body.new_parent_id:
         parent = await require_owned_node(request, db, body.new_parent_id)
-        if parent.suite_id != suite_id:
-            raise HTTPException(status_code=400, detail="Parent node must belong to the target suite")
-    res = await db.execute(
-        select(func.max(StepNode.order))
-        .where(StepNode.suite_id == suite_id, StepNode.parent_id == body.new_parent_id)
-    )
-    max_order = res.scalar()
+        if parent.suite_id != suite_id or parent.test_case_id != case_id:
+            raise HTTPException(status_code=400, detail="Parent node must belong to the target test case")
+    max_order = (await db.execute(
+        select(func.max(StepNode.order)).where(
+            StepNode.suite_id == suite_id, StepNode.test_case_id == case_id,
+            StepNode.parent_id == body.new_parent_id,
+        )
+    )).scalar()
     node.parent_id = body.new_parent_id
     node.order = (max_order + 1) if max_order is not None else 0
     await db.commit()
     return _node_out(node)
 
 
-@router.delete("/{suite_id}/nodes/{node_id}", status_code=204)
-async def delete_node(suite_id: str, node_id: str, db: AsyncSession = Depends(get_db)):
+@router.delete("/{suite_id}/cases/{case_id}/nodes/{node_id}", status_code=204)
+async def delete_node(suite_id: str, case_id: str, node_id: str, db: AsyncSession = Depends(get_db)):
+    await _require_case(suite_id, case_id, db)
     node = await db.get(StepNode, node_id)
-    if not node or node.suite_id != suite_id:
+    if not node or node.suite_id != suite_id or node.test_case_id != case_id:
         raise HTTPException(status_code=404, detail="Node not found")
-    # Promote children to the deleted node's parent.
     await db.execute(
-        update(StepNode).where(StepNode.parent_id == node_id)
-        .values(parent_id=node.parent_id)
+        update(StepNode).where(
+            StepNode.parent_id == node_id, StepNode.test_case_id == case_id
+        ).values(parent_id=node.parent_id)
     )
     await db.delete(node)
     await db.commit()
 
 
-@router.post("/{suite_id}/nodes/copy", response_model=List[NodeOut])
-async def copy_nodes(suite_id: str, body: CopyIn, request: Request,
+@router.post("/{suite_id}/cases/{case_id}/nodes/copy", response_model=List[NodeOut])
+async def copy_nodes(suite_id: str, case_id: str, body: CopyIn, request: Request,
                      db: AsyncSession = Depends(get_db)):
-    """Reuse a source flow under parent_id. link=False -> snapshot copy of the
-    source's root→node chain (new ids, source_id provenance). link=True -> one
-    live-link node (ref_id=source) that resolves to that chain at run time."""
+    target_case = await _require_case(suite_id, case_id, db)
     src = await require_owned_node(request, db, body.source_node_id)
-    target_suite = await db.get(TestSuite, suite_id)
     if body.parent_id:
         parent = await require_owned_node(request, db, body.parent_id)
-        if parent.suite_id != suite_id:
-            raise HTTPException(status_code=400, detail="Parent node must belong to the target suite")
-    res = await db.execute(
-        select(func.max(StepNode.order))
-        .where(StepNode.suite_id == suite_id, StepNode.parent_id == body.parent_id)
-    )
-    base_order = (res.scalar() or -1) + 1
+        if parent.suite_id != suite_id or parent.test_case_id != case_id:
+            raise HTTPException(status_code=400, detail="Parent node must belong to the target test case")
+    base_order = (await db.execute(
+        select(func.max(StepNode.order)).where(
+            StepNode.suite_id == suite_id, StepNode.test_case_id == case_id,
+            StepNode.parent_id == body.parent_id,
+        )
+    )).scalar() or -1
+    base_order += 1
 
     if body.link:
-        node = StepNode(suite_id=suite_id, parent_id=body.parent_id,
-                        action="🔗 链接", order=base_order, ref_id=body.source_node_id,
-                        account_id=target_suite.account_id)
-        db.add(node); await db.commit(); await db.refresh(node)
+        node = StepNode(
+            suite_id=suite_id, test_case_id=case_id, parent_id=body.parent_id,
+            action="🔗 链接", order=base_order, ref_id=body.source_node_id,
+            account_id=target_case.account_id,
+        )
+        db.add(node)
+        await db.commit()
+        await db.refresh(node)
         all_rows = (await db.execute(select(StepNode))).scalars().all()
-        node_rows = [NodeRow(id=a.id, parent_id=a.parent_id, action=a.action,
-                             expected=a.expected or "", order=a.order) for a in all_rows]
-        ref_path = " > ".join(c.action for c in chain_to_node(node_rows, body.source_node_id))
+        node_rows = [NodeRow(id=row.id, parent_id=row.parent_id, action=row.action,
+                             expected=row.expected or "", order=row.order) for row in all_rows]
+        ref_path = " > ".join(item.action for item in chain_to_node(node_rows, body.source_node_id))
         return [_node_out(node, ref_path)]
 
     src_rows = (await db.execute(
-        select(StepNode).where(StepNode.suite_id == src.suite_id)
+        select(StepNode).where(
+            StepNode.suite_id == src.suite_id, StepNode.test_case_id == src.test_case_id
+        )
     )).scalars().all()
-    node_rows = [NodeRow(id=r.id, parent_id=r.parent_id, action=r.action,
-                         expected=r.expected or "", order=r.order) for r in src_rows]
+    node_rows = [NodeRow(id=row.id, parent_id=row.parent_id, action=row.action,
+                         expected=row.expected or "", order=row.order) for row in src_rows]
     chain = chain_to_node(node_rows, body.source_node_id)
-    head = clone_chain([ChainItem(c.action, c.expected) for c in chain])
+    head = clone_chain([ChainItem(item.action, item.expected) for item in chain])
     if head is None:
         raise HTTPException(status_code=400, detail="Source chain is empty")
     created: list = []
-
     async def _persist(bn, parent_id, order, src_id=None):
-        row = StepNode(suite_id=suite_id, parent_id=parent_id, action=bn.action,
-                       expected=bn.expected, order=order, source_id=src_id,
-                       account_id=target_suite.account_id)
-        db.add(row); await db.flush()
+        row = StepNode(
+            suite_id=suite_id, test_case_id=case_id, parent_id=parent_id,
+            action=bn.action, expected=bn.expected, order=order, source_id=src_id,
+            account_id=target_case.account_id,
+        )
+        db.add(row)
+        await db.flush()
         created.append(row)
-        for i, ch in enumerate(bn.children):
-            await _persist(ch, row.id, i)
-
-    # Stamp provenance on the copy's leaf (the reused target).
+        for index, child in enumerate(bn.children):
+            await _persist(child, row.id, index)
     await _persist(head, body.parent_id, base_order, src_id=body.source_node_id)
     await db.commit()
-    return [_node_out(n) for n in created]
+    return [_node_out(row) for row in created]
 
 
 # ── Cross-suite node search (case library) ─────────────────────────────────────

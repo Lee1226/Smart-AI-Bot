@@ -93,9 +93,9 @@ function buildTree(nodes: StepNode[]): TreeNode[] {
 // ── One editable node row ───────────────────────────────────────────────────
 
 function NodeRow({
-  node, depth, suiteId, dragId, setDragId, onRunNode, collapsed, onToggleCollapse, usage, onShowUsage,
+  node, depth, suiteId, caseId, dragId, setDragId, onRunNode, collapsed, onToggleCollapse, usage, onShowUsage,
 }: {
-  node: TreeNode; depth: number; suiteId: string
+  node: TreeNode; depth: number; suiteId: string; caseId: string
   dragId: string | null; setDragId: (id: string | null) => void
   onRunNode?: (nodeId: string) => void
   collapsed: Set<string>; onToggleCollapse: (id: string) => void
@@ -106,7 +106,7 @@ function NodeRow({
   const u = usage?.[node.id]
   const reuseCount = u ? u.links + u.copies : 0
   const qc = useQueryClient()
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['nodes', suiteId] })
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['nodes', suiteId, caseId] })
   const [editing, setEditing] = useState(false)
   const [adding, setAdding] = useState(false)
   const [reusing, setReusing] = useState(false)
@@ -119,15 +119,15 @@ function NodeRow({
   const indent = depth * 18
 
   const saveMut = useMutation({
-    mutationFn: () => updateNode(suiteId, node.id, { action, expected, loop_task: loopTask, reversible }),
+    mutationFn: () => updateNode(suiteId, caseId, node.id, { action, expected, loop_task: loopTask, reversible }),
     onSuccess: () => { invalidate(); setEditing(false) },
   })
   const delMut = useMutation({
-    mutationFn: () => deleteNode(suiteId, node.id),
+    mutationFn: () => deleteNode(suiteId, caseId, node.id),
     onSuccess: invalidate,
   })
   const moveMut = useMutation({
-    mutationFn: (childId: string) => moveNode(suiteId, childId, node.id),
+    mutationFn: (childId: string) => moveNode(suiteId, caseId, childId, node.id),
     onSuccess: invalidate,
     onError: (e: unknown) => {
       const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(e)
@@ -246,16 +246,16 @@ function NodeRow({
         </div>
       </div>
       {adding && (
-        <AddNodeForm suiteId={suiteId} parentId={node.id} indentPx={16 + indent + 18}
+        <AddNodeForm suiteId={suiteId} caseId={caseId} parentId={node.id} indentPx={16 + indent + 18}
                      onDone={() => setAdding(false)} />
       )}
       {reusing && (
-        <ReusePicker suiteId={suiteId} parentId={node.id} indentPx={16 + indent + 18}
+        <ReusePicker suiteId={suiteId} caseId={caseId} parentId={node.id} indentPx={16 + indent + 18}
                      onDone={() => setReusing(false)} />
       )}
       {showHistory && <NodeHistory nodeId={node.id} indentPx={16 + indent + 18} />}
       {!collapsed.has(node.id) && node.children.map(c => (
-        <NodeRow key={c.id} node={c} depth={depth + 1} suiteId={suiteId}
+        <NodeRow key={c.id} node={c} depth={depth + 1} suiteId={suiteId} caseId={caseId}
                  dragId={dragId} setDragId={setDragId} onRunNode={onRunNode}
                  collapsed={collapsed} onToggleCollapse={onToggleCollapse}
                  usage={usage} onShowUsage={onShowUsage} />
@@ -266,8 +266,8 @@ function NodeRow({
 
 // ── Case-library reuse picker: search any suite, insert a snapshot copy ──────
 
-function ReusePicker({ suiteId, parentId, indentPx, onDone }: {
-  suiteId: string; parentId: string | null; indentPx: number; onDone: () => void
+function ReusePicker({ suiteId, caseId, parentId, indentPx, onDone }: {
+  suiteId: string; caseId: string; parentId: string | null; indentPx: number; onDone: () => void
 }) {
   const t = useT()
   const qc = useQueryClient()
@@ -279,8 +279,8 @@ function ReusePicker({ suiteId, parentId, indentPx, onDone }: {
     enabled: q.trim().length > 0,
   })
   const copyMut = useMutation({
-    mutationFn: (sourceId: string) => copyNode(suiteId, sourceId, parentId, mode === 'link'),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['nodes', suiteId] }); onDone() },
+    mutationFn: (sourceId: string) => copyNode(suiteId, caseId, sourceId, parentId, mode === 'link'),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['nodes', suiteId, caseId] }); onDone() },
   })
   return (
     <div className="py-3 border-t bg-blue-50" style={{ paddingLeft: indentPx, paddingRight: 16 }}>
@@ -319,17 +319,17 @@ function ReusePicker({ suiteId, parentId, indentPx, onDone }: {
 // ── Add-a-step form (child of parentId, or root when null) ───────────────────
 
 function AddNodeForm({
-  suiteId, parentId, indentPx, onDone,
+  suiteId, caseId, parentId, indentPx, onDone,
 }: {
-  suiteId: string; parentId: string | null; indentPx: number; onDone: () => void
+  suiteId: string; caseId: string; parentId: string | null; indentPx: number; onDone: () => void
 }) {
   const t = useT()
   const qc = useQueryClient()
   const [action, setAction] = useState('')
   const [expected, setExpected] = useState('')
   const addMut = useMutation({
-    mutationFn: () => addNode(suiteId, { parent_id: parentId, action: action.trim(), expected: expected.trim() }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['nodes', suiteId] }); onDone() },
+    mutationFn: () => addNode(suiteId, caseId, { parent_id: parentId, action: action.trim(), expected: expected.trim() }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['nodes', suiteId, caseId] }); onDone() },
   })
   return (
     <div className="py-3 bg-green-50 border-t" style={{ paddingLeft: indentPx, paddingRight: 16 }}>
@@ -354,16 +354,17 @@ function AddNodeForm({
 
 // ── Editor root ─────────────────────────────────────────────────────────────
 
-export default function StepTreeEditor({ suiteId, onRunNode, usage, onShowUsage }: {
+export default function StepTreeEditor({ suiteId, caseId, onRunNode, usage, onShowUsage }: {
   suiteId: string
+  caseId: string
   onRunNode?: (nodeId: string) => void
   usage?: Record<string, { links: number; copies: number }>
   onShowUsage?: (nodeId: string) => void
 }) {
   const t = useT()
   const { data: nodes = [], isLoading } = useQuery({
-    queryKey: ['nodes', suiteId],
-    queryFn: () => fetchNodes(suiteId),
+    queryKey: ['nodes', suiteId, caseId],
+    queryFn: () => fetchNodes(suiteId, caseId),
     retry: 1,  // fail fast instead of the default 3 retries if the route errors
   })
   const tree = useMemo(() => buildTree(nodes), [nodes])
@@ -372,9 +373,9 @@ export default function StepTreeEditor({ suiteId, onRunNode, usage, onShowUsage 
   const [dragId, setDragId] = useState<string | null>(null)
 
   // Collapse state (JSON-tree style), persisted per suite.
-  const ckey = `steptree-collapsed-${suiteId}`
+  const ckey = `steptree-collapsed-${suiteId}-${caseId}`
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
-    try { return new Set(JSON.parse(localStorage.getItem(`steptree-collapsed-${suiteId}`) || '[]')) } catch { return new Set() }
+    try { return new Set(JSON.parse(localStorage.getItem(`steptree-collapsed-${suiteId}-${caseId}`) || '[]')) } catch { return new Set() }
   })
   useEffect(() => { localStorage.setItem(ckey, JSON.stringify([...collapsed])) }, [collapsed, ckey])
   const onToggleCollapse = (id: string) => setCollapsed(prev => {
@@ -399,15 +400,15 @@ export default function StepTreeEditor({ suiteId, onRunNode, usage, onShowUsage 
         <div className="px-4 py-6 text-sm text-gray-400 text-center">{t('还没有步骤。点下面「+ 根步骤」开始。', 'No steps yet. Click "+ Root step" below to start.')}</div>
       )}
       {tree.map(n => (
-        <NodeRow key={n.id} node={n} depth={0} suiteId={suiteId} dragId={dragId} setDragId={setDragId}
+        <NodeRow key={n.id} node={n} depth={0} suiteId={suiteId} caseId={caseId} dragId={dragId} setDragId={setDragId}
                  onRunNode={onRunNode} collapsed={collapsed} onToggleCollapse={onToggleCollapse}
                  usage={usage} onShowUsage={onShowUsage} />
       ))}
       {reusingRoot && (
-        <ReusePicker suiteId={suiteId} parentId={null} indentPx={16} onDone={() => setReusingRoot(false)} />
+        <ReusePicker suiteId={suiteId} caseId={caseId} parentId={null} indentPx={16} onDone={() => setReusingRoot(false)} />
       )}
       {addingRoot
-        ? <AddNodeForm suiteId={suiteId} parentId={null} indentPx={16} onDone={() => setAddingRoot(false)} />
+        ? <AddNodeForm suiteId={suiteId} caseId={caseId} parentId={null} indentPx={16} onDone={() => setAddingRoot(false)} />
         : (
           <div className="flex border-t">
             <button className="flex-1 text-left px-4 py-2.5 text-sm text-primary hover:bg-primary-soft"
