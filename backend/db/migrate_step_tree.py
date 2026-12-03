@@ -39,19 +39,10 @@ async def migrate_suite_to_step_tree(session: AsyncSession, suite_id: str) -> in
         select(TestCase).where(TestCase.suite_id == suite_id).order_by(TestCase.order)
     )).scalars().all()
 
-    # A recorder suite stores its executable actions in replay_steps. Its case
-    # title is metadata, not a step-tree action; never synthesize tree nodes.
+    # Recorded suites keep executable actions in replay_steps. Recording data
+    # must never be materialized into the AI step tree, and reading a suite
+    # must not delete existing user-authored nodes.
     if suite and suite.source_format == "recorded":
-        existing_nodes = (await session.execute(
-            select(StepNode).where(StepNode.suite_id == suite_id)
-        )).scalars().all()
-        # Clean up only the exact one-node legacy artifact created by the old
-        # flat-case migration. Preserve any nontrivial, user-authored tree.
-        if len(existing_nodes) == 1 and len(cases) == 1:
-            node, case = existing_nodes[0], cases[0]
-            if node.parent_id is None and node.action == case.path and (node.expected or "") == (case.expected or ""):
-                await session.delete(node)
-                await session.commit()
         return 0
 
     existing = (await session.execute(
