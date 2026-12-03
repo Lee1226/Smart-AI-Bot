@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   fetchSuite, fetchDevices, fetchTrends, runTree, runNode, startRun,
   TrendPoint, fetchRuns, deleteRun, Run, setSuiteAppPackage, fetchProjects, setSuiteProject,
-  fetchSuiteCases, createSuiteCase, SuiteCase,
+  fetchSuiteCases, createSuiteCase, renameSuiteCase, SuiteCase,
 } from '../lib/api'
 import TestAccountSelect from '../components/TestAccountSelect'
 import StepTreeEditor from '../components/StepTreeEditor'
@@ -314,11 +314,29 @@ export default function SuiteDetail() {
               </div>
               {cases.length === 0 ? <p className="py-4 text-center text-sm text-slate-400">{t('该套件还没有测试用例，请先新增一个。', 'This suite has no test cases yet. Add one to begin.')}</p> : (
                 <div className="flex flex-wrap gap-2">
-                  {cases.map((item: SuiteCase) => <button key={item.id} onClick={() => setSelectedCaseId(item.id)}
-                    className={`rounded-lg border px-3 py-2 text-left text-xs ${selectedCaseId === item.id ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
-                    <span className="block font-medium">{item.name || item.path || t('未命名用例', 'Untitled case')}</span>
-                    <span className="mt-0.5 block max-w-[260px] truncate text-[10px] opacity-70">{item.expected || t('尚未设置最终预期结果', 'No final expected result')}</span>
-                  </button>)}
+                  {cases.map((item: SuiteCase) => <div key={item.id}
+                    className={`group flex items-stretch overflow-hidden rounded-lg border text-xs ${selectedCaseId === item.id ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-slate-200 text-slate-600'}`}>
+                    <button onClick={() => setSelectedCaseId(item.id)} className="min-w-0 px-3 py-2 text-left hover:bg-slate-50/70">
+                      <span className="block font-medium">{item.name || item.path || t('未命名用例', 'Untitled case')}</span>
+                      <span className="mt-0.5 block max-w-[260px] truncate text-[10px] opacity-70">{item.expected || t('尚未设置最终预期结果', 'No final expected result')}</span>
+                    </button>
+                    <button type="button" title={t('修改用例名称', 'Rename test case')}
+                      className="border-l border-slate-200 px-2 text-slate-400 opacity-60 transition hover:bg-white hover:text-blue-700 group-hover:opacity-100"
+                      onClick={async () => {
+                        const nextName = window.prompt(t('修改测试用例名称', 'Rename test case'), item.name)
+                        if (nextName === null || !nextName.trim() || nextName.trim() === item.name) return
+                        try {
+                          await renameSuiteCase(suiteId!, item.id, nextName.trim())
+                          await Promise.all([
+                            queryClient.invalidateQueries({ queryKey: ['suite-cases', suiteId] }),
+                            queryClient.invalidateQueries({ queryKey: ['case-rating-config-list'] }),
+                          ])
+                        } catch (error) {
+                          const message = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(error)
+                          alert(message)
+                        }
+                      }}>✎</button>
+                  </div>)}
                 </div>
               )}
             </section>
