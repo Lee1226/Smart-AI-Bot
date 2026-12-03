@@ -452,12 +452,15 @@ async def duplicate_suite(
         return expanded
 
     async def clone_branch(node: StepNode, new_parent_id: Optional[str], new_order: int) -> Optional[str]:
-        """Clone one node; expand live links inline and return the resulting tail ID."""
+        """Clone one node into the duplicate of its original owning test case."""
+        target_case_id = case_id_map.get(node.test_case_id or "")
+        if not target_case_id:
+            raise HTTPException(status_code=409, detail="源步骤树节点缺少有效的测试用例归属，无法复制套件")
         if node.ref_id:
             reference_chain = expand_reference_chain(node.ref_id)
             if not reference_chain:
                 snapshot = StepNode(
-                    suite_id=duplicate.id, parent_id=new_parent_id,
+                    suite_id=duplicate.id, test_case_id=target_case_id, parent_id=new_parent_id,
                     action="（链接目标不存在，已保留为失效快照）", expected="",
                     order=new_order, reversible=node.reversible,
                     loop_task=node.loop_task, parameters=node.parameters or "",
@@ -471,6 +474,7 @@ async def duplicate_suite(
                 for index, referenced in enumerate(reference_chain):
                     snapshot = StepNode(
                         suite_id=duplicate.id,
+                        test_case_id=target_case_id,
                         parent_id=tail_id,
                         action=referenced.action,
                         expected=referenced.expected or "",
@@ -494,6 +498,7 @@ async def duplicate_suite(
 
         copied_node = StepNode(
             suite_id=duplicate.id,
+            test_case_id=target_case_id,
             parent_id=new_parent_id,
             action=node.action,
             expected=node.expected or "",
@@ -551,16 +556,21 @@ async def duplicate_suite(
         copied_case.recorder_events = remap_json_ids(copied_case.recorder_events or "")
         copied_case.lifecycle_actions_json = remap_json_ids(copied_case.lifecycle_actions_json or "{}")
 
-    # A suite has one current execution flow; older plan revisions are history.
-    source_plan = (await db.execute(
+    # Copy the current execution flow of each test case independently.
+    source_plans = (await db.execute(
         select(ExecutionPlan).where(
             ExecutionPlan.suite_id == source.id,
             ExecutionPlan.account_id == account_id,
-        ).order_by(ExecutionPlan.updated_at.desc(), ExecutionPlan.version.desc()).limit(1)
-    )).scalar_one_or_none()
-    if source_plan:
-        copied_plan = ExecutionPlan(
-            test_case_id=case_id_map.get(source_plan.test_case_id) if source_plan.test_case_id else None,
+        ).order_by(ExecutionPlan.updated_at.desc(), ExecutionPlan.version.desc())
+    )).scalars().all()
+    copied_plan_cases: set[str] = set()
+    for source_plan in source_plans:
+        target_case_id = case_id_map.get(source_plan.test_case_id or "")
+        if not target_case_id or target_case_id in copied_plan_cases:
+            continue
+        copied_plan_cases.add(target_case_id)
+        db.add(ExecutionPlan(
+            test_case_id=target_case_id,
             suite_id=duplicate.id,
             version=1,
             status="draft",
@@ -573,8 +583,7 @@ async def duplicate_suite(
             previous_plan_id=None,
             validated_run_id="",
             account_id=account_id,
-        )
-        db.add(copied_plan)
+        ))
 
     await db.commit()
 

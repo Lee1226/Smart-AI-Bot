@@ -448,6 +448,8 @@ async def create_tree_run(req: StartRunRequest, request: Request, db: AsyncSessi
         raise HTTPException(status_code=400, detail=f"Device {req.device_id} is not connected")
     if not req.test_case_id:
         raise HTTPException(status_code=422, detail="请指定要运行的测试用例")
+    if not req.test_case_id:
+        raise HTTPException(status_code=422, detail="请指定要运行的测试用例")
     from core.test_runner import node_targets_for_case, start_tree_run
     case = (await db.execute(select(TestCase).where(
         TestCase.id == req.test_case_id, TestCase.suite_id == req.suite_id
@@ -477,7 +479,7 @@ async def create_tree_run(req: StartRunRequest, request: Request, db: AsyncSessi
 class NodeRunRequest(BaseModel):
     test_account_id: str = ""  # empty=project default; -=no login account
     suite_id: str
-    test_case_id: str
+    test_case_id: str = ""
     device_id: str
     node_id: str
     provider: str = ""
