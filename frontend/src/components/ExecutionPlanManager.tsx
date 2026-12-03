@@ -4,7 +4,7 @@ import { api, type Device } from '../lib/api'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   updateExecutionPlan, ExecutionPlanStep, ExecutionPlanIntent,
-  createSuiteExecutionPlan, fetchAppCatalog, fetchSuiteExecutionPlan, fetchSuiteCases, runExecutionPlan,
+  createExecutionPlan, fetchAppCatalog, fetchExecutionPlans, runExecutionPlan,
 } from '../lib/api'
 import { useT } from '../lib/i18n'
 import LifecycleActionEditor, { type LifecycleAction } from './LifecycleActionEditor'
@@ -52,7 +52,7 @@ function hasValidSwipeCoordinates(step: ExecutionPlanStep): boolean {
   })
 }
 
-export default function ExecutionPlanManager({ suiteId, sourceFormat, platform, device }: { suiteId: string; sourceFormat: string; platform: string; device: Device | null }) {
+export default function ExecutionPlanManager({ suiteId, caseId, sourceFormat, platform, device }: { suiteId: string; caseId: string; sourceFormat: string; platform: string; device: Device | null }) {
   const t = useT()
   const qc = useQueryClient()
   const [planId, setPlanId] = useState('')
@@ -69,16 +69,10 @@ export default function ExecutionPlanManager({ suiteId, sourceFormat, platform, 
   const { models } = useExecutionModels()
   const selectedModel = models.find(item => item.id === modelId)
 
-  const { data: cases = [] } = useQuery({
-    queryKey: ['suite-cases', suiteId],
-    queryFn: () => fetchSuiteCases(suiteId),
-    enabled: sourceFormat === 'recorded',
-  })
-  const selectedCase = cases[0]
   const { data: plans = [], isLoading: plansLoading } = useQuery({
-    queryKey: ['suite-execution-plan', suiteId],
-    queryFn: () => fetchSuiteExecutionPlan(suiteId),
-    enabled: !!suiteId,
+    queryKey: ['case-execution-plans', caseId],
+    queryFn: () => fetchExecutionPlans(caseId),
+    enabled: !!caseId,
   })
   const selectedPlan = plans.find(p => p.id === planId) || plans[0]
   const { data: testApps = [], isLoading: appsLoading, isError: appsError } = useQuery({
@@ -92,10 +86,10 @@ export default function ExecutionPlanManager({ suiteId, sourceFormat, platform, 
   })
   const selectableTestApps = testApps.filter(app => app.is_test_app)
   const invalidate = async () => {
-    await qc.invalidateQueries({ queryKey: ['suite-execution-plan', suiteId] })
+    await qc.invalidateQueries({ queryKey: ['case-execution-plans', caseId] })
   }
   const createMut = useMutation({
-    mutationFn: () => createSuiteExecutionPlan(suiteId, platform),
+    mutationFn: () => createExecutionPlan(caseId, platform),
     onSuccess: async plan => {
       setPlanId(plan.id)
       setDraftSteps([])
@@ -145,7 +139,7 @@ export default function ExecutionPlanManager({ suiteId, sourceFormat, platform, 
     if (!selectedPlan) return
     setDraftPreActions(Array.isArray(selectedPlan.metadata?.pre_actions) ? selectedPlan.metadata.pre_actions as LifecycleAction[] : [])
     setDraftPostActions(Array.isArray(selectedPlan.metadata?.post_actions) ? selectedPlan.metadata.post_actions as LifecycleAction[] : [])
-    setDraftExpected(String(selectedPlan.metadata?.expected || selectedCase?.expected || ''))
+    setDraftExpected(String(selectedPlan.metadata?.expected || ''))
     setDraftSteps(selectedPlan.steps.map(step => ({
       ...step,
       args: { ...(step.args || {}) },

@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   fetchSuite, fetchDevices, fetchTrends, runTree, runNode, startRun,
   TrendPoint, fetchRuns, deleteRun, Run, setSuiteAppPackage, fetchProjects, setSuiteProject,
+  fetchSuiteCases, createSuiteCase, SuiteCase,
 } from '../lib/api'
 import TestAccountSelect from '../components/TestAccountSelect'
 import StepTreeEditor from '../components/StepTreeEditor'
@@ -206,6 +207,7 @@ export default function SuiteDetail() {
   const t = useT()
   const { suiteId } = useParams<{ suiteId: string }>()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
 
   const [deviceId, setDeviceId] = useState('')
   const [testAccountId, setTestAccountId] = useState('')
@@ -213,7 +215,18 @@ export default function SuiteDetail() {
   const [maxSteps, setMaxSteps] = useState(20)
   const [mode, setMode] = useState<'ai' | 'replay'>('ai')
   const [configView, setConfigView] = useState<'overview' | 'tree' | 'flow'>('overview')
+  const [selectedCaseId, setSelectedCaseId] = useState('')
   const { data: suite } = useQuery({ queryKey: ['suite', suiteId], queryFn: () => fetchSuite(suiteId!) })
+  const { data: cases = [] } = useQuery({
+    queryKey: ['suite-cases', suiteId],
+    queryFn: () => fetchSuiteCases(suiteId!),
+    enabled: !!suiteId,
+  })
+  useEffect(() => {
+    if (!cases.length) { setSelectedCaseId(''); return }
+    if (!cases.some(item => item.id === selectedCaseId)) setSelectedCaseId(cases[0].id)
+  }, [cases, selectedCaseId])
+  const selectedCase = cases.find(item => item.id === selectedCaseId)
   const { data: devices = [] } = useQuery({ queryKey: ['devices'], queryFn: fetchDevices, refetchInterval: 5000 })
   const { models } = useExecutionModels()
   const selectedModel = models.find(item => item.id === modelId)
@@ -227,7 +240,7 @@ export default function SuiteDetail() {
   const onlineDevices = devices.filter(d => d.status === 'online')
 
    const treeRunMut = useMutation({
-    mutationFn: () => runTree({ suite_id: suiteId!, device_id: deviceId, provider: selectedModel?.provider || '', model: selectedModel?.model_name || '', model_id: modelId, max_steps: maxSteps, test_account_id: testAccountId }),
+    mutationFn: () => runTree({ suite_id: suiteId!, test_case_id: selectedCaseId, device_id: deviceId, provider: selectedModel?.provider || '', model: selectedModel?.model_name || '', model_id: modelId, max_steps: maxSteps, test_account_id: testAccountId }),
     onSuccess: run => navigate(`/runs/${run.id}`),
     onError: (e: unknown) => {
       const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(e)
@@ -236,7 +249,7 @@ export default function SuiteDetail() {
   })
 
   const nodeRunMut = useMutation({
-    mutationFn: (nodeId: string) => runNode({ suite_id: suiteId!, device_id: deviceId, node_id: nodeId, provider: selectedModel?.provider || '', model: selectedModel?.model_name || '', model_id: modelId, max_steps: maxSteps, test_account_id: testAccountId }),
+    mutationFn: (nodeId: string) => runNode({ suite_id: suiteId!, test_case_id: selectedCaseId, device_id: deviceId, node_id: nodeId, provider: selectedModel?.provider || '', model: selectedModel?.model_name || '', model_id: modelId, max_steps: maxSteps, test_account_id: testAccountId }),
     onSuccess: run => navigate(`/runs/${run.id}`),
     onError: (e: unknown) => {
       const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(e)
@@ -244,6 +257,7 @@ export default function SuiteDetail() {
     },
   })
   const onRunNode = (nodeId: string) => {
+    if (!selectedCaseId) { alert(t('请先选择测试用例', 'Please select a test case first')); return }
     if (!deviceId) { alert(t('请先在右侧选择设备', 'Please select a device on the right first')); return }
     if (!selectedModel) { alert(t('请先选择模型仓库中的执行模型', 'Please select an execution model first')); return }
     nodeRunMut.mutate(nodeId)
@@ -280,7 +294,36 @@ export default function SuiteDetail() {
 
           {suite?.source_format === 'ai_organized' && <SuiteOrganizationInfo suiteId={suiteId!} />}
 
-          {configView === 'overview' ? (
+          {
+            <section className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-slate-800">{t('测试用例', 'Test cases')} · {cases.length}</h2>
+                <button className="rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50"
+                  onClick={async () => {
+                    const name = window.prompt(t('请输入测试用例名称', 'Enter test case name'))
+                    if (!name?.trim()) return
+                    try {
+                      const created = await createSuiteCase(suiteId!, name.trim())
+                      await queryClient.invalidateQueries({ queryKey: ['suite-cases', suiteId] })
+                      setSelectedCaseId(created.id)
+                    } catch (error) {
+                      const message = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(error)
+                      alert(message)
+                    }
+                  }}>{t('+ 新增测试用例', '+ Add test case')}</button>
+              </div>
+              {cases.length === 0 ? <p className="py-4 text-center text-sm text-slate-400">{t('该套件还没有测试用例，请先新增一个。', 'This suite has no test cases yet. Add one to begin.')}</p> : (
+                <div className="flex flex-wrap gap-2">
+                  {cases.map((item: SuiteCase) => <button key={item.id} onClick={() => setSelectedCaseId(item.id)}
+                    className={`rounded-lg border px-3 py-2 text-left text-xs ${selectedCaseId === item.id ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                    <span className="block font-medium">{item.name || item.path || t('未命名用例', 'Untitled case')}</span>
+                    <span className="mt-0.5 block max-w-[260px] truncate text-[10px] opacity-70">{item.expected || t('尚未设置最终预期结果', 'No final expected result')}</span>
+                  </button>)}
+                </div>
+              )}
+            </section>
+          }
+          {selectedCase && (configView === 'overview' ? (
             <div className="grid gap-4 md:grid-cols-2">
               <button type="button" onClick={() => setConfigView('tree')} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md">
                 <div className="mb-3 flex items-center justify-between">
@@ -311,7 +354,7 @@ export default function SuiteDetail() {
                   <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500">
                     {t('步骤树：拖动节点调整层级，悬停节点可编辑，也可以运行单个节点或整棵树。', 'Step tree: drag nodes to change hierarchy, edit on hover, or run a node or the whole tree.')}
                   </div>
-                  <StepTreeEditor suiteId={suiteId!} onRunNode={onRunNode} />
+                  <StepTreeEditor suiteId={suiteId!} caseId={selectedCase.id} onRunNode={onRunNode} />
                 </>
               ) : (
                 <>
@@ -322,7 +365,7 @@ export default function SuiteDetail() {
                       {onlineDevices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                     </select>
                   </div>
-                  {suite && <ExecutionPlanManager suiteId={suiteId!} sourceFormat={suite.source_format} platform={devices.find(d => d.id === deviceId)?.platform || 'android'} device={devices.find(d => d.id === deviceId) || null} />}
+                  {suite && <ExecutionPlanManager suiteId={suiteId!} caseId={selectedCase.id} sourceFormat={suite.source_format} platform={devices.find(d => d.id === deviceId)?.platform || 'android'} device={devices.find(d => d.id === deviceId) || null} />}
                 </>
               )}
             </div>
@@ -423,7 +466,7 @@ export default function SuiteDetail() {
             ) : (
               <button
                 className="w-full rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-500/20 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={!deviceId || !selectedModel || treeRunMut.isPending}
+                disabled={!selectedCaseId || !deviceId || !selectedModel || treeRunMut.isPending}
                 onClick={() => treeRunMut.mutate()}
                 title={t('按步骤树做一次深度优先遍历，逐个叶子用例运行；共享前缀只导航一次', 'Run a depth-first traversal of the step tree, running each leaf case one by one; shared prefixes are navigated only once')}
               >

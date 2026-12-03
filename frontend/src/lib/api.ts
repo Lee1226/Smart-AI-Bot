@@ -819,6 +819,7 @@ export const stopDebugSession = (id: string) => api.post<DebugSessionStart>(`/de
 export interface SuiteCase {
   id: string
   order: number
+  name: string
   path: string
   expected: string
   parameters: string
@@ -917,12 +918,12 @@ export interface ExecutionPlan {
 
 export const fetchSuiteCases = (suiteId: string) =>
   api.get<SuiteCase[]>(`/suites/${suiteId}/cases`).then(r => r.data)
-export const fetchSuiteExecutionPlan = (suiteId: string) =>
-  api.get<ExecutionPlan[]>(`/execution-plans/suites/${suiteId}`).then(r => r.data)
-export const createSuiteExecutionPlan = (suiteId: string, platform: string) =>
-  api.post<ExecutionPlan>(`/execution-plans/suites/${suiteId}`, { platform }).then(r => r.data)
+export const createSuiteCase = (suiteId: string, name: string) =>
+  api.post<SuiteCase>(`/suites/${suiteId}/cases`, { name, path: name, expected: '' }).then(r => r.data)
 export const fetchExecutionPlans = (caseId: string) =>
   api.get<ExecutionPlan[]>(`/execution-plans/cases/${caseId}`).then(r => r.data)
+export const createExecutionPlan = (caseId: string, platform: string) =>
+  api.post<ExecutionPlan>(`/execution-plans/cases/${caseId}`, { platform }).then(r => r.data)
 export const createExecutionPlanVersion = (planId: string, body: {
   steps: ExecutionPlanStep[]
   metadata?: Record<string, unknown>
