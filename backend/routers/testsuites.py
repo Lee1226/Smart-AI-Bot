@@ -968,11 +968,9 @@ async def list_nodes(suite_id: str, request: Request, db: AsyncSession = Depends
 
     suite = await db.get(TestSuite, suite_id)
     rows = await _load()
-    if (suite and suite.source_format == "recorded") or not rows:
-        # Recorded suites keep executable actions in replay_steps; their title
-        # must not be materialized as a step-tree node. The migration helper also
-        # removes the exact one-node artifact created by the older migration.
-        # For other suites, self-heal cases added after startup.
+    if not (suite and suite.source_format == "recorded") and not rows:
+        # Only legacy non-recorder suites may be materialized from flat cases.
+        # Recorded actions belong to replay_steps / ExecutionPlan, not StepNode.
         from db.migrate_step_tree import migrate_suite_to_step_tree
         await migrate_suite_to_step_tree(db, suite_id)
         rows = await _load()
