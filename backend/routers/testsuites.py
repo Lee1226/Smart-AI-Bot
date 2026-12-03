@@ -63,6 +63,10 @@ class CaseOut(BaseModel):
     loop_task: bool = False  # repetitive task (quiz/bulk) — skips the L4 stuck backstop
 
 
+class CaseRenameIn(BaseModel):
+    name: str
+
+
 class CaseIn(BaseModel):
     name: Optional[str] = None
     path: str
@@ -968,6 +972,28 @@ async def update_case(
     await db.commit()
     return CaseOut(
         id=case.id, order=case.order, name=case.name or case.path or case.expected,
+        path=case.path, expected=case.expected,
+        parameters=case.parameters or "", checkpoints=case.checkpoints or "",
+        loop_task=case.loop_task,
+    )
+
+
+@router.patch("/{suite_id}/cases/{case_id}/name", response_model=CaseOut)
+async def rename_case(
+    suite_id: str, case_id: str, body: CaseRenameIn, db: AsyncSession = Depends(get_db)
+):
+    """Rename a test case without changing its path, expectations, or configuration."""
+    name = body.name.strip()
+    if not name or len(name) > 200:
+        raise HTTPException(status_code=422, detail="用例名称需为 1–200 个字符")
+    case = await db.get(TestCase, case_id)
+    if not case or case.suite_id != suite_id:
+        raise HTTPException(status_code=404, detail="Case not found")
+    case.name = name
+    await db.commit()
+    await db.refresh(case)
+    return CaseOut(
+        id=case.id, order=case.order, name=case.name,
         path=case.path, expected=case.expected,
         parameters=case.parameters or "", checkpoints=case.checkpoints or "",
         loop_task=case.loop_task,
