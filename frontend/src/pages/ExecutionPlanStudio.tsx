@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { fetchDevices, fetchSuites, fetchSuiteCases, type SuiteCase } from '../lib/api'
@@ -21,11 +21,8 @@ export default function ExecutionPlanStudio() {
     queryKey: ['execution-plan-studio-suites'],
     queryFn: () => fetchSuites({ page: 1, page_size: 100 }),
   })
-  // Both recorded suites and AI exploration suites can own execution plans.
-  const planSuites = useMemo(
-    () => (data?.items || []).filter(suite => ['recorded', 'exploration'].includes(suite.source_format)),
-    [data],
-  )
+  // Execution plans belong to test cases, regardless of how their suite was created.
+  const planSuites = data?.items || []
   const selectedSuite = planSuites.find(suite => suite.id === requestedSuiteId) || planSuites[0]
 
   const { data: cases = [] } = useQuery({
@@ -113,7 +110,7 @@ export default function ExecutionPlanStudio() {
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
             <div>
               <label className="mb-1.5 block text-xs font-medium text-ink-secondary">{t('计划来源套件', 'Plan source suite')}</label>
               <select
