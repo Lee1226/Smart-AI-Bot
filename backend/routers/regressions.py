@@ -15,9 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth.access import require_device, require_suite
 from agent.ws_device import WebSocketDevice
-from core.test_runner import node_targets_for_suite, start_tree_run, cancel_run
+from core.test_runner import node_targets_for_case, start_tree_run, cancel_run
 from db.database import AsyncSessionLocal
-from db.models import TestRun, TestResult, TestStepLog
+from db.models import TestCase, TestRun, TestResult, TestStepLog
 from db.regression_models import RegressionPlan, RegressionTarget
 from routers.testruns import _run_out, _validate_project_target
 from core.model_resolver import validate_model_selection
@@ -81,13 +81,30 @@ async def create_plan(body: PlanIn, request: Request, db: AsyncSession = Depends
     if len(body.suite_ids) * len(body.device_ids) > 20:
         raise HTTPException(422, '一次计划最多 20 个设备与套件组合')
     devices, suites, versions, targets_by_suite, suite_apps = [], [], {}, {}, {}
+    total_case_device_runs = 0
     for sid in body.suite_ids:
         suite = await require_suite(request, db, sid)
-        targets = await node_targets_for_suite(db, sid)
-        if not targets:
-            raise HTTPException(422, '套件没有可运行步骤：' + suite.name)
-        suites.append(suite); targets_by_suite[sid] = targets
-        versions[sid] = [{'node_id': t.node_id, 'steps': [{'action': c.action, 'expected': c.expected} for c in t.chain]} for t in targets]
+        cases = (await db.execute(
+            select(TestCase).where(TestCase.suite_id == sid).order_by(TestCase.order, TestCase.id)
+        )).scalars().all()
+        case_targets = []
+        for case in cases:
+            targets = await node_targets_for_case(db, sid, case.id)
+            if targets:
+                case_targets.append((case, targets))
+                versions.setdefault(sid, []).extend([
+                    {'case_id': case.id, 'case_name': case.name,
+                     'node_id': target.node_id,
+                     'steps': [{'action': step.action, 'expected': step.expected} for step in target.chain]}
+                    for target in targets
+                ])
+        if not case_targets:
+            raise HTTPException(422, '套件没有可运行的测试用例步骤树：' + suite.name)
+        suites.append(suite)
+        targets_by_suite[sid] = case_targets
+        total_case_device_runs += len(case_targets) * len(body.device_ids)
+    if total_case_device_runs > 100:
+        raise HTTPException(422, '一次回归计划最多执行 100 个用例与设备组合')
     for did in body.device_ids:
         device = await require_device(request, db, did)
         transport = WebSocketDevice(did)
@@ -109,22 +126,25 @@ async def create_plan(body: PlanIn, request: Request, db: AsyncSession = Depends
     runs = []
     for device in devices:
         for suite in suites:
-            run = TestRun(account_id=request.state.account_id, suite_id=suite.id, device_id=device.id,
-                          status='pending', provider=config['provider'], model=config['model'], model_id=config['model_id'])
-            db.add(run); await db.flush()
-            from core.test_accounts import select_run_account
-            await select_run_account(db, run, body.test_accounts.get(f'{suite.id}:{device.id}', ''),
-                                     WebSocketDevice(device.id).platform)
-            runs.append(run)
-            db.add(RegressionTarget(plan_id=plan.id, run_id=run.id, suite_name=suite.name, device_name=device.name))
-            for target in targets_by_suite[suite.id]:
-                chain = target.chain
-                target_name = chain[-1].action if chain else ""
-                target_path = " > ".join(item.action for item in chain)
-                target_expected = chain[-1].expected if chain else ""
-                db.add(TestResult(run_id=run.id, node_id=target.node_id, target_name=target_name,
-                                  target_path=target_path, target_expected=target_expected,
-                                  status='pending', account_id=request.state.account_id))
+            for case, targets in targets_by_suite[suite.id]:
+                run = TestRun(account_id=request.state.account_id, suite_id=suite.id,
+                              test_case_id=case.id, device_id=device.id,
+                              status='pending', provider=config['provider'], model=config['model'], model_id=config['model_id'])
+                db.add(run); await db.flush()
+                from core.test_accounts import select_run_account
+                await select_run_account(db, run, body.test_accounts.get(f'{suite.id}:{device.id}', ''),
+                                         WebSocketDevice(device.id).platform)
+                runs.append(run)
+                db.add(RegressionTarget(plan_id=plan.id, run_id=run.id,
+                                        suite_name=suite.name, device_name=device.name))
+                for target in targets:
+                    chain = target.chain
+                    target_name = chain[-1].action if chain else ""
+                    target_path = " > ".join(item.action for item in chain)
+                    target_expected = chain[-1].expected if chain else ""
+                    db.add(TestResult(run_id=run.id, node_id=target.node_id, target_name=target_name,
+                                      target_path=target_path, target_expected=target_expected,
+                                      status='pending', account_id=request.state.account_id))
     await db.commit()
     for run in runs:
         await start_tree_run(run.id, max_steps=body.max_steps)
@@ -175,10 +195,18 @@ async def retry_failed(plan_id: str, request: Request, db: AsyncSession = Depend
         if not transport.is_connected():
             raise HTTPException(422, '设备离线：' + row['device_name'])
         await _validate_project_target(db, old.suite_id, old.device_id)
-        targets = await node_targets_for_suite(db, old.suite_id)
+        if not old.test_case_id:
+            raise HTTPException(409, '原回归任务没有测试用例归属，无法按新用例结构重跑')
+        case = (await db.execute(select(TestCase).where(
+            TestCase.id == old.test_case_id, TestCase.suite_id == old.suite_id
+        ))).scalar_one_or_none()
+        if not case:
+            raise HTTPException(409, '原回归任务关联的测试用例已不存在，无法重跑')
+        targets = await node_targets_for_case(db, old.suite_id, case.id)
         if not targets:
-            raise HTTPException(422, '原套件已无可运行步骤')
-        run = TestRun(account_id=request.state.account_id, suite_id=old.suite_id, device_id=old.device_id,
+            raise HTTPException(422, '原测试用例已无可运行步骤')
+        run = TestRun(account_id=request.state.account_id, suite_id=old.suite_id,
+                      test_case_id=case.id, device_id=old.device_id,
                       status='pending', provider=config['provider'], model=config['model'], model_id=config['model_id'])
         db.add(run); await db.flush()
         from core.test_accounts import select_run_account
