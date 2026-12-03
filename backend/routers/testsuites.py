@@ -979,6 +979,13 @@ async def delete_case(suite_id: str, case_id: str, db: AsyncSession = Depends(ge
     case = await db.get(TestCase, case_id)
     if not case or case.suite_id != suite_id:
         raise HTTPException(status_code=404, detail="Case not found")
+    # Step-tree nodes and execution plans are explicitly owned by this case.
+    await db.execute(delete(StepNode).where(StepNode.test_case_id == case.id))
+    await db.execute(delete(ExecutionPlan).where(ExecutionPlan.test_case_id == case.id))
+    # Keep historical task/result snapshots intact but detach their optional
+    # case pointer so deleting an asset does not erase execution history.
+    await db.execute(update(TestRun).where(TestRun.test_case_id == case.id).values(test_case_id=None))
+    await db.execute(update(TestResult).where(TestResult.case_id == case.id).values(case_id=None))
     await db.delete(case)
     await db.commit()
 

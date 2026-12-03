@@ -29,7 +29,7 @@ class ExecutionPlanRunRequest(BaseModel):
     max_steps: int = 8
 
 
-class SuitePlanCreateRequest(BaseModel):
+class CasePlanCreateRequest(BaseModel):
     platform: str = ""
 
 
@@ -136,63 +136,6 @@ async def _owned_case(db: AsyncSession, request: Request, case_id: str):
     return row[0], row[1]
 
 
-@router.get("/suites/{suite_id}", response_model=List[ExecutionPlanOut])
-async def list_suite_plans(suite_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    account_id = require_account_id(request)
-    suite = (await db.execute(select(TestSuite).where(
-        TestSuite.id == suite_id, TestSuite.account_id == account_id
-    ))).scalar_one_or_none()
-    if not suite:
-        raise HTTPException(status_code=404, detail="Test suite not found")
-    # A suite has one current execution flow. Return its newest saved revision;
-    # older plans remain available through their existing plan IDs/run records.
-    plan = (await db.execute(
-        select(ExecutionPlan).where(
-            ExecutionPlan.suite_id == suite_id,
-            ExecutionPlan.account_id == account_id,
-        ).order_by(ExecutionPlan.updated_at.desc(), ExecutionPlan.version.desc()).limit(1)
-    )).scalar_one_or_none()
-    return [_out(plan)] if plan else []
-
-
-@router.post("/suites/{suite_id}", response_model=ExecutionPlanOut, status_code=201)
-async def create_suite_plan(
-    suite_id: str,
-    body: SuitePlanCreateRequest,
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-):
-    account_id = require_account_id(request)
-    suite = (await db.execute(select(TestSuite).where(
-        TestSuite.id == suite_id, TestSuite.account_id == account_id
-    ))).scalar_one_or_none()
-    if not suite:
-        raise HTTPException(status_code=404, detail="Test suite not found")
-    existing = (await db.execute(select(ExecutionPlan.id).where(
-        ExecutionPlan.suite_id == suite_id,
-        ExecutionPlan.account_id == account_id,
-    ).limit(1))).scalar_one_or_none()
-    if existing:
-        raise HTTPException(status_code=409, detail="该套件已存在执行流程")
-    plan = ExecutionPlan(
-        test_case_id=None,
-        suite_id=suite_id,
-        version=1,
-        status="draft",
-        source="manual",
-        platform=body.platform.strip(),
-        app_package=suite.app_package or "",
-        metadata_json="{}",
-        steps_json="[]",
-        warnings_json="[]",
-        account_id=account_id,
-    )
-    db.add(plan)
-    await db.commit()
-    await db.refresh(plan)
-    return _out(plan)
-
-
 @router.get("/cases/{case_id}", response_model=List[ExecutionPlanOut])
 async def list_case_plans(case_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     await _owned_case(db, request, case_id)
@@ -208,7 +151,7 @@ async def list_case_plans(case_id: str, request: Request, db: AsyncSession = Dep
 @router.post("/cases/{case_id}", response_model=ExecutionPlanOut, status_code=201)
 async def create_case_plan(
     case_id: str,
-    body: SuitePlanCreateRequest,
+    body: CasePlanCreateRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
