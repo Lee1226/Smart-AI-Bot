@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { fetchDevices, fetchSuites } from '../lib/api'
+import { fetchDevices, fetchSuites, fetchSuiteCases, type SuiteCase } from '../lib/api'
 import ExecutionPlanManager from '../components/ExecutionPlanManager'
 import { useT } from '../lib/i18n'
 
@@ -11,6 +11,7 @@ export default function ExecutionPlanStudio() {
   const [platform, setPlatform] = useState('android')
   const [deviceId, setDeviceId] = useState('')
   const requestedSuiteId = searchParams.get('suite') || ''
+  const requestedCaseId = searchParams.get('case') || ''
   const { data: devices = [] } = useQuery({ queryKey: ['devices'], queryFn: fetchDevices, refetchInterval: 5000 })
   const onlineDevices = devices.filter(device => device.status === 'online')
   const debugDevices = onlineDevices.filter(device => device.platform === 'android' && device.connection_type === 'adb_usb')
@@ -27,13 +28,27 @@ export default function ExecutionPlanStudio() {
   )
   const selectedSuite = planSuites.find(suite => suite.id === requestedSuiteId) || planSuites[0]
 
+  const { data: cases = [] } = useQuery({
+    queryKey: ['suite-cases', selectedSuite?.id],
+    queryFn: () => fetchSuiteCases(selectedSuite!.id),
+    enabled: !!selectedSuite?.id,
+  })
+  const selectedCase = cases.find((item: SuiteCase) => item.id === requestedCaseId) || cases[0]
+
   useEffect(() => {
     if (selectedSuite && selectedSuite.id !== requestedSuiteId) {
       setSearchParams({ suite: selectedSuite.id }, { replace: true })
     }
   }, [selectedSuite, requestedSuiteId, setSearchParams])
 
+  useEffect(() => {
+    if (selectedSuite && selectedCase && selectedCase.id !== requestedCaseId) {
+      setSearchParams({ suite: selectedSuite.id, case: selectedCase.id }, { replace: true })
+    }
+  }, [selectedSuite, selectedCase, requestedCaseId, setSearchParams])
+
   const selectSuite = (id: string) => setSearchParams(id ? { suite: id } : {})
+  const selectCase = (id: string) => selectedSuite && setSearchParams({ suite: selectedSuite.id, case: id })
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-6">
@@ -76,7 +91,7 @@ export default function ExecutionPlanStudio() {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-ink">{t('选择调试对象', 'Select a plan source')}</h2>
-            <p className="mt-1 text-xs text-ink-mute">{t('选择录制用例或 AI 探索生成的用例套件，查看和编辑对应执行计划。', 'Select a recorded suite to import and edit its execution plans.')}</p>
+            <p className="mt-1 text-xs text-ink-mute">{t('先选择套件，再选择其中一个测试用例，编辑该用例的执行流程。', 'Select a suite, then a test case to edit its execution flow.')}</p>
           </div>
           <span className="rounded-full bg-primary-soft px-2.5 py-1 text-xs font-medium text-primary-deep">
             {planSuites.length} {t('个可管理套件', 'available suites')}
@@ -112,6 +127,17 @@ export default function ExecutionPlanStudio() {
               </select>
             </div>
             <div>
+              <label className="mb-1.5 block text-xs font-medium text-ink-secondary">{t('测试用例', 'Test case')}</label>
+              <select
+                className="w-full rounded-lg border border-hairline bg-white px-3 py-2.5 text-sm text-ink outline-none focus:border-primary"
+                value={selectedCase?.id || ''}
+                onChange={event => selectCase(event.target.value)}
+                disabled={cases.length === 0}
+              >
+                {cases.map((item: SuiteCase) => <option key={item.id} value={item.id}>{item.name || item.path || item.id}</option>)}
+              </select>
+            </div>
+            <div>
               <label className="mb-1.5 block text-xs font-medium text-ink-secondary">{t('调试设备（Android ADB）', 'Debug device (Android ADB)')}</label>
               <select className="w-full rounded-lg border border-hairline bg-white px-3 py-2.5 text-sm text-ink outline-none focus:border-primary"
                 value={deviceId} onChange={event => {
@@ -136,8 +162,8 @@ export default function ExecutionPlanStudio() {
         )}
       </section>
 
-      {selectedSuite && (
-        <ExecutionPlanManager key={selectedSuite.id} suiteId={selectedSuite.id} sourceFormat={selectedSuite.source_format} platform={platform} device={selectedDevice} />
+      {selectedSuite && selectedCase && (
+        <ExecutionPlanManager key={selectedCase.id} caseId={selectedCase.id} expectedResult={selectedCase.expected || ''} platform={platform} device={selectedDevice} />
       )}
     </div>
   )
