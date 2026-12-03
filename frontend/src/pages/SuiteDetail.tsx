@@ -212,6 +212,7 @@ export default function SuiteDetail() {
   const [modelId, setModelId] = useState('')
   const [maxSteps, setMaxSteps] = useState(20)
   const [mode, setMode] = useState<'ai' | 'replay'>('ai')
+  const [configView, setConfigView] = useState<'overview' | 'tree' | 'flow'>('overview')
   const { data: suite } = useQuery({ queryKey: ['suite', suiteId], queryFn: () => fetchSuite(suiteId!) })
   const { data: devices = [] } = useQuery({ queryKey: ['devices'], queryFn: fetchDevices, refetchInterval: 5000 })
   const { models } = useExecutionModels()
@@ -275,13 +276,58 @@ export default function SuiteDetail() {
             <AISuiteImport suiteId={suiteId!} />
           </div>
           <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-3 shadow-[0_6px_22px_rgba(31,75,135,0.04)]">
-            <p className="text-sm text-gray-500">{t('步骤树 · 拖动节点改挂 · 悬停行可编辑 · 可运行单节点或整树', 'Step tree · drag nodes to re-parent · hover a row to edit · run a single node or the whole tree')}</p>
             <SuiteProject suiteId={suiteId!} value={suite?.project_id || ''} legacyPackage={suite?.app_package || ''} />
           </div>
 
           {suite?.source_format === 'ai_organized' && <SuiteOrganizationInfo suiteId={suiteId!} />}
-          <StepTreeEditor suiteId={suiteId!} onRunNode={onRunNode} />
-          {suite && <ExecutionPlanManager suiteId={suiteId!} sourceFormat={suite.source_format} platform={devices.find(d => d.id === deviceId)?.platform || 'android'} device={devices.find(d => d.id === deviceId) || null} />}
+
+          {configView === 'overview' ? (
+            <div className="grid gap-4 md:grid-cols-2">
+              <button type="button" onClick={() => setConfigView('tree')} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md">
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">⑂</span>
+                  <span className="text-xs text-slate-400">{t('独立配置', 'Independent configuration')} ↗</span>
+                </div>
+                <h2 className="text-base font-semibold text-slate-900">{t('步骤树', 'Step tree')}</h2>
+                <p className="mt-1 text-sm text-slate-500">{t('定义 AI 自主探索的测试目标、执行路径与分支。', 'Define AI-driven test goals, paths, and branches.')}</p>
+                <span className="mt-4 inline-flex text-sm font-medium text-blue-700">{t('进入步骤树配置', 'Configure step tree')} →</span>
+              </button>
+              <button type="button" onClick={() => setConfigView('flow')} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md">
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-sky-700">⇢</span>
+                  <span className="text-xs text-slate-400">{t('独立配置', 'Independent configuration')} ↗</span>
+                </div>
+                <h2 className="text-base font-semibold text-slate-900">{t('执行流程', 'Execution flow')}</h2>
+                <p className="mt-1 text-sm text-slate-500">{t('编排确定性操作与 AI 步骤，例如启动应用、设备操作和播放音频。', 'Orchestrate deterministic actions and AI steps, such as app launch, device actions, and audio playback.')}</p>
+                <span className="mt-4 inline-flex text-sm font-medium text-blue-700">{t('进入执行流程配置', 'Configure execution flow')} →</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <button type="button" onClick={() => setConfigView('overview')} className="inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-50">
+                ← {t('返回配置总览', 'Back to configuration overview')}
+              </button>
+              {configView === 'tree' ? (
+                <>
+                  <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500">
+                    {t('步骤树：拖动节点调整层级，悬停节点可编辑，也可以运行单个节点或整棵树。', 'Step tree: drag nodes to change hierarchy, edit on hover, or run a node or the whole tree.')}
+                  </div>
+                  <StepTreeEditor suiteId={suiteId!} onRunNode={onRunNode} />
+                </>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+                    <label className="text-sm font-medium text-slate-700">{t('执行设备', 'Execution device')}</label>
+                    <select className="min-w-[220px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" value={deviceId} onChange={e => setDeviceId(e.target.value)}>
+                      <option value="">{t('选择设备', 'Select device')}</option>
+                      {onlineDevices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select>
+                  </div>
+                  {suite && <ExecutionPlanManager suiteId={suiteId!} sourceFormat={suite.source_format} platform={devices.find(d => d.id === deviceId)?.platform || 'android'} device={devices.find(d => d.id === deviceId) || null} />}
+                </>
+              )}
+            </div>
+          )}
 
           {/* Pass rate trend chart */}
           {trends.length >= 2 && (
@@ -302,7 +348,8 @@ export default function SuiteDetail() {
           <SuiteRuns suiteId={suiteId!} />
         </div>
 
-        {/* Right: run config */}
+        {configView === 'tree' && <>
+        {/* Right: step-tree run config */}
         <div className="min-w-0 xl:sticky xl:top-5">
           <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_8px_28px_rgba(31,75,135,0.06)] sm:p-6">
             <div className="mb-5"><div className="mb-1 text-xs font-semibold uppercase tracking-[0.12em] text-blue-600">EXECUTION SETTINGS</div><h2 className="text-lg font-semibold text-slate-900">{t('开始运行', 'Start run')}</h2><p className="mt-1 text-xs text-slate-500">{t('配置设备与模型，启动整棵步骤树执行', 'Configure device and model to run the full step tree')}</p></div>
@@ -389,6 +436,7 @@ export default function SuiteDetail() {
             </p>
           </div>
         </div>
+        </>}
       </div>
     </div>
   )
