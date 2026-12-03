@@ -980,14 +980,23 @@ async def update_case(
 
 @router.patch("/{suite_id}/cases/{case_id}/name", response_model=CaseOut)
 async def rename_case(
-    suite_id: str, case_id: str, body: CaseRenameIn, db: AsyncSession = Depends(get_db)
+    suite_id: str, case_id: str, body: CaseRenameIn,
+    request: Request, db: AsyncSession = Depends(get_db)
 ):
     """Rename a test case without changing its path, expectations, or configuration."""
     name = body.name.strip()
     if not name or len(name) > 200:
         raise HTTPException(status_code=422, detail="用例名称需为 1–200 个字符")
-    case = await db.get(TestCase, case_id)
-    if not case or case.suite_id != suite_id:
+    case = (await db.execute(
+        select(TestCase)
+        .join(TestSuite, TestSuite.id == TestCase.suite_id)
+        .where(
+            TestCase.id == case_id,
+            TestCase.suite_id == suite_id,
+            TestSuite.account_id == request.state.account_id,
+        )
+    )).scalar_one_or_none()
+    if not case:
         raise HTTPException(status_code=404, detail="Case not found")
     case.name = name
     await db.commit()
