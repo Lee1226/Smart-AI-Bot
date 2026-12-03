@@ -367,9 +367,9 @@ export default function SuiteDetail() {
                   </div>
                   {suite && <ExecutionPlanManager suiteId={suiteId!} caseId={selectedCase.id} expectedResult={selectedCase.expected || ''} platform={devices.find(d => d.id === deviceId)?.platform || 'android'} device={devices.find(d => d.id === deviceId) || null} />}
                 </>
-              ))}
+              )}
             </div>
-          )}
+          ))}
 
           {/* Pass rate trend chart */}
           {trends.length >= 2 && (
