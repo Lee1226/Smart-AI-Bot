@@ -138,15 +138,16 @@ class TestCase(Base):
 
 
 class StepNode(Base):
-    """A node in a suite's step-tree forest and an independently executable target.
+    """A node in one test case's step-tree forest and an independently executable target.
 
-    A suite may contain multiple roots. Executing a node runs its root-to-target
+    A test case may contain multiple roots. Executing a node runs its root-to-target
     path, while the result belongs only to the selected target node.
     """
     __tablename__ = "step_nodes"
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
     suite_id: Mapped[str] = mapped_column(ForeignKey("test_suites.id"), index=True)
+    test_case_id: Mapped[Optional[str]] = mapped_column(ForeignKey("test_cases.id"), nullable=True, index=True)
     parent_id: Mapped[Optional[str]] = mapped_column(
         ForeignKey("step_nodes.id"), nullable=True, index=True
     )  # null = root step
@@ -170,6 +171,7 @@ class TestRun(Base):
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
     suite_id: Mapped[str] = mapped_column(ForeignKey("test_suites.id"))
+    test_case_id: Mapped[Optional[str]] = mapped_column(ForeignKey("test_cases.id"), nullable=True, index=True)
     device_id: Mapped[str] = mapped_column(String)
     status: Mapped[str] = mapped_column(String, default="pending")  # pending/running/done
     provider: Mapped[str] = mapped_column(String, default="")

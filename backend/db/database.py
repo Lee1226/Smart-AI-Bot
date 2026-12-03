@@ -1,5 +1,6 @@
 import json
 import os
+import uuid
 from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
@@ -146,7 +147,15 @@ async def init_db():
         await _ensure_columns("step_nodes", {
             "source_id": "VARCHAR",
             "ref_id": "VARCHAR",
+            "test_case_id": "VARCHAR REFERENCES test_cases(id)",
         })
+        await _ensure_columns("test_runs", {"test_case_id": "VARCHAR REFERENCES test_cases(id)"})
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_step_nodes_test_case_id ON step_nodes(test_case_id)"
+        )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_test_runs_test_case_id ON test_runs(test_case_id)"
+        )
 
         migrate_project_ids = "project_id" not in {
             row[1] for row in (await conn.execute(text("PRAGMA table_info(test_suites)"))).fetchall()
@@ -182,6 +191,72 @@ async def init_db():
             "test_account_id": "VARCHAR DEFAULT ''", "test_account_name": "VARCHAR DEFAULT ''"})
         await _ensure_columns("test_results", {"account_id": "VARCHAR"})
         await _ensure_columns("test_step_logs", {"account_id": "VARCHAR"})
+
+        # Give legacy suite-level step trees and execution plans one explicit
+        # owning TestCase. Preserve every existing root and parent relationship:
+        # the forest is moved as a whole, never split by root or flattened.
+        legacy_asset_suites = (await conn.execute(text("""
+            SELECT suite_id FROM step_nodes WHERE test_case_id IS NULL
+            UNION
+            SELECT suite_id FROM execution_plans WHERE test_case_id IS NULL
+        """))).scalars().all()
+        for legacy_suite_id in legacy_asset_suites:
+            case_ids = (await conn.execute(text("""
+                SELECT id FROM test_cases
+                WHERE suite_id = :suite_id
+                ORDER BY "order", id
+            """), {"suite_id": legacy_suite_id})).scalars().all()
+
+            if len(case_ids) == 1:
+                owner_case_id = case_ids[0]
+            else:
+                # Zero existing cases: create the suite's first case.
+                # Multiple existing cases: do not guess which one owns suite-level
+                # assets; create one dedicated case for those assets instead.
+                owner_case_id = str(uuid.uuid4())
+                max_order = (await conn.execute(text("""
+                    SELECT COALESCE(MAX("order"), -1)
+                    FROM test_cases WHERE suite_id = :suite_id
+                """), {"suite_id": legacy_suite_id})).scalar_one()
+                suite_account = (await conn.execute(text("""
+                    SELECT account_id FROM test_suites WHERE id = :suite_id
+                """), {"suite_id": legacy_suite_id})).scalar_one_or_none()
+                case_name = "默认测试用例" if not case_ids else "套件级资产用例"
+                await conn.execute(text("""
+                    INSERT INTO test_cases
+                    (id, suite_id, name, path, expected, "order", parameters, checkpoints,
+                     loop_task, account_id, replay_steps, recorder_events, lifecycle_actions_json)
+                    VALUES (:id, :suite_id, :name, :path, '', :order, '', '', 0, :account_id, '', '', '{}')
+                """), {
+                    "id": owner_case_id,
+                    "suite_id": legacy_suite_id,
+                    "name": case_name,
+                    "path": case_name,
+                    "order": max_order + 1,
+                    "account_id": suite_account,
+                })
+
+            await conn.execute(text("""
+                UPDATE step_nodes SET test_case_id = :case_id
+                WHERE suite_id = :suite_id AND test_case_id IS NULL
+            """), {"case_id": owner_case_id, "suite_id": legacy_suite_id})
+            await conn.execute(text("""
+                UPDATE execution_plans SET test_case_id = :case_id
+                WHERE suite_id = :suite_id AND test_case_id IS NULL
+            """), {"case_id": owner_case_id, "suite_id": legacy_suite_id})
+
+        # Historical plan runs can be linked unambiguously through their
+        # immutable execution_plan_id. Do not infer ownership for ambiguous
+        # historical tree runs; their result rows remain intact.
+        await conn.execute(text("""
+            UPDATE test_runs
+            SET test_case_id = (
+                SELECT ep.test_case_id FROM execution_plans ep
+                WHERE ep.id = test_runs.execution_plan_id
+            )
+            WHERE test_case_id IS NULL
+              AND execution_plan_id IS NOT NULL
+        """))
 
     # SQLite cannot change NOT NULL in place. Rebuild only the two tables whose
     # nullable target columns are needed by suite-level execution plans.
