@@ -318,7 +318,6 @@ export default function SuiteDetail() {
                     className={`group flex items-stretch overflow-hidden rounded-lg border text-xs ${selectedCaseId === item.id ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-slate-200 text-slate-600'}`}>
                     <button onClick={() => setSelectedCaseId(item.id)} className="min-w-0 px-3 py-2 text-left hover:bg-slate-50/70">
                       <span className="block font-medium">{item.name || item.path || t('未命名用例', 'Untitled case')}</span>
-                      <span className="mt-0.5 block max-w-[260px] truncate text-[10px] opacity-70">{item.expected || t('尚未设置最终预期结果', 'No final expected result')}</span>
                     </button>
                     <button type="button" title={t('修改用例名称', 'Rename test case')}
                       className="border-l border-slate-200 px-2 text-slate-400 opacity-60 transition hover:bg-white hover:text-blue-700 group-hover:opacity-100"
