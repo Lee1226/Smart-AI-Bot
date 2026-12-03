@@ -210,16 +210,44 @@ async def list_rule_sets(
     total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
     rows = (await db.execute(base.order_by(sort_expression, RatingRuleSet.id)
         .offset((page - 1) * page_size).limit(page_size))).scalars().all()
-    output = []
+    content_by_rule_set = {}
     for row in rows:
         content = (await db.execute(select(RatingRuleContent).where(
             RatingRuleContent.rule_set_id == row.id
         ).limit(1))).scalar_one_or_none()
+        content_by_rule_set[row.id] = content.id if content else None
+
+    case_names_by_rule_set = {}
+    content_ids = [content_id for content_id in content_by_rule_set.values() if content_id]
+    if content_ids:
+        bindings = (await db.execute(
+            select(RatingRuleContent.rule_set_id, TestCase.name, TestCase.path, TestCase.expected)
+            .join(TestCaseRatingBinding, TestCaseRatingBinding.rule_content_id == RatingRuleContent.id)
+            .join(TestCase, TestCase.id == TestCaseRatingBinding.test_case_id)
+            .join(TestSuite, TestSuite.id == TestCase.suite_id)
+            .where(
+                RatingRuleContent.id.in_(content_ids),
+                TestCaseRatingBinding.account_id == account_id,
+                TestSuite.account_id == account_id,
+            )
+            .distinct()
+            .order_by(RatingRuleContent.rule_set_id, TestCase.name)
+        )).all()
+        for rule_set_id, case_name, case_path, case_expected in bindings:
+            case_names_by_rule_set.setdefault(rule_set_id, [])
+            display_name = case_name or case_path or case_expected or "未命名用例"
+            if display_name not in case_names_by_rule_set[rule_set_id]:
+                case_names_by_rule_set[rule_set_id].append(display_name)
+
+    output = []
+    for row in rows:
+        content_id = content_by_rule_set[row.id]
         output.append({
             "id": row.id, "name": row.name, "description": row.description,
             "status": row.status,
             "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat(),
-            "content_id": content.id if content else None,
+            "content_id": content_id,
+            "case_names": case_names_by_rule_set.get(row.id, []),
         })
     return {"items": output, "page": page, "page_size": page_size, "total": total}
 
