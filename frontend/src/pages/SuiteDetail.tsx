@@ -265,7 +265,7 @@ export default function SuiteDetail() {
         ← {t('返回套件列表', 'Back to suite list')}
       </button>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className={`grid items-start gap-6 ${configView === 'tree' ? 'xl:grid-cols-[minmax(0,1fr)_340px]' : 'grid-cols-1'}`}>
         {/* Left: test case list */}
         <div className="min-w-0 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_6px_22px_rgba(31,75,135,0.04)]">
