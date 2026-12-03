@@ -468,9 +468,9 @@ export default function SuiteDetail() {
                 className="w-full rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-500/20 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={!selectedCaseId || !deviceId || !selectedModel || treeRunMut.isPending}
                 onClick={() => treeRunMut.mutate()}
-                title={t('按步骤树做一次深度优先遍历，逐个叶子用例运行；共享前缀只导航一次', 'Run a depth-first traversal of the step tree, running each leaf case one by one; shared prefixes are navigated only once')}
+                title={t('运行当前选中测试用例的步骤树；树内多个根节点和分支按 DFS 顺序执行', 'Run the selected test case step-tree; its roots and branches execute in DFS order')}
               >
-                {treeRunMut.isPending ? t('启动中…', 'Starting…') : t('▶ 运行步骤树（DFS）', '▶ Run step tree (DFS)')}
+                {treeRunMut.isPending ? t('启动中…', 'Starting…') : t('▶ 运行当前用例步骤树', '▶ Run this case step tree')}
               </button>
             )}
             <p className="mt-2 text-xs text-ink-faint">
