@@ -57,6 +57,7 @@ export interface Run {
   test_account_name?: string
   id: string
   suite_id: string
+  test_case_id?: string | null
   suite_name: string | null
   device_id: string
   status: string
@@ -518,6 +519,49 @@ export interface CaseResult {
   created_at: string
   finished_at: string | null
 }
+
+export const fetchNodeResults = (nodeId: string) =>
+  api.get<CaseResult[]>(`/nodes/${nodeId}/results`).then(r => r.data)
+export const deleteNodeResult = (nodeId: string, resultId: string) =>
+  api.delete(`/nodes/${nodeId}/results/${resultId}`)
+export const purgeNodeResults = (nodeId: string, scope: 'all' | 'failed') =>
+  api.delete<{ deleted: number }>(`/nodes/${nodeId}/results`, { params: { scope } }).then(r => r.data)
+
+export interface NodeListItem {
+  node_id: string
+  suite_id: string
+  suite_name: string
+  action: string
+  expected: string
+  path: string
+  reuse_count: number
+  child_count: number
+  is_link: boolean
+}
+export interface NodeListPage { total: number; items: NodeListItem[] }
+export interface NodeUsageRef {
+  node_id: string
+  suite_id: string
+  suite_name: string
+  path: string
+  kind: 'link' | 'copy'
+}
+export interface NodeBrief { node_id: string; action: string; expected: string }
+export interface NodeContext {
+  node_id: string
+  suite_id: string
+  suite_name: string
+  path: string
+  parent: NodeBrief | null
+  children: NodeBrief[]
+  referrers: NodeUsageRef[]
+  reuses: NodeUsageRef | null
+}
+export const fetchAllNodes = (params: { q?: string; suite_id?: string; include_derived?: boolean; offset?: number; limit?: number }) =>
+  api.get<NodeListPage>('/nodes/all', { params }).then(r => r.data)
+export const fetchNodeContext = (nodeId: string) =>
+  api.get<NodeContext>(`/nodes/${nodeId}/context`).then(r => r.data)
+
 
 // ── Test-case step-tree nodes ─────────────────────────────────────────────────
 
