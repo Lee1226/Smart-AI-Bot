@@ -5,7 +5,7 @@ import { api } from '../lib/api'
 import { useToast } from '../components/ToastProvider'
 
 type RatingContent = { id: string; source_type: string; source_filename: string; created_at: string; functions?: any[] }
-type RatingRuleSet = { id: string; name: string; description: string; status: string; created_at?: string; updated_at?: string; content_id: string | null; case_names: string[] }
+type RatingRuleSet = { id: string; name: string; description: string; status: string; created_at?: string; updated_at?: string; content_id: string | null }
 type RuleSetPage = { items: RatingRuleSet[]; page: number; page_size: number; total: number }
 type IndicatorRow = {
   id: string; function_id: string; function_name: string; scenario_code: string; scenario_name: string
@@ -477,12 +477,6 @@ export default function AIRatingCenter() {
                 <span className={rule.status === 'inactive' ? 'rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500' : 'rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700'}>{rule.status === 'inactive' ? '已停用' : '启用中'}</span>
               </div>
               <div className="mt-1.5 text-xs text-slate-500">{rule.description || '暂无说明'}{rule.updated_at ? <span className="ml-2 text-slate-400">· 更新于 {new Date(rule.updated_at).toLocaleDateString()}</span> : null}</div>
-            </div>
-            <div className="w-full shrink-0 md:w-[260px]">
-              <div className="mb-1 text-[11px] font-medium text-slate-400">关联测试用例</div>
-              {rule.case_names?.length
-                ? <div className="flex flex-wrap gap-1.5">{rule.case_names.map((name, index) => <span key={`${rule.id}-case-${index}`} title={name} className="max-w-full truncate rounded-md bg-slate-50 px-2 py-1 text-xs text-slate-600">{name}</span>)}</div>
-                : <span className="text-xs text-slate-400">未关联</span>}
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" onClick={() => navigate(`/ratings/${rule.id}`)}
