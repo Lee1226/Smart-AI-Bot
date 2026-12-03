@@ -96,6 +96,7 @@ export default function RunDetail() {
   const rerunMut = useMutation({
     mutationFn: () => runTree({
       suite_id: run!.suite_id,
+      test_case_id: run!.test_case_id!,
       device_id: run!.device_id,
       provider: run!.provider,
       model: run!.model,
@@ -173,8 +174,8 @@ export default function RunDetail() {
               <>
                 <button
                   className="ml-2 px-3 py-1 border border-gray-300 text-gray-700 text-xs rounded hover:bg-gray-100 disabled:opacity-50"
-                  disabled={rerunMut.isPending || !run.model_id}
-                  title={!run.model_id ? '该历史任务没有保存模型仓库 ID，请从套件页面重新选择模型后运行' : '使用本次任务的模型重新运行'}
+                  disabled={rerunMut.isPending || !run.model_id || !run.test_case_id}
+                  title={!run.test_case_id ? '该历史任务没有测试用例归属，无法安全重跑' : !run.model_id ? '该历史任务没有保存模型仓库 ID，请从套件页面重新选择模型后运行' : '使用本次任务的模型和测试用例重新运行'}
                   onClick={() => rerunMut.mutate()}
                 >
                   {rerunMut.isPending ? 'Starting…' : '↩ Run Again'}
@@ -226,6 +227,7 @@ export default function RunDetail() {
           {run?.suite_id ? (
             <StepTreeResultView
               suiteId={run.suite_id}
+              caseId={run.test_case_id || ''}
               results={results}
               selectedId={selected?.id}
               onSelect={setSelected}
