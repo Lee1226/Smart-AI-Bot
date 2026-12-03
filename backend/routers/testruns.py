@@ -99,6 +99,7 @@ class QuickRunRequest(BaseModel):
 class RunOut(BaseModel):
     id: str
     suite_id: str
+    test_case_id: str = ""
     suite_name: Optional[str] = None
     test_account_name: str = ""
     test_account_id: str = ""
@@ -191,6 +192,7 @@ async def _run_out(run: TestRun, db: AsyncSession) -> RunOut:
     return RunOut(
         id=run.id,
         suite_id=run.suite_id,
+        test_case_id=run.test_case_id or "",
         suite_name=suite.name if suite else None,
         test_account_name=run.test_account_name or "",
         test_account_id=run.test_account_id or "",
