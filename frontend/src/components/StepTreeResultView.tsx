@@ -119,13 +119,13 @@ function FlatRow({
 }
 
 export default function StepTreeResultView({
-  suiteId, results, selectedId, onSelect, onStar,
+  suiteId, caseId, results, selectedId, onSelect, onStar,
 }: {
-  suiteId: string; results: TestResult[]
+  suiteId: string; caseId: string; results: TestResult[]
   selectedId?: string; onSelect: (r: TestResult) => void; onStar: (id: string) => void
 }) {
   const t = useT()
-  const { data: nodes = [] } = useQuery({ queryKey: ['nodes', suiteId], queryFn: () => fetchNodes(suiteId) })
+  const { data: nodes = [] } = useQuery({ queryKey: ['nodes', suiteId, caseId], queryFn: () => fetchNodes(suiteId, caseId), enabled: !!suiteId && !!caseId })
   const tree = useMemo(() => buildTree(nodes), [nodes])
   const byNode = useMemo(() => {
     const m = new Map<string, TestResult>()
