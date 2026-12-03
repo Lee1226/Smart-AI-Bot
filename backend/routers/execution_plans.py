@@ -205,6 +205,40 @@ async def list_case_plans(case_id: str, request: Request, db: AsyncSession = Dep
     return [_out(plan) for plan in plans]
 
 
+@router.post("/cases/{case_id}", response_model=ExecutionPlanOut, status_code=201)
+async def create_case_plan(
+    case_id: str,
+    body: SuitePlanCreateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Create the first execution flow owned by one test case."""
+    case, suite = await _owned_case(db, request, case_id)
+    existing = (await db.execute(select(ExecutionPlan.id).where(
+        ExecutionPlan.test_case_id == case.id,
+        ExecutionPlan.account_id == request.state.account_id,
+    ).limit(1))).scalar_one_or_none()
+    if existing:
+        raise HTTPException(status_code=409, detail="该测试用例已存在执行流程")
+    plan = ExecutionPlan(
+        test_case_id=case.id,
+        suite_id=suite.id,
+        version=1,
+        status="draft",
+        source="manual",
+        platform=body.platform.strip(),
+        app_package=suite.app_package or "",
+        metadata_json="{}",
+        steps_json="[]",
+        warnings_json="[]",
+        account_id=request.state.account_id,
+    )
+    db.add(plan)
+    await db.commit()
+    await db.refresh(plan)
+    return _out(plan)
+
+
 @router.get("/{plan_id}", response_model=ExecutionPlanOut)
 async def get_execution_plan(plan_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     plan = (await db.execute(
@@ -393,14 +427,14 @@ async def run_execution_plan(
     ))).scalar_one_or_none()
     if not plan:
         raise HTTPException(status_code=404, detail="Execution plan not found")
-    case = None
-    if plan.test_case_id:
-        case = (await db.execute(select(TestCase).where(
-            TestCase.id == plan.test_case_id,
-            TestCase.suite_id == plan.suite_id,
-        ))).scalar_one_or_none()
-        if not case:
-            raise HTTPException(status_code=404, detail="Execution plan source case not found")
+    if not plan.test_case_id:
+        raise HTTPException(status_code=409, detail="执行流程尚未归属测试用例，请先完成用例关联")
+    case = (await db.execute(select(TestCase).where(
+        TestCase.id == plan.test_case_id,
+        TestCase.suite_id == plan.suite_id,
+    ))).scalar_one_or_none()
+    if not case:
+        raise HTTPException(status_code=404, detail="Execution plan test case not found")
     metadata = json.loads(plan.metadata_json or "{}")
     _validate_lifecycle_actions(metadata)
     steps = json.loads(plan.steps_json or "[]")
@@ -440,6 +474,7 @@ async def run_execution_plan(
     }
     run = TestRun(
         suite_id=plan.suite_id,
+        test_case_id=case.id,
         device_id=body.device_id,
         provider=selected_connection.provider,
         model=selected_model.model_name,
@@ -452,7 +487,9 @@ async def run_execution_plan(
     )
     db.add(run)
     await db.flush()
-    db.add(TestResult(run_id=run.id, target_name="执行计划", target_path="执行计划", status="pending", account_id=account_id))
+    db.add(TestResult(run_id=run.id, case_id=case.id, target_name=case.name or case.path or "执行计划",
+                      target_path=case.path or "执行计划", target_expected=case.expected or "",
+                      status="pending", account_id=account_id))
     plan.status = "draft"
     plan.validated_run_id = ""
     plan.updated_at = datetime.utcnow()

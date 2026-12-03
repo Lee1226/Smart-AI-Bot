@@ -166,7 +166,7 @@ class StepNode(Base):
 
 
 class TestRun(Base):
-    """One execution of a full suite against a device."""
+    """One execution of a suite or one explicitly selected test case against a device."""
     __tablename__ = "test_runs"
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)

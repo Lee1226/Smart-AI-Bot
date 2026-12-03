@@ -238,7 +238,7 @@ async def execute_execution_plan_run(
             except (TypeError, json.JSONDecodeError):
                 snapshot = {}
             if not isinstance(snapshot, dict) or not snapshot:
-                if not plan or plan.suite_id != run.suite_id:
+                if not plan or plan.suite_id != run.suite_id or plan.test_case_id != run.test_case_id:
                     raise RuntimeError("执行计划或测试运行记录不存在")
                 snapshot = {
                     "id": plan.id, "suite_id": plan.suite_id,
@@ -249,6 +249,8 @@ async def execute_execution_plan_run(
                 }
             if snapshot.get("suite_id") != run.suite_id:
                 raise RuntimeError("执行计划与测试运行所属套件不一致")
+            if snapshot.get("test_case_id") != run.test_case_id:
+                raise RuntimeError("执行计划与测试运行所属测试用例不一致")
             result = (await db.execute(select(TestResult).where(
                 TestResult.run_id == run_id
             ))).scalars().first()
