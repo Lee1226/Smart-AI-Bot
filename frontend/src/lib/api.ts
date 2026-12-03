@@ -964,6 +964,8 @@ export const fetchSuiteCases = (suiteId: string) =>
   api.get<SuiteCase[]>(`/suites/${suiteId}/cases`).then(r => r.data)
 export const createSuiteCase = (suiteId: string, name: string) =>
   api.post<SuiteCase>(`/suites/${suiteId}/cases`, { name, path: name, expected: '' }).then(r => r.data)
+export const renameSuiteCase = (suiteId: string, caseId: string, name: string) =>
+  api.patch<SuiteCase>(`/suites/${suiteId}/cases/${caseId}/name`, { name }).then(r => r.data)
 export const fetchExecutionPlans = (caseId: string) =>
   api.get<ExecutionPlan[]>(`/execution-plans/cases/${caseId}`).then(r => r.data)
 export const createExecutionPlan = (caseId: string, platform: string) =>
