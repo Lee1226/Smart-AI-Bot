@@ -719,20 +719,22 @@ async def confirm_organized_suite(body: ImportDraft, request: Request, db: Async
                                "review_notes": body.review_notes, "changes": body.changes,
                                "source_cases": [s.model_dump() for s in body.sources],
                                "organized_case": case.model_dump(), "model": body.model}, ensure_ascii=False)
-        db.add(TestCase(suite_id=suite.id, name=case.title, path=case.title,
-                        expected=expected(case.steps[-1]), order=order,
-                        checkpoints=json.dumps([{"action": s.action, "expected": expected(s)} for s in case.steps], ensure_ascii=False),
-                        parameters=metadata, account_id=request.state.account_id))
+        case_row = TestCase(suite_id=suite.id, name=case.title, path=case.title,
+                            expected=expected(case.steps[-1]), order=order,
+                            checkpoints=json.dumps([{"action": s.action, "expected": expected(s)} for s in case.steps], ensure_ascii=False),
+                            parameters=metadata, account_id=request.state.account_id)
+        db.add(case_row)
+        await db.flush()
         label = case.title
         if case.preconditions:
             label += "\n前置条件：" + "；".join(case.preconditions)
-        root = StepNode(suite_id=suite.id, action=label, order=order, parameters=metadata,
+        root = StepNode(suite_id=suite.id, test_case_id=case_row.id, action=label, order=order, parameters=metadata,
                         reversible=False, account_id=request.state.account_id)
         db.add(root)
         await db.flush()
         parent_id = root.id
         for index, step in enumerate(case.steps):
-            node = StepNode(suite_id=suite.id, parent_id=parent_id, action=step.action,
+            node = StepNode(suite_id=suite.id, test_case_id=case_row.id, parent_id=parent_id, action=step.action,
                             expected=expected(step), order=index, reversible=False,
                             parameters=json.dumps({"assertions": [a.model_dump() for a in step.assertions]}, ensure_ascii=False),
                             account_id=request.state.account_id)
@@ -801,8 +803,9 @@ async def import_suite(body: ImportSuiteBody, request: Request, db: AsyncSession
     db.add(suite)
     await db.flush()
 
+    imported_cases = []
     for c in body.cases:
-        db.add(TestCase(
+        case_row = TestCase(
             suite_id=suite.id,
             name=c.get("name") or c.get("path") or c.get("expected", ""),
             path=c.get("path", ""),
@@ -814,7 +817,23 @@ async def import_suite(body: ImportSuiteBody, request: Request, db: AsyncSession
             replay_steps=c.get("replay_steps", ""),
             recorder_events=c.get("recorder_events", ""),
             account_id=request.state.account_id,
-        ))
+        )
+        db.add(case_row)
+        await db.flush()
+        imported_cases.append(case_row)
+
+    # Imported legacy node payloads have no case-owner field. Attach the
+    # complete imported forest to a dedicated case rather than guessing from
+    # root order which test case a branch represents.
+    if body.nodes and not imported_cases:
+        imported_case = TestCase(
+            suite_id=suite.id, name="导入步骤树用例", path="导入步骤树用例",
+            expected="", order=0, account_id=request.state.account_id,
+        )
+        db.add(imported_case)
+        await db.flush()
+        imported_cases.append(imported_case)
+    tree_owner = imported_cases[0] if imported_cases else None
 
     # nodes：先全部创建（记录旧 id → 新 id），再回填 parent_id / ref_id
     id_map: dict = {}
@@ -822,6 +841,7 @@ async def import_suite(body: ImportSuiteBody, request: Request, db: AsyncSession
     for n in body.nodes:
         node = StepNode(
             suite_id=suite.id,
+            test_case_id=tree_owner.id if tree_owner else None,
             action=n.get("action", ""),
             expected=n.get("expected", ""),
             order=int(n.get("order", 0) or 0),

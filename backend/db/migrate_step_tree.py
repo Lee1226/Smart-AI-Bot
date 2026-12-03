@@ -53,31 +53,31 @@ async def migrate_suite_to_step_tree(session: AsyncSession, suite_id: str) -> in
     if not cases:
         return 0
 
-    legacy = [
-        LegacyCase(
-            path=c.path, expected=c.expected or "", case_id=c.id,
-            loop_task=bool(getattr(c, "loop_task", False)),
-            checkpoints=_checkpoints(c.checkpoints or ""),
-        )
-        for c in cases
-    ]
-    roots = build_tree_from_cases(legacy)
-
     created = 0
-    async def _persist(node: BuiltNode, parent_id: str | None) -> None:
+
+    async def _persist(node: BuiltNode, parent_id: str | None, case_id: str) -> None:
         nonlocal created
         row = StepNode(
-            suite_id=suite_id, parent_id=parent_id, action=node.action,
-            expected=node.expected, order=node.order, loop_task=node.loop_task,
+            suite_id=suite_id, test_case_id=case_id, parent_id=parent_id,
+            action=node.action, expected=node.expected, order=node.order,
+            loop_task=node.loop_task,
         )
         session.add(row)
-        await session.flush()  # assign row.id
+        await session.flush()
         created += 1
         for child in node.children:
-            await _persist(child, row.id)
+            await _persist(child, row.id, case_id)
 
-    for r in roots:
-        await _persist(r, None)
+    # Each TestCase owns its own forest. Do not merge shared path prefixes
+    # across different cases: ownership must remain unambiguous.
+    for case in cases:
+        legacy = LegacyCase(
+            path=case.path, expected=case.expected or "", case_id=case.id,
+            loop_task=bool(getattr(case, "loop_task", False)),
+            checkpoints=_checkpoints(case.checkpoints or ""),
+        )
+        for root in build_tree_from_cases([legacy]):
+            await _persist(root, None, case.id)
 
     await session.commit()
     return created
