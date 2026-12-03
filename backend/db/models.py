@@ -369,7 +369,8 @@ class ExecutionPlan(Base):
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_uuid)
-    # Optional provenance only. Execution plans belong to suites, not test cases.
+    # Owning test case. Nullable only while existing SQLite rows are backfilled at startup;
+    # all newly created plans are required to reference a case.
     test_case_id: Mapped[Optional[str]] = mapped_column(ForeignKey("test_cases.id"), nullable=True, index=True)
     suite_id: Mapped[str] = mapped_column(ForeignKey("test_suites.id"), index=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
