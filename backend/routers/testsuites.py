@@ -834,15 +834,20 @@ async def import_suite(body: ImportSuiteBody, request: Request, db: AsyncSession
     # Imported legacy node payloads have no case-owner field. Attach the
     # complete imported forest to a dedicated case rather than guessing from
     # root order which test case a branch represents.
-    if body.nodes and not imported_cases:
+    if body.nodes:
+        # The import format does not identify the owning test case for each node.
+        # Keep the imported forest intact in its own case instead of assigning it
+        # arbitrarily to the first imported case.
         imported_case = TestCase(
             suite_id=suite.id, name="导入步骤树用例", path="导入步骤树用例",
-            expected="", order=0, account_id=request.state.account_id,
+            expected="", order=(max((case.order for case in imported_cases), default=-1) + 1),
+            account_id=request.state.account_id,
         )
         db.add(imported_case)
         await db.flush()
-        imported_cases.append(imported_case)
-    tree_owner = imported_cases[0] if imported_cases else None
+        tree_owner = imported_case
+    else:
+        tree_owner = None
 
     # nodes：先全部创建（记录旧 id → 新 id），再回填 parent_id / ref_id
     id_map: dict = {}

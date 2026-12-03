@@ -365,7 +365,7 @@ export default function SuiteDetail() {
                       {onlineDevices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                     </select>
                   </div>
-                  {suite && <ExecutionPlanManager suiteId={suiteId!} caseId={selectedCase.id} platform={devices.find(d => d.id === deviceId)?.platform || 'android'} device={devices.find(d => d.id === deviceId) || null} />}
+                  {suite && <ExecutionPlanManager suiteId={suiteId!} caseId={selectedCase.id} expectedResult={selectedCase.expected || ''} platform={devices.find(d => d.id === deviceId)?.platform || 'android'} device={devices.find(d => d.id === deviceId) || null} />}
                 </>
               )}
             </div>
