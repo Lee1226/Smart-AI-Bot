@@ -92,6 +92,12 @@ async def init_db():
             "target_name": "VARCHAR DEFAULT ''",
             "target_path": "TEXT DEFAULT ''",
             "target_expected": "TEXT DEFAULT ''",
+            "input_snapshot_json": "TEXT DEFAULT '{}'",
+            "expected_output_snapshot_json": "TEXT DEFAULT '{}'",
+            "actual_output_snapshot_json": "TEXT DEFAULT '{}'",
+            "result_capture_status": "VARCHAR DEFAULT 'not_configured'",
+            "result_capture_error": "TEXT DEFAULT ''",
+            "result_capture_metadata_json": "TEXT DEFAULT '{}'",
         })
 
         await _ensure_columns("test_step_logs", {
@@ -142,6 +148,7 @@ async def init_db():
             "replay_steps": "TEXT DEFAULT ''",
             "recorder_events": "TEXT DEFAULT ''",
             "lifecycle_actions_json": "TEXT DEFAULT '{}'",
+            "result_capture_config_json": "TEXT DEFAULT '{}'",
         })
 
         await _ensure_columns("step_nodes", {
