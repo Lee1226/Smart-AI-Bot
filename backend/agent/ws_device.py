@@ -286,27 +286,6 @@ class WebSocketDevice:
             self._screenshot_height = h
         return img
 
-    async def get_ui_snapshot(self) -> Dict[str, Any]:
-        """Fetch and return the raw accessibility tree for structured result capture.
-
-        The normal agent-facing get_ui_state() API remains unchanged. Returning
-        the raw tree here preserves parent/child relationships needed to pair
-        fields such as translation source text and translated text.
-        """
-        raw = await self._rpc("state", {"filter": True}, timeout=30.0) or {}
-        if not isinstance(raw, dict):
-            raise RuntimeError("设备返回的 UI Tree 格式无效")
-        formatted, elements, w, h, _is_editable = format_ui_state(raw)
-        # Keep this snapshot read-only: it must not mutate the Agent's cached
-        # element indices, keyboard state, or screen dimensions.
-        return {
-            "raw": raw,
-            "formatted_text": formatted,
-            "elements": elements,
-            "screen_width": w or self.screen_width,
-            "screen_height": h or self.screen_height,
-        }
-
     async def get_ui_state(self) -> Tuple[str, List[Dict[str, Any]]]:
         """Fetch a11y tree and return (formatted_text, elements).
 
