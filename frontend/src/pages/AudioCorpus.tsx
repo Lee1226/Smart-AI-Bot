@@ -18,6 +18,8 @@ export default function AudioCorpus() {
   const qc = useQueryClient()
   const [keyword, setKeyword] = useState('')
   const [category, setCategory] = useState('all')
+  const [pageNumber, setPageNumber] = useState(1)
+  const pageSize = 20
   const [editing, setEditing] = useState<AudioCorpusItem | null>(null)
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [previewUrl, setPreviewUrl] = useState('')
@@ -29,17 +31,15 @@ export default function AudioCorpus() {
   const [uploadLanguage, setUploadLanguage] = useState('zh-CN')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
 
-  const { data: corpus = [], isLoading, isError } = useQuery({
-    queryKey: ['audio-corpus'],
-    queryFn: () => fetchAudioCorpus(),
+  const { data: corpusPage, isLoading, isError } = useQuery({
+    queryKey: ['audio-corpus', keyword, category, pageNumber],
+    queryFn: () => fetchAudioCorpus({ q: keyword.trim(), category, page: pageNumber, page_size: pageSize }),
+    placeholderData: previous => previous,
   })
-  const categories = useMemo(() => [...new Set(corpus.map(item => item.category || 'general'))].sort(), [corpus])
-  const filtered = corpus.filter(item => {
-    const q = keyword.trim().toLowerCase()
-    const matchesText = !q || [item.name, item.original_filename, item.transcript, item.expected_result].some(value => value.toLowerCase().includes(q))
-    return matchesText && (category === 'all' || item.category === category)
-  })
+  const corpus = corpusPage?.items ?? []
+  const categories = corpusPage?.categories ?? []
   const totalDuration = corpus.reduce((sum, item) => sum + item.duration_seconds, 0)
+  const totalPages = corpusPage?.total_pages ?? 1
 
   const uploadMutation = useMutation({
     mutationFn: () => {
@@ -120,7 +120,7 @@ export default function AudioCorpus() {
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4"><div className="text-xs text-slate-500">语料总数</div><div className="mt-2 text-2xl font-semibold text-slate-800">{corpus.length}<span className="ml-1 text-xs font-normal text-slate-400">条</span></div></div>
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4"><div className="text-xs text-slate-500">音频总时长</div><div className="mt-2 text-2xl font-semibold text-slate-800">{formatDuration(totalDuration)}</div></div>
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4"><div className="text-xs text-slate-500">已被执行计划引用</div><div className="mt-2 text-2xl font-semibold text-slate-800">{corpus.filter(item => item.usage_count > 0).length}<span className="ml-1 text-xs font-normal text-slate-400">条</span></div></div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4"><div className="text-xs text-slate-500">已被引用</div><div className="mt-2 text-2xl font-semibold text-slate-800">{corpus.filter(item => item.usage_count > 0).length}<span className="ml-1 text-xs font-normal text-slate-400">条</span></div></div>
       </div>
 
       {uploading && <section className="rounded-2xl border border-blue-100 bg-white p-5 shadow-sm">
@@ -137,16 +137,16 @@ export default function AudioCorpus() {
       </section>}
 
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center gap-3"><input className="min-w-[220px] flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-500/10" value={keyword} onChange={e => setKeyword(e.target.value)} placeholder="搜索语料名称、语音文本或预期响应…" />
-          <select className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700" value={category} onChange={e => setCategory(e.target.value)}><option value="all">全部分类</option>{categories.map(value => <option key={value} value={value}>{value}</option>)}</select>
+        <div className="flex flex-wrap items-center gap-3"><input className="min-w-[220px] flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-500/10" value={keyword} onChange={e => { setKeyword(e.target.value); setPageNumber(1) }} placeholder="搜索语料名称、语音文本或预期响应…" />
+          <select className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700" value={category} onChange={e => { setCategory(e.target.value); setPageNumber(1) }}><option value="all">全部分类</option>{categories.map(value => <option key={value} value={value}>{value}</option>)}</select>
           <button onClick={() => qc.invalidateQueries({ queryKey: ['audio-corpus'] })} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-600 hover:bg-slate-50">刷新</button>
         </div>
         <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_8px_28px_rgba(31,75,135,0.04)]">
           <div className="hidden grid-cols-[minmax(180px,1.2fr)_minmax(150px,1fr)_100px_90px_90px_150px] gap-3 border-b border-slate-100 bg-slate-50/80 px-4 py-3 text-[11px] font-semibold text-slate-500 lg:grid"><span>语料信息</span><span>语音文本 / 预期响应</span><span>分类</span><span>时长 / 大小</span><span>引用次数</span><span className="text-right">操作</span></div>
           {isLoading && <div className="p-8 text-center text-sm text-slate-400">正在加载音频语料…</div>}
           {isError && <div className="p-8 text-center text-sm text-rose-600">音频语料加载失败，请刷新重试。</div>}
-          {!isLoading && !isError && filtered.length === 0 && <div className="p-10 text-center"><div className="text-sm font-medium text-slate-600">{corpus.length ? '没有找到匹配的音频语料' : '音频语料库还是空的'}</div><p className="mt-1 text-xs text-slate-400">{corpus.length ? '调整搜索条件试试' : '上传第一条音频语料，之后即可在执行计划中重复使用'}</p></div>}
-          {filtered.map(item => <div key={item.id} className="grid gap-3 border-b border-slate-100 px-4 py-4 last:border-0 lg:grid-cols-[minmax(180px,1.2fr)_minmax(150px,1fr)_100px_90px_90px_150px] lg:items-center">
+          {!isLoading && !isError && corpus.length === 0 && <div className="p-10 text-center"><div className="text-sm font-medium text-slate-600">{(corpusPage?.total ?? 0) > 0 ? '没有找到匹配的音频语料' : '音频语料库还是空的'}</div><p className="mt-1 text-xs text-slate-400">{(corpusPage?.total ?? 0) > 0 ? '调整搜索条件试试' : '上传第一条音频语料，之后即可在执行计划中重复使用'}</p></div>}
+          {corpus.map(item => <div key={item.id} className="grid gap-3 border-b border-slate-100 px-4 py-4 last:border-0 lg:grid-cols-[minmax(180px,1.2fr)_minmax(150px,1fr)_100px_90px_90px_150px] lg:items-center">
             <div className="min-w-0"><div className="truncate text-sm font-semibold text-slate-800">{item.name}</div><div className="mt-1 truncate text-[11px] text-slate-400">{item.original_filename} · {item.format.toUpperCase()}</div></div>
             <div className="min-w-0 space-y-1 text-xs"><div className="truncate text-slate-600" title={item.transcript}>语音：{item.transcript || '未填写'}</div><div className="truncate text-slate-400" title={item.expected_result}>预期：{item.expected_result || '未填写'}</div></div>
             <div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] text-slate-600">{item.category}</span><div className="mt-1 text-[10px] text-slate-400">{item.language}</div></div>
@@ -155,6 +155,14 @@ export default function AudioCorpus() {
             <div className="flex flex-wrap items-center gap-2 lg:justify-end"><button onClick={() => togglePreview(item)} className="rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-1.5 text-[11px] font-medium text-blue-700">{previewId === item.id ? '停止' : '试听'}</button><button onClick={() => setEditing(item)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-600 hover:bg-slate-50">编辑</button><button disabled={item.usage_count > 0 || deleteMutation.isPending} onClick={() => { if (window.confirm(`确定删除「${item.name}」吗？删除后无法恢复。`)) deleteMutation.mutate(item.id) }} title={item.usage_count > 0 ? '该语料仍被执行计划引用，暂不可删除' : '删除语料'} className="rounded-lg border border-rose-100 px-2.5 py-1.5 text-[11px] text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40">删除</button></div>
             {previewId === item.id && previewUrl && <div className="lg:col-span-6"><audio controls autoPlay src={previewUrl} className="h-9 w-full" /></div>}
           </div>)}
+          {corpusPage && corpusPage.total > 0 && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3">
+            <span className="text-xs text-slate-500">共 {corpusPage.total} 条，每页 {pageSize} 条</span>
+            <div className="flex items-center gap-2">
+              <button disabled={pageNumber <= 1} onClick={() => setPageNumber(value => Math.max(1, value - 1))} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 disabled:opacity-40">上一页</button>
+              <span className="text-xs tabular-nums text-slate-600">{pageNumber} / {totalPages}</span>
+              <button disabled={pageNumber >= totalPages} onClick={() => setPageNumber(value => Math.min(totalPages, value + 1))} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 disabled:opacity-40">下一页</button>
+            </div>
+          </div>
         </div>
       </section>
 
