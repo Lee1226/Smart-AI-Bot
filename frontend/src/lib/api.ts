@@ -580,7 +580,7 @@ export interface StepNode {
   ref_path?: string
 }
 
-const caseNodesPath = (suiteId: string, caseId: string) => caseId ? `/suites/${suiteId}/cases/${caseId}/nodes` : `/suites/independent-trees/${suiteId}/nodes`
+const caseNodesPath = (suiteId: string, caseId: string) => caseId ? `/suites/${suiteId}/cases/${caseId}/nodes` : `/suites/${suiteId}/suite-tree-nodes`
 export const fetchNodes = (suiteId: string, caseId: string) =>
   api.get<StepNode[]>(caseNodesPath(suiteId, caseId)).then(r => r.data)
 export const addNode = (suiteId: string, caseId: string, data: { parent_id: string | null; action: string; expected?: string; loop_task?: boolean }) =>
