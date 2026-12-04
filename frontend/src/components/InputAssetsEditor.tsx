@@ -123,9 +123,7 @@ export default function InputAssetsEditor({ value, onSave, saving = false }: {
       <div key={item.asset_id + ':' + role + ':' + index} className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3">
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium text-slate-800">{asset?.name || item.name || '音频语料'}</div>
-          {asset?.transcript
-            ? <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">转写文本：{asset.transcript}</p>
-            : <p className="mt-1 text-xs text-slate-400">{asset ? '该音频尚未填写转写文本' : '该素材暂未出现在当前查询结果中'}</p>}
+
         </div>
         {reorder && <div className="flex items-center gap-1">
           <button type="button" title="上移" disabled={index === 0} onClick={() => moveContentItem(item.asset_id, -1)} className="rounded border border-slate-200 px-2 py-1 text-xs text-slate-500 disabled:opacity-30">↑</button>
@@ -184,7 +182,7 @@ export default function InputAssetsEditor({ value, onSave, saving = false }: {
               const selected = assets.find(asset => asset.asset_id === instructionAudios[0].asset_id)
               return (
                 <div className="rounded-lg border border-slate-200 bg-white p-3">
-                  <div className="text-xs font-medium text-slate-600">音频文字内容（语料库转写）</div>
+                  <div className="text-xs font-medium text-slate-600">音频文字内容</div>
                   <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{selected?.transcript || '该音频语料尚未填写转写文本。请到音频语料库管理界面补充。'}</p>
                   <p className="mt-2 text-xs text-slate-400">此处仅展示语料库中已保存的转写内容，不支持在本配置中编辑。</p>
                 </div>
