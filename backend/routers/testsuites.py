@@ -143,7 +143,7 @@ def visible_suite_clause():
     files with a similar title visible.
     """
     return not_(or_(
-        TestSuite.source_format.in_([QUICK_SUITE_FORMAT, INDEPENDENT_TREE_FORMAT]),
+        TestSuite.source_format == QUICK_SUITE_FORMAT,
         and_(
             TestSuite.source_format == "manual",
             TestSuite.name.startswith(QUICK_SUITE_PREFIX),
@@ -243,6 +243,35 @@ async def create_manual_suite(body: ManualSuiteIn, request: Request, db: AsyncSe
     return SuiteOut(id=suite.id, name=suite.name, source_format=suite.source_format,
                     case_count=0, created_at=suite.created_at.isoformat(),
                     project_id=suite.project_id or "", app_package=suite.app_package, tag=suite.tag)
+
+
+class StepTreeSuiteIn(BaseModel):
+    name: str
+    project_id: str = ""
+    tag: str = ""
+
+
+@router.post("/step-tree", response_model=SuiteOut, status_code=201)
+async def create_step_tree_suite(body: StepTreeSuiteIn, request: Request, db: AsyncSession = Depends(get_db)):
+    """Create a first-class suite whose content is the original multi-root step tree."""
+    name = body.name.strip()
+    if not name or len(name) > 120 or name.startswith(QUICK_SUITE_PREFIX):
+        raise HTTPException(status_code=422, detail="套件名称需为 1–120 个字符")
+    await validate_project_assignment(body.project_id.strip(), request, db)
+    suite = TestSuite(
+        project_id=body.project_id.strip(), name=name,
+        source_format=INDEPENDENT_TREE_FORMAT, app_package="",
+        tag=body.tag.strip(), account_id=request.state.account_id,
+    )
+    db.add(suite)
+    await db.commit()
+    await db.refresh(suite)
+    return SuiteOut(
+        id=suite.id, name=suite.name, source_format=suite.source_format,
+        case_count=0, created_at=suite.created_at.isoformat(),
+        project_id=suite.project_id or "", app_package=suite.app_package or "",
+        tag=suite.tag or "",
+    )
 
 
 @router.post("", response_model=SuiteOut, status_code=201)
