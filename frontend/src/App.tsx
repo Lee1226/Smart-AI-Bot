@@ -78,7 +78,7 @@ const PAGE_TABS = {
   ],
   cases: [
     { to: '/suites', zh: '用例套件', en: 'Suites' },
-    { to: '/independent-step-trees', zh: '独立步骤树', en: 'Independent step trees' },
+    { to: '/independent-step-trees', zh: '套件级步骤树', en: 'Suite-level step trees' },
     { to: '/case-rating-config', zh: 'AI 评分配置', en: 'AI rating configuration' },
     { to: '/library', zh: '步骤复用库', en: 'Reusable steps' },
     { to: '/automation', zh: 'Maestro 用例', en: 'Maestro cases' },
