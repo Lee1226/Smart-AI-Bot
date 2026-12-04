@@ -13,6 +13,8 @@ from core.step_tree import ChainItem, NodeRow, chain_to_node, clone_chain, dfs_r
 from core.test_parser import Step, TestCaseData, parse_file
 from core.suite_organizer import ImportDraft, organize_suite, source_cases, validate_coverage
 from db.database import AsyncSessionLocal
+from db.audio_models import AudioCorpus
+from core.corpus_refs import parse_input_config, audio_corpus_ids
 from db.models import (
     QUICK_SUITE_FORMAT,
     QUICK_SUITE_PREFIX,
@@ -70,6 +72,47 @@ class CaseOut(BaseModel):
     # JSON list of {action, expected}; empty when the case is legacy single-expected.
     checkpoints: str = ""
     loop_task: bool = False  # repetitive task (quiz/bulk) — skips the L4 stuck backstop
+
+
+async def validate_case_input_config(raw: str, account_id: str, db: AsyncSession) -> str:
+    """Validate all referenced corpus assets before persisting a test-case config."""
+    try:
+        parsed = json.loads(raw or '{"version":1,"items":[]}')
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="输入素材配置不是有效的 JSON")
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("items", []), list):
+        raise HTTPException(status_code=422, detail="输入素材配置格式不正确")
+    config = parse_input_config(parsed)
+    ids = set()
+    for index, item in enumerate(config["items"]):
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=422, detail=f"第 {index + 1} 个输入素材格式不正确")
+        media_type = str(item.get("media_type") or "").strip().lower()
+        source = str(item.get("source") or "").strip().lower()
+        role = str(item.get("role") or "").strip().lower()
+        if media_type != "audio" or source not in {"audio_corpus", "audio-corpus"}:
+            raise HTTPException(status_code=422, detail=f"第 {index + 1} 个输入素材引用类型暂不支持")
+        if role not in {"task_instruction", "processing_content"}:
+            raise HTTPException(status_code=422, detail=f"第 {index + 1} 个输入素材用途无效")
+        asset_id = str(item.get("asset_id") or item.get("corpus_id") or "").strip()
+        if not asset_id:
+            raise HTTPException(status_code=422, detail=f"第 {index + 1} 个输入素材缺少语料 ID")
+        item["media_type"] = "audio"
+        item["source"] = "audio_corpus"
+        item["asset_id"] = asset_id
+        item.pop("corpus_id", None)
+        item["role"] = role
+        ids.add(asset_id)
+    if ids:
+        owned_ids = set((await db.execute(
+            select(AudioCorpus.id).where(
+                AudioCorpus.account_id == account_id,
+                AudioCorpus.id.in_(ids),
+            )
+        )).scalars().all())
+        if owned_ids != ids:
+            raise HTTPException(status_code=422, detail="部分音频语料不存在或不属于当前账户，请重新选择")
+    return json.dumps(config, ensure_ascii=False)
 
 
 class CaseRenameIn(BaseModel):
@@ -649,8 +692,9 @@ async def duplicate_suite(
 
 
 @router.get("/{suite_id}/cases", response_model=List[CaseOut])
-async def list_cases(suite_id: str, db: AsyncSession = Depends(get_db)):
-    suite = await db.get(TestSuite, suite_id)
+async def list_cases(suite_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    account_id = require_account_id(request)
+    suite = (await db.execute(select(TestSuite).where(TestSuite.id == suite_id, TestSuite.account_id == account_id))).scalar_one_or_none()
     if not suite:
         raise HTTPException(status_code=404, detail="Suite not found")
     result = await db.execute(
@@ -663,6 +707,7 @@ async def list_cases(suite_id: str, db: AsyncSession = Depends(get_db)):
         CaseOut(
             id=c.id, order=c.order, name=c.name or c.path or c.expected,
             path=c.path, expected=c.expected,
+            input_config_json=c.input_config_json or '{"version":1,"items":[]}',
             parameters=c.parameters or "", checkpoints=c.checkpoints or "",
             loop_task=c.loop_task,
         )
@@ -983,10 +1028,12 @@ async def delete_suite(suite_id: str, db: AsyncSession = Depends(get_db)):
 # ── Test case CRUD ────────────────────────────────────────────────────────────
 
 @router.post("/{suite_id}/cases", response_model=CaseOut, status_code=201)
-async def add_case(suite_id: str, body: CaseIn, db: AsyncSession = Depends(get_db)):
-    suite = await db.get(TestSuite, suite_id)
+async def add_case(suite_id: str, body: CaseIn, request: Request, db: AsyncSession = Depends(get_db)):
+    account_id = require_account_id(request)
+    suite = (await db.execute(select(TestSuite).where(TestSuite.id == suite_id, TestSuite.account_id == account_id))).scalar_one_or_none()
     if not suite:
         raise HTTPException(status_code=404, detail="Suite not found")
+    input_config_json = await validate_case_input_config(body.input_config_json, account_id, db)
     res = await db.execute(
         select(func.max(TestCase.order)).where(TestCase.suite_id == suite_id)
     )
@@ -994,7 +1041,7 @@ async def add_case(suite_id: str, body: CaseIn, db: AsyncSession = Depends(get_d
     case = TestCase(
         suite_id=suite_id, name=(body.name or body.path or body.expected).strip(),
         path=body.path, expected=body.expected,
-        input_config_json=body.input_config_json or '{"version":1,"items":[]}',
+        input_config_json=input_config_json,
         order=max_order + 1, parameters=body.parameters,
         checkpoints=body.checkpoints or "",
         loop_task=bool(body.loop_task),
@@ -1014,16 +1061,23 @@ async def add_case(suite_id: str, body: CaseIn, db: AsyncSession = Depends(get_d
 
 @router.put("/{suite_id}/cases/{case_id}", response_model=CaseOut)
 async def update_case(
-    suite_id: str, case_id: str, body: CaseIn, db: AsyncSession = Depends(get_db)
+    suite_id: str, case_id: str, body: CaseIn, request: Request, db: AsyncSession = Depends(get_db)
 ):
-    case = await db.get(TestCase, case_id)
-    if not case or case.suite_id != suite_id:
+    account_id = require_account_id(request)
+    case = (await db.execute(
+        select(TestCase).join(TestSuite, TestSuite.id == TestCase.suite_id).where(
+            TestCase.id == case_id, TestCase.suite_id == suite_id,
+            TestSuite.account_id == account_id,
+        )
+    )).scalar_one_or_none()
+    if not case:
         raise HTTPException(status_code=404, detail="Case not found")
+    input_config_json = await validate_case_input_config(body.input_config_json, account_id, db)
     if body.name is not None:
         case.name = body.name.strip()
     case.path = body.path
     case.expected = body.expected
-    case.input_config_json = body.input_config_json or '{"version":1,"items":[]}'
+    case.input_config_json = input_config_json
     case.parameters = body.parameters
     case.checkpoints = body.checkpoints or ""
     if body.loop_task is not None:
