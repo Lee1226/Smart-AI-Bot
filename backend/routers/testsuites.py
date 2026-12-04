@@ -1108,7 +1108,7 @@ async def delete_independent_tree(tree_id: str, request: Request, db: AsyncSessi
     await db.commit()
 
 async def _require_suite_tree_owner(tree_id: str, request: Request, db: AsyncSession):
-    tree = (await db.execute(select(TestSuite).where(TestSuite.id == tree_id, TestSuite.source_format == INDEPENDENT_TREE_FORMAT, TestSuite.account_id == request.state.account_id))).scalar_one_or_none()
+    tree = (await db.execute(select(TestSuite).where(TestSuite.id == tree_id, TestSuite.account_id == request.state.account_id))).scalar_one_or_none()
     if not tree:
         raise HTTPException(status_code=404, detail="用例套件不存在")
     return tree
