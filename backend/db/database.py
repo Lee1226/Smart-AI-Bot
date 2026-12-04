@@ -196,9 +196,13 @@ async def init_db():
         # owning TestCase. Preserve every existing root and parent relationship:
         # the forest is moved as a whole, never split by root or flattened.
         legacy_asset_suites = (await conn.execute(text("""
-            SELECT suite_id FROM step_nodes WHERE test_case_id IS NULL
+            SELECT n.suite_id FROM step_nodes n
+            JOIN test_suites s ON s.id = n.suite_id
+            WHERE n.test_case_id IS NULL AND s.source_format != 'independent_tree'
             UNION
-            SELECT suite_id FROM execution_plans WHERE test_case_id IS NULL
+            SELECT ep.suite_id FROM execution_plans ep
+            JOIN test_suites s ON s.id = ep.suite_id
+            WHERE ep.test_case_id IS NULL AND s.source_format != 'independent_tree'
         """))).scalars().all()
         for legacy_suite_id in legacy_asset_suites:
             case_ids = (await conn.execute(text("""
