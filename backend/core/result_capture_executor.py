@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections import Counter
 from datetime import datetime
 from typing import Any, Dict, Iterable, List
 
@@ -87,9 +88,7 @@ def _extract_fields(raw_tree: Any, fields: list[dict]) -> dict:
                 # Do not mistake a standalone label for its value.
                 if direct and not _matches({"text": direct}, selector):
                     candidates = [direct]
-            for value in candidates:
-                if value not in values:
-                    values.append(value)
+            values.extend(candidates)
         for child in _children(node):
             visit(child, node)
 
@@ -187,13 +186,17 @@ async def capture_business_result(device, config: dict, baseline: dict | None = 
             try:
                 baseline_fields = _extract_fields(baseline.get("raw"), fields)
                 baseline_records = _translation_records(baseline_fields)
-                baseline_keys = {
+                baseline_counts = Counter(
                     (item["original_text"], item["translated_text"]) for item in baseline_records
-                }
-                records = [
-                    item for item in records
-                    if (item["original_text"], item["translated_text"]) not in baseline_keys
-                ]
+                )
+                remaining = []
+                for item in records:
+                    key = (item["original_text"], item["translated_text"])
+                    if baseline_counts[key]:
+                        baseline_counts[key] -= 1
+                    else:
+                        remaining.append(item)
+                records = remaining
             except ValueError:
                 # A baseline without a complete translation pair is normal when
                 # the history page was empty before the test.
