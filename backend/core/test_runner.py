@@ -31,7 +31,7 @@ from core.test_agent import CaseResult, TestCaseAgent
 from core.test_parser import Step, TestCaseData
 from agent.verifier import LLMVerifier
 from db.database import AsyncSessionLocal
-from db.models import StepNode, TestCase, TestResult, TestRun, TestStepLog
+from db.models import INDEPENDENT_TREE_FORMAT, StepNode, TestCase, TestResult, TestRun, TestStepLog, TestSuite
 from core.settings_store import (
     load_settings,
     resolve_language,
@@ -562,7 +562,9 @@ async def execute_tree_run(run_id: str, state: "RunState", max_steps: int = 20,
             suite_id = run_row.suite_id
             case_id = run_row.test_case_id
             if not case_id:
-                raise RuntimeError("步骤树任务缺少测试用例归属")
+                owner = await session.get(TestSuite, suite_id)
+                if not owner or owner.source_format != INDEPENDENT_TREE_FORMAT:
+                    raise RuntimeError("独立步骤树任务归属无效")
             targets = await node_targets_for_case(session, suite_id, case_id, only_node_id)
             # Resolved node rows (links expanded, incl. reversible) for backtrack planning.
             node_rows = await resolved_nodes_for_case(session, suite_id, case_id)
