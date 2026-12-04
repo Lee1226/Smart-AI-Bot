@@ -401,7 +401,6 @@ async def execute_execution_plan_run(
                                 raise ValueError(f"第 {round_index + 1} 轮音频语料不存在或无权访问")
                             audio_path = audio_item.storage_path
                             audio_name = audio_item.name
-                            audio_transcript = audio_item.transcript or ""
                         await emit(f"  音频第 {round_index + 1}/{len(turns)} 轮：开始播放 {audio_name}")
                         playback = await play_audio_file(audio_path, output_device, volume)
                         wait_ms = max(0, min(int(turn.get("wait_after_ms", 12000)), 120000))
