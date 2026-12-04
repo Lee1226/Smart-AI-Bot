@@ -224,10 +224,8 @@ async def update_execution_plan(
         args = step.get("args") if isinstance(step.get("args"), dict) else {}
         if executor not in {"deterministic", "ai", "hybrid", "system"}:
             raise HTTPException(status_code=422, detail=f"steps[{index}].executor is invalid")
-        if action == "capture_result" and executor != "system":
-            raise HTTPException(status_code=422, detail=f"steps[{index}] capture_result must use the system executor")
-        if executor == "system" and action not in SYSTEM_ACTIONS and action not in {"audio_play", "capture_result"}:
-            raise HTTPException(status_code=422, detail=f"steps[{index}] system executor only supports {sorted(SYSTEM_ACTIONS | {'audio_play', 'capture_result'})}")
+        if executor == "system" and action not in SYSTEM_ACTIONS and action != "audio_play":
+            raise HTTPException(status_code=422, detail=f"steps[{index}] system executor only supports {sorted(SYSTEM_ACTIONS | {'audio_play'})}")
         if action == "audio_play":
             turns = args.get("turns")
             if not isinstance(turns, list) or not turns or len(turns) > 20:
@@ -432,28 +430,15 @@ async def run_execution_plan(
     )
     db.add(run)
     await db.flush()
-    try:
-        capture_config = json.loads(case.result_capture_config_json or "{}")
-    except (TypeError, ValueError):
-        capture_config = {}
     plan_expected = str(plan_snapshot.get("metadata", {}).get("expected") or case.expected or "")
     db.add(TestResult(
         run_id=run.id, case_id=case.id,
         target_name=case.name or case.path or "执行计划",
         target_path=case.path or "执行计划", target_expected=plan_expected,
         status="pending", account_id=account_id,
-        input_snapshot_json=json.dumps({
-            "type": capture_config.get("input_type", "text"),
-            "content": capture_config.get("input_content", ""),
-            "source": "result_capture_config" if capture_config.get("input_content") else "not_configured",
-        }, ensure_ascii=False),
-        expected_output_snapshot_json=json.dumps({
-            "type": capture_config.get("expected_output_type", "text"),
-            "content": capture_config.get("expected_output_content") or plan_expected,
-            "source": "result_capture_config" if capture_config.get("expected_output_content") else "execution_plan.metadata.expected" if plan_snapshot.get("metadata", {}).get("expected") else "test_case.expected",
-        }, ensure_ascii=False),
-        result_capture_config_snapshot_json=json.dumps(capture_config, ensure_ascii=False),
-        result_capture_status="pending" if capture_config.get("enabled") else "not_configured",
+        input_snapshot_json=json.dumps({"type": "text", "content": "", "source": "not_configured"}, ensure_ascii=False),
+        expected_output_snapshot_json=json.dumps({"type": "text", "content": plan_expected, "source": "test_case.expected" if plan_expected else "not_configured"}, ensure_ascii=False),
+        result_capture_status="not_configured",
     ))
     plan.status = "draft"
     plan.validated_run_id = ""
