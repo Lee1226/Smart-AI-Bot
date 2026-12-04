@@ -219,6 +219,8 @@ export const fetchSuites = (params?: { q?: string; tag?: string; page?: number; 
 export const fetchSuite = (id: string) => api.get<Suite>(`/suites/${id}`).then(r => r.data)
 export const createSuite = (data: { name: string; app_package: string; project_id?: string; tag: string }) =>
   api.post<Suite>('/suites/manual', data).then(r => r.data)
+export const createStepTreeSuite = (data: { name: string; project_id?: string; tag?: string }) =>
+  api.post<Suite>('/suites/step-tree', data).then(r => r.data)
 export const uploadSuite = (file: File) => {
   const form = new FormData()
   form.append('file', file)
