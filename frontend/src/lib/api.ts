@@ -96,7 +96,41 @@ export interface TestResult {
   finished_at: string | null
   is_starred: boolean
   total_tokens: number
+  input_snapshot?: { type?: string; content?: string; source?: string; [key: string]: unknown }
+  expected_output_snapshot?: { type?: string; content?: string; source?: string; [key: string]: unknown }
+  actual_output_snapshot?: { type?: string; schema?: string; records?: Array<{ original_text?: string; translated_text?: string }>; data?: Record<string, unknown>; [key: string]: unknown }
+  result_capture_status?: 'not_configured' | 'pending' | 'captured' | 'failed'
+  result_capture_error?: string
+  result_capture_metadata?: Record<string, unknown>
 }
+
+export interface ResultCaptureField {
+  key: string
+  label: string
+  selector: string
+  required: boolean
+  semantic_role?: string
+}
+export interface ResultCaptureConfig {
+  enabled: boolean
+  strategy: 'current_screen' | 'navigate_then_capture' | 'manual'
+  source: 'ui_tree' | 'visual' | 'file' | 'manual'
+  target_description: string
+  navigation_steps: Array<Record<string, unknown>>
+  result_kind: 'text' | 'conversation' | 'translation_records' | 'structured' | 'image' | 'audio' | 'document' | 'video'
+  fields: ResultCaptureField[]
+  record_identity: 'new_since_baseline' | 'latest' | 'content_match' | 'manual'
+  completion_wait_ms: number
+  stability_checks: number
+  input_type: 'text' | 'image' | 'audio' | 'video' | 'structured' | 'mixed'
+  input_content: string
+  expected_output_type: 'text' | 'image' | 'audio' | 'document' | 'structured' | 'mixed'
+  expected_output_content: string
+}
+export const fetchResultCaptureConfig = (caseId: string) =>
+  api.get<{ test_case_id: string; config: Partial<ResultCaptureConfig> }>(`/result-capture/cases/${caseId}`).then(r => r.data)
+export const saveResultCaptureConfig = (caseId: string, config: ResultCaptureConfig) =>
+  api.put<{ test_case_id: string; config: ResultCaptureConfig }>(`/result-capture/cases/${caseId}`, { config }).then(r => r.data)
 
 export interface StepLog {
   id: string
