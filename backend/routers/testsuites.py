@@ -86,7 +86,24 @@ async def validate_case_input_config(raw: str, account_id: str, db: AsyncSession
     instruction_text = config.get("instruction_text", "")
     if not isinstance(instruction_text, str) or len(instruction_text) > 20000:
         raise HTTPException(status_code=422, detail="文字指令必须是文本且不能超过 20000 个字符")
-    config["instruction_text"] = instruction_text
+    instruction_items = [
+        item for item in config["items"]
+        if isinstance(item, dict) and str(item.get("role") or "").strip().lower() == "task_instruction"
+    ]
+    instruction_mode = str(config.get("instruction_mode") or "").strip().lower()
+    if not instruction_mode:
+        instruction_mode = "audio" if instruction_items else "text"
+    if instruction_mode not in {"text", "audio"}:
+        raise HTTPException(status_code=422, detail="指令输入方式必须是 text 或 audio")
+    if instruction_mode == "text" and instruction_items:
+        raise HTTPException(status_code=422, detail="文本指令模式不能同时引用语音指令，请切换输入方式")
+    if instruction_mode == "audio":
+        if instruction_text.strip():
+            raise HTTPException(status_code=422, detail="语音指令模式不能同时填写文字指令")
+        if len(instruction_items) > 1:
+            raise HTTPException(status_code=422, detail="语音指令模式只能选择一条音频语料")
+    config["instruction_mode"] = instruction_mode
+    config["instruction_text"] = instruction_text if instruction_mode == "text" else ""
     ids = set()
     for index, item in enumerate(config["items"]):
         if not isinstance(item, dict):
