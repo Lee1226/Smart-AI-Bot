@@ -61,7 +61,7 @@ export default function InputAssetsEditor({ value, onSave, saving = false }: {
 
   const addAudio = (assetId: string, role: InputRole) => {
     const asset = assets.find(item => item.asset_id === assetId)
-    if (!asset) return
+    if (!asset || config.items.some(item => item.asset_id === assetId && item.role === role)) return
     setConfig(current => ({
       ...current,
       items: [...current.items, {
@@ -103,7 +103,7 @@ export default function InputAssetsEditor({ value, onSave, saving = false }: {
   const renderAudioRows = (items: InputItem[], role: InputRole, reorder = false) => items.map((item, index) => {
     const asset: CorpusAssetRef | undefined = assets.find(row => row.asset_id === item.asset_id)
     return (
-      <div key={item.asset_id + ':' + role} className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3">
+      <div key={item.asset_id + ':' + role + ':' + index} className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3">
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium text-slate-800">{asset?.name || item.name || '音频语料'}</div>
           {asset?.transcript
