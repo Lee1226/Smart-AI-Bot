@@ -74,6 +74,7 @@ export default function AudioCorpus() {
   const deleteMutation = useMutation({
     mutationFn: deleteAudioCorpus,
     onSuccess: async () => {
+      setPageNumber(1)
       await qc.invalidateQueries({ queryKey: ['audio-corpus'] })
       if (previewId) stopPreview()
     },
