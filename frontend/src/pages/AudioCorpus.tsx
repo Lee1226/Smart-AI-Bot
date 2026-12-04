@@ -163,7 +163,7 @@ export default function AudioCorpus() {
               <span className="text-xs tabular-nums text-slate-600">{pageNumber} / {totalPages}</span>
               <button disabled={pageNumber >= totalPages} onClick={() => setPageNumber(value => Math.min(totalPages, value + 1))} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 disabled:opacity-40">下一页</button>
             </div>
-          </div>
+          </div>}
         </div>
       </section>
 
