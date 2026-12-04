@@ -1097,7 +1097,13 @@ async def delete_independent_tree(tree_id: str, request: Request, db: AsyncSessi
     run_count = await db.scalar(select(func.count()).select_from(TestRun).where(TestRun.suite_id == tree_id)) or 0
     if run_count:
         raise HTTPException(status_code=409, detail="该步骤树已有执行记录，为保留历史记录暂不支持删除")
-    await db.execute(delete(StepNode).where(StepNode.suite_id == tree_id, StepNode.test_case_id.is_(None)))
+    node_ids = (await db.execute(select(StepNode.id).where(
+        StepNode.suite_id == tree_id, StepNode.test_case_id.is_(None)
+    ))).scalars().all()
+    if node_ids:
+        await db.execute(delete(StepNode).where(StepNode.ref_id.in_(node_ids)))
+        await db.execute(update(StepNode).where(StepNode.source_id.in_(node_ids)).values(source_id=None))
+        await db.execute(delete(StepNode).where(StepNode.id.in_(node_ids)))
     await db.delete(tree)
     await db.commit()
 
@@ -1396,10 +1402,16 @@ async def search_nodes(request: Request, q: str, limit: int = 20, db: AsyncSessi
         return []
     rows = (await db.execute(
         select(StepNode).join(TestSuite, TestSuite.id == StepNode.suite_id)
-        .where(TestSuite.account_id == request.state.account_id)
+        .where(
+            TestSuite.account_id == request.state.account_id,
+            TestSuite.source_format != INDEPENDENT_TREE_FORMAT,
+        )
     )).scalars().all()
     suites = {s.id: s.name for s in (await db.execute(
-        select(TestSuite).where(TestSuite.account_id == request.state.account_id)
+        select(TestSuite).where(
+            TestSuite.account_id == request.state.account_id,
+            TestSuite.source_format != INDEPENDENT_TREE_FORMAT,
+        )
     )).scalars().all()}
     by_suite: dict = {}
     for r in rows:
@@ -1689,10 +1701,16 @@ async def list_all_nodes(request: Request, q: str = "", suite_id: str = "", incl
     reused flow isn't listed twice — set include_derived=true to show them."""
     rows = (await db.execute(
         select(StepNode).join(TestSuite, TestSuite.id == StepNode.suite_id)
-        .where(TestSuite.account_id == request.state.account_id)
+        .where(
+            TestSuite.account_id == request.state.account_id,
+            TestSuite.source_format != INDEPENDENT_TREE_FORMAT,
+        )
     )).scalars().all()
     suites = {s.id: s.name for s in (await db.execute(
-        select(TestSuite).where(TestSuite.account_id == request.state.account_id)
+        select(TestSuite).where(
+            TestSuite.account_id == request.state.account_id,
+            TestSuite.source_format != INDEPENDENT_TREE_FORMAT,
+        )
     )).scalars().all()}
     reuse: dict = {}
     child: dict = {}
