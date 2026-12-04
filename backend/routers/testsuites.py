@@ -1079,7 +1079,7 @@ async def create_independent_tree(body: IndependentTreeIn, request: Request, db:
 
 @router.patch("/independent-trees/{tree_id}", response_model=IndependentTreeOut)
 async def rename_independent_tree(tree_id: str, body: IndependentTreeIn, request: Request, db: AsyncSession = Depends(get_db)):
-    tree = (await db.execute(select(TestSuite).where(TestSuite.id == tree_id, TestSuite.source_format == INDEPENDENT_TREE_FORMAT, TestSuite.account_id == request.state.account_id))).scalar_one_or_none()
+    tree = (await db.execute(select(TestSuite).where(TestSuite.id == tree_id, TestSuite.account_id == request.state.account_id))).scalar_one_or_none()
     if not tree:
         raise HTTPException(status_code=404, detail="用例套件不存在")
     name = body.name.strip()
@@ -1093,7 +1093,7 @@ async def rename_independent_tree(tree_id: str, body: IndependentTreeIn, request
 
 @router.delete("/independent-trees/{tree_id}", status_code=204)
 async def delete_independent_tree(tree_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    tree = await _require_independent_tree(tree_id, request, db)
+    tree = await _require_suite_tree_owner(tree_id, request, db)
     run_count = await db.scalar(select(func.count()).select_from(TestRun).where(TestRun.suite_id == tree_id)) or 0
     if run_count:
         raise HTTPException(status_code=409, detail="该步骤树已有执行记录，为保留历史记录暂不支持删除")
@@ -1107,23 +1107,23 @@ async def delete_independent_tree(tree_id: str, request: Request, db: AsyncSessi
     await db.delete(tree)
     await db.commit()
 
-async def _require_independent_tree(tree_id: str, request: Request, db: AsyncSession):
+async def _require_suite_tree_owner(tree_id: str, request: Request, db: AsyncSession):
     tree = (await db.execute(select(TestSuite).where(TestSuite.id == tree_id, TestSuite.source_format == INDEPENDENT_TREE_FORMAT, TestSuite.account_id == request.state.account_id))).scalar_one_or_none()
     if not tree:
-        raise HTTPException(status_code=404, detail="独立步骤树不存在")
+        raise HTTPException(status_code=404, detail="用例套件不存在")
     return tree
 
 
 @router.get("/{tree_id}/suite-tree-nodes", response_model=List[NodeOut])
 async def list_independent_tree_nodes(tree_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    await _require_independent_tree(tree_id, request, db)
+    await _require_suite_tree_owner(tree_id, request, db)
     rows = (await db.execute(select(StepNode).where(StepNode.suite_id == tree_id, StepNode.test_case_id.is_(None)).order_by(StepNode.order))).scalars().all()
     return [_node_out(row) for row in rows]
 
 
 @router.post("/{tree_id}/suite-tree-nodes", response_model=NodeOut, status_code=201)
 async def add_independent_tree_node(tree_id: str, body: NodeIn, request: Request, db: AsyncSession = Depends(get_db)):
-    tree = await _require_independent_tree(tree_id, request, db)
+    tree = await _require_suite_tree_owner(tree_id, request, db)
     if body.parent_id:
         parent = await require_owned_node(request, db, body.parent_id)
         if parent.suite_id != tree_id or parent.test_case_id is not None:
@@ -1138,7 +1138,7 @@ async def add_independent_tree_node(tree_id: str, body: NodeIn, request: Request
 
 @router.put("/{tree_id}/suite-tree-nodes/{node_id}", response_model=NodeOut)
 async def update_independent_tree_node(tree_id: str, node_id: str, body: NodePatch, request: Request, db: AsyncSession = Depends(get_db)):
-    await _require_independent_tree(tree_id, request, db)
+    await _require_suite_tree_owner(tree_id, request, db)
     node = await db.get(StepNode, node_id)
     if not node or node.suite_id != tree_id or node.test_case_id is not None:
         raise HTTPException(status_code=404, detail="节点不存在")
@@ -1152,7 +1152,7 @@ async def update_independent_tree_node(tree_id: str, node_id: str, body: NodePat
 
 @router.post("/{tree_id}/suite-tree-nodes/{node_id}/move", response_model=NodeOut)
 async def move_independent_tree_node(tree_id: str, node_id: str, body: MoveIn, request: Request, db: AsyncSession = Depends(get_db)):
-    await _require_independent_tree(tree_id, request, db)
+    await _require_suite_tree_owner(tree_id, request, db)
     node = await db.get(StepNode, node_id)
     if not node or node.suite_id != tree_id or node.test_case_id is not None:
         raise HTTPException(status_code=404, detail="节点不存在")
@@ -1172,7 +1172,7 @@ async def move_independent_tree_node(tree_id: str, node_id: str, body: MoveIn, r
 
 @router.delete("/{tree_id}/suite-tree-nodes/{node_id}", status_code=204)
 async def delete_independent_tree_node(tree_id: str, node_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    await _require_independent_tree(tree_id, request, db)
+    await _require_suite_tree_owner(tree_id, request, db)
     node = await db.get(StepNode, node_id)
     if not node or node.suite_id != tree_id or node.test_case_id is not None:
         raise HTTPException(status_code=404, detail="节点不存在")
