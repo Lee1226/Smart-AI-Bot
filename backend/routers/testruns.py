@@ -478,6 +478,40 @@ async def create_independent_tree_run(req: IndependentTreeRunRequest, request: R
     await start_tree_run(run.id, max_steps=req.max_steps)
     return await _run_out(run, db)
 
+class IndependentTreeNodeRunRequest(IndependentTreeRunRequest):
+    node_id: str
+
+
+@router.post("/independent-tree/node", response_model=RunOut, status_code=201)
+async def create_independent_tree_node_run(req: IndependentTreeNodeRunRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    """Run the root-to-node chain inside an independent step tree."""
+    await require_device(request, db, req.device_id)
+    tree = await require_suite(request, db, req.tree_id)
+    if tree.source_format != INDEPENDENT_TREE_FORMAT:
+        raise HTTPException(status_code=404, detail="独立步骤树不存在")
+    node = await require_node(request, db, req.node_id)
+    if node.suite_id != tree.id or node.test_case_id is not None:
+        raise HTTPException(status_code=404, detail="独立步骤树节点不存在")
+    if not WebSocketDevice(req.device_id).is_connected():
+        raise HTTPException(status_code=400, detail=f"Device {req.device_id} is not connected")
+    from core.test_runner import node_targets_for_case, start_tree_run
+    targets = await node_targets_for_case(db, tree.id, None, req.node_id)
+    if not targets:
+        raise HTTPException(status_code=404, detail="节点没有可执行内容")
+    provider, model = await _selected_provider_model(db, request.state.account_id, req.model_id)
+    run = TestRun(suite_id=tree.id, test_case_id=None, device_id=req.device_id, provider=provider, model=model, model_id=req.model_id, status="pending", account_id=request.state.account_id, webhook_url=req.webhook_url)
+    db.add(run)
+    await db.flush()
+    await _attach_test_account(db, run, req)
+    for target in targets:
+        chain = target.chain
+        db.add(TestResult(run_id=run.id, node_id=target.node_id, target_name=chain[-1].action if chain else "", target_path=" > ".join(item.action for item in chain), target_expected=chain[-1].expected if chain else "", status="pending", account_id=request.state.account_id))
+    await db.commit()
+    await db.refresh(run)
+    await start_tree_run(run.id, max_steps=req.max_steps)
+    return await _run_out(run, db)
+
+
 @router.post("/tree", response_model=RunOut, status_code=201)
 async def create_tree_run(req: StartRunRequest, request: Request, db: AsyncSession = Depends(get_db)):
     """Run a suite's step-tree as a DFS over its leaf cases."""
