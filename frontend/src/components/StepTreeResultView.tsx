@@ -125,7 +125,7 @@ export default function StepTreeResultView({
   selectedId?: string; onSelect: (r: TestResult) => void; onStar: (id: string) => void
 }) {
   const t = useT()
-  const { data: nodes = [] } = useQuery({ queryKey: ['nodes', suiteId, caseId], queryFn: () => fetchNodes(suiteId, caseId), enabled: !!suiteId && !!caseId })
+  const { data: nodes = [] } = useQuery({ queryKey: ['nodes', suiteId, caseId], queryFn: () => fetchNodes(suiteId, caseId), enabled: !!suiteId })
   const tree = useMemo(() => buildTree(nodes), [nodes])
   const byNode = useMemo(() => {
     const m = new Map<string, TestResult>()
