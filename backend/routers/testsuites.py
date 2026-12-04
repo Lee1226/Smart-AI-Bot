@@ -14,7 +14,7 @@ from core.test_parser import Step, TestCaseData, parse_file
 from core.suite_organizer import ImportDraft, organize_suite, source_cases, validate_coverage
 from db.database import AsyncSessionLocal
 from db.audio_models import AudioCorpus
-from core.corpus_refs import parse_input_config, audio_corpus_ids
+from core.corpus_refs import parse_input_config
 from db.models import (
     QUICK_SUITE_FORMAT,
     QUICK_SUITE_PREFIX,
