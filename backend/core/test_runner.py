@@ -400,11 +400,34 @@ async def execute_batch_run(run_id: str, state: "RunState", base_path: str,
                 login_context=login_context,
                 language=language,
             )
+            result_capture_config = {}
+            result_capture_baseline = None
+            capture_persist_values = {}
             try:
                 lifecycle = json.loads(case_row.lifecycle_actions_json or "{}")
                 if not isinstance(lifecycle, dict):
                     raise ValueError("用例执行前/后处理配置格式无效")
                 await run_lifecycle_actions(device, lifecycle.get("pre_actions", []), "执行前处理", emit)
+                try:
+                    config_snapshot = (
+                        result_row.result_capture_config_snapshot_json
+                        if result_row and result_row.result_capture_config_snapshot_json
+                        else case_row.result_capture_config_json
+                    )
+                    result_capture_config = json.loads(config_snapshot or "{}")
+                except (TypeError, json.JSONDecodeError):
+                    result_capture_config = {}
+                if isinstance(result_capture_config, dict) and result_capture_config.get("enabled"):
+                    try:
+                        from core.result_capture_executor import capture_baseline
+                        result_capture_baseline = await capture_baseline(device)
+                        await emit("已记录结果采集基线")
+                    except Exception as baseline_error:
+                        logger.warning(
+                            "Could not capture result baseline for case %s: %s",
+                            cid, baseline_error,
+                        )
+                        await emit(f"结果采集基线读取失败，将继续执行 Agent：{baseline_error}")
                 case_result = await agent.run(case_data)
             except asyncio.CancelledError:
                 if result_row:
@@ -415,6 +438,42 @@ async def execute_batch_run(run_id: str, state: "RunState", base_path: str,
                 raise
             except Exception as e:
                 case_result = CaseResult(status="error", reason=str(e), steps=0)
+
+            # Capture before post-actions can navigate away or close the app.
+            if isinstance(result_capture_config, dict) and result_capture_config.get("enabled") and case_result:
+                try:
+                    from core.result_capture_executor import capture_business_result
+                    await emit("任务主体完成，开始采集业务结果…")
+                    capture_data = await capture_business_result(
+                        device, result_capture_config, baseline=result_capture_baseline, emit=emit
+                    )
+                    if capture_data.get("status") == "captured":
+                        capture_persist_values = {
+                            "actual_output_snapshot_json": json.dumps(capture_data["actual_output"], ensure_ascii=False),
+                            "result_capture_status": "captured",
+                            "result_capture_error": "",
+                            "result_capture_metadata_json": json.dumps({
+                                **(capture_data.get("capture_metadata") or {}),
+                                "source": capture_data.get("source"),
+                                "captured_at": capture_data.get("captured_at"),
+                                "evidence": capture_data.get("evidence") or [],
+                            }, ensure_ascii=False),
+                        }
+                        if capture_data.get("screenshot_b64"):
+                            case_result.screenshot_b64 = capture_data["screenshot_b64"]
+                        await emit("业务结果采集成功")
+                except Exception as capture_error:
+                    logger.exception("Business result capture failed for case %s", cid)
+                    capture_persist_values = {
+                        "result_capture_status": "failed",
+                        "result_capture_error": str(capture_error)[:2000],
+                        "result_capture_metadata_json": json.dumps({
+                            "source": result_capture_config.get("source", "ui_tree"),
+                            "strategy": result_capture_config.get("strategy", "current_screen"),
+                            "baseline_available": result_capture_baseline is not None,
+                        }, ensure_ascii=False),
+                    }
+                    await emit(f"业务结果采集失败：{capture_error}")
 
             try:
                 lifecycle = json.loads(case_row.lifecycle_actions_json or "{}")
@@ -436,6 +495,7 @@ async def execute_batch_run(run_id: str, state: "RunState", base_path: str,
                         finished_at=datetime.utcnow(),
                         action_history_json=json.dumps(case_result.action_history),
                         total_tokens=case_result.total_tokens,
+                        **capture_persist_values,
                     ))
                     for sl in case_result.step_logs:
                         session.add(TestStepLog(
