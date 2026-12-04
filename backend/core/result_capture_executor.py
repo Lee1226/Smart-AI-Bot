@@ -183,33 +183,56 @@ async def capture_business_result(device, config: dict, baseline: dict | None = 
     kind = config.get("result_kind", "text")
     if kind == "translation_records":
         records = _translation_records(extracted)
-        # Exclude exact records that were already present before this run.
-        if config.get("record_identity", "new_since_baseline") == "new_since_baseline" and baseline:
+        identity = config.get("record_identity", "new_since_baseline")
+        if identity == "latest":
+            records = records[-1:]
+        elif identity == "content_match":
+            input_content = str(config.get("input_content") or "").strip()
+            if not input_content:
+                raise ValueError("content_match 需要配置本次任务的 input_content")
+            records = [
+                item for item in records
+                if input_content in item["original_text"]
+            ]
+        elif identity == "new_since_baseline":
+            if not baseline:
+                raise ValueError("缺少执行前基线，无法安全地区分历史翻译记录和本次新增记录")
+            baseline_state = baseline.get("raw") or {}
+            baseline_phone = baseline_state.get("phone") or {}
+            current_phone = raw_state.get("phone") or {}
+            same_page = (
+                baseline_phone.get("packageName") == current_phone.get("packageName")
+                and baseline_phone.get("activityName") == current_phone.get("activityName")
+            )
+            if not same_page:
+                raise ValueError(
+                    "执行前基线页面与结果采集页面不同，无法可靠识别新增翻译记录；"
+                    "请配置 content_match 或 latest，或让执行前基线采集到同一结果页面"
+                )
+            baseline_tree = (
+                baseline_state.get("a11y_tree", baseline_state)
+                if isinstance(baseline_state, dict) else baseline_state
+            )
+            baseline_fields = _extract_fields(baseline_tree, fields)
             try:
-                baseline_state = baseline.get("raw") or {}
-                baseline_tree = (
-                    baseline_state.get("a11y_tree", baseline_state)
-                    if isinstance(baseline_state, dict) else baseline_state
-                )
-                baseline_fields = _extract_fields(baseline_tree, fields)
                 baseline_records = _translation_records(baseline_fields)
-                baseline_counts = Counter(
-                    (item["original_text"], item["translated_text"]) for item in baseline_records
-                )
-                remaining = []
-                for item in records:
-                    key = (item["original_text"], item["translated_text"])
-                    if baseline_counts[key]:
-                        baseline_counts[key] -= 1
-                    else:
-                        remaining.append(item)
-                records = remaining
             except ValueError:
-                # A baseline without a complete translation pair is normal when
-                # the history page was empty before the test.
-                pass
+                baseline_records = []
+            baseline_counts = Counter(
+                (item["original_text"], item["translated_text"]) for item in baseline_records
+            )
+            remaining = []
+            for item in records:
+                key = (item["original_text"], item["translated_text"])
+                if baseline_counts[key]:
+                    baseline_counts[key] -= 1
+                else:
+                    remaining.append(item)
+            records = remaining
+        elif identity == "manual":
+            raise ValueError("record_identity=manual 需要人工提供结果，当前自动 UI Tree 采集器不支持")
         if not records:
-            raise ValueError("未发现本次任务新增的翻译记录；未将历史记录作为本次业务结果")
+            raise ValueError("未发现符合本次任务身份条件的翻译记录；未将历史记录作为本次业务结果")
         actual_output = {
             "type": "structured",
             "schema": "translation_records",
