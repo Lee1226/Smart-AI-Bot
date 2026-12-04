@@ -31,7 +31,7 @@ from routers import exploration, skills
 from routers import regressions
 from routers import open_api
 from routers import audio_corpus
-from routers import ratings
+from routers import ratings, result_capture
 
 # Drop provider-unsupported params (e.g. vector_store_ids leaking into Anthropic)
 litellm.drop_params = True
@@ -114,6 +114,7 @@ app.include_router(recorder.router)
 app.include_router(execution_plans.router)
 app.include_router(audio_corpus.router)
 app.include_router(ratings.router)
+app.include_router(result_capture.router)
 app.include_router(exploration.router)
 app.include_router(skills.router)
 app.include_router(settings.router)
