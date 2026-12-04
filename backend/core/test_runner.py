@@ -1275,11 +1275,22 @@ async def execute_run(
 
             case_result: Optional[CaseResult] = None
             pre_actions_failed = False
+            result_capture_config = {}
+            result_capture_baseline = None
+            capture_persist_values = {}
             try:
                 lifecycle = json.loads(case_row.lifecycle_actions_json or "{}")
                 if not isinstance(lifecycle, dict):
                     raise ValueError("用例执行前/后处理配置格式无效")
                 await run_lifecycle_actions(device, lifecycle.get("pre_actions", []), "执行前处理", emit)
+                try:
+                    result_capture_config = json.loads(case_row.result_capture_config_json or "{}")
+                except (TypeError, json.JSONDecodeError):
+                    result_capture_config = {}
+                if isinstance(result_capture_config, dict) and result_capture_config.get("enabled"):
+                    from core.result_capture_executor import capture_baseline
+                    result_capture_baseline = await capture_baseline(device)
+                    await emit("已记录结果采集基线")
             except Exception as pre_error:
                 pre_actions_failed = True
                 case_result = CaseResult(status="error", reason=f"执行前处理失败：{pre_error}", steps=0)
@@ -1331,6 +1342,44 @@ async def execute_run(
                     continue
                 break  # pass or no retries left
 
+            # Capture the business result while the app is still on its result
+            # page. This is independent of pass/fail verification and must happen
+            # before configured post-actions navigate away or close the app.
+            if isinstance(result_capture_config, dict) and result_capture_config.get("enabled") and case_result:
+                try:
+                    from core.result_capture_executor import capture_business_result
+                    await emit("任务主体完成，开始采集业务结果…")
+                    capture_data = await capture_business_result(
+                        device, result_capture_config, baseline=result_capture_baseline, emit=emit
+                    )
+                    if capture_data.get("status") == "captured":
+                        capture_persist_values = {
+                            "actual_output_snapshot_json": json.dumps(capture_data["actual_output"], ensure_ascii=False),
+                            "result_capture_status": "captured",
+                            "result_capture_error": "",
+                            "result_capture_metadata_json": json.dumps({
+                                **(capture_data.get("capture_metadata") or {}),
+                                "source": capture_data.get("source"),
+                                "captured_at": capture_data.get("captured_at"),
+                                "evidence": capture_data.get("evidence") or [],
+                            }, ensure_ascii=False),
+                        }
+                        if capture_data.get("screenshot_b64"):
+                            case_result.screenshot_b64 = capture_data["screenshot_b64"]
+                        await emit("业务结果采集成功")
+                except Exception as capture_error:
+                    logger.exception("Business result capture failed for case %s", case_row.id)
+                    capture_persist_values = {
+                        "result_capture_status": "failed",
+                        "result_capture_error": str(capture_error)[:2000],
+                        "result_capture_metadata_json": json.dumps({
+                            "source": result_capture_config.get("source", "ui_tree"),
+                            "strategy": result_capture_config.get("strategy", "current_screen"),
+                            "baseline_available": result_capture_baseline is not None,
+                        }, ensure_ascii=False),
+                    }
+                    await emit(f"业务结果采集失败：{capture_error}")
+
             try:
                 lifecycle = json.loads(case_row.lifecycle_actions_json or "{}")
                 if isinstance(lifecycle, dict):
@@ -1360,6 +1409,7 @@ async def execute_run(
                             finished_at=datetime.utcnow(),
                             action_history_json=json.dumps(case_result.action_history),
                             total_tokens=case_result.total_tokens,
+                            **capture_persist_values,
                         )
                     )
                     # Persist per-step replay data
