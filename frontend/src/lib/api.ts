@@ -98,7 +98,7 @@ export interface TestResult {
   total_tokens: number
   input_snapshot?: { type?: string; content?: string; source?: string; [key: string]: unknown }
   expected_output_snapshot?: { type?: string; content?: string; source?: string; [key: string]: unknown }
-  actual_output_snapshot?: { type?: string; schema?: string; records?: Array<{ original_text?: string; translated_text?: string }>; data?: Record<string, unknown>; [key: string]: unknown }
+  actual_output_snapshot?: Record<string, unknown>
   result_capture_status?: 'not_configured' | 'pending' | 'captured' | 'failed'
   result_capture_error?: string
   result_capture_metadata?: Record<string, unknown>
