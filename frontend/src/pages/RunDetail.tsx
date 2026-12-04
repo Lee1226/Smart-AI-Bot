@@ -303,7 +303,7 @@ export default function RunDetail() {
                     {selected.result_capture_status === 'captured' ? '采集成功'
                       : selected.result_capture_status === 'failed' ? '采集失败'
                         : selected.result_capture_status === 'pending' ? '等待采集'
-                          : '未配置自动采集'}
+                          : '尚无采集数据'}
                   </span>
                 </div>
                 <div className="grid gap-3">
