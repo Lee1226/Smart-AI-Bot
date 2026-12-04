@@ -114,7 +114,7 @@ export default function ResultCaptureConfigPanel({ caseId }: { caseId: string })
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2" value={config.result_kind}
               onChange={e => {
                 const kind = e.target.value as ResultCaptureConfig['result_kind']
-                patch({ result_kind: kind, fields: kind === 'translation_records' ? DEFAULT_FIELDS : config.fields })
+                patch({ result_kind: kind, fields: kind === 'translation_records' ? DEFAULT_FIELDS : [] })
               }}>
               <option value="translation_records">翻译记录（原文 + 译文）</option>
               <option value="text">文本结果</option>
@@ -142,10 +142,28 @@ export default function ResultCaptureConfigPanel({ caseId }: { caseId: string })
       <div className="rounded-xl border border-slate-200 bg-white p-5">
         <h3 className="font-semibold text-slate-900">评分输入与预期结果</h3>
         <p className="mt-1 text-xs text-slate-500">这些内容会随任务创建时冻结，后续修改用例配置不会改变历史任务快照。</p>
-        <label className="mt-4 block text-sm">
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium text-slate-700">Input 类型</span>
+            <select className="w-full rounded-lg border border-slate-300 px-3 py-2" value={config.input_type}
+              onChange={e => patch({ input_type: e.target.value as ResultCaptureConfig['input_type'] })}>
+              <option value="text">文本</option><option value="image">图片</option><option value="audio">音频转写文本</option>
+              <option value="video">视频</option><option value="structured">结构化</option><option value="mixed">混合输入</option>
+            </select>
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium text-slate-700">Expected Output 类型</span>
+            <select className="w-full rounded-lg border border-slate-300 px-3 py-2" value={config.expected_output_type}
+              onChange={e => patch({ expected_output_type: e.target.value as ResultCaptureConfig['expected_output_type'] })}>
+              <option value="text">文本</option><option value="image">图片</option><option value="audio">音频</option>
+              <option value="document">文档</option><option value="structured">结构化</option><option value="mixed">混合结果</option>
+            </select>
+          </label>
+        </div>
+        <label className="mt-3 block text-sm">
           <span className="mb-1 block font-medium text-slate-700">Input · 本次输入内容</span>
           <textarea className="min-h-20 w-full rounded-lg border border-slate-300 px-3 py-2" value={config.input_content}
-            onChange={e => patch({ input_content: e.target.value })} placeholder="填写本次向被测 AI 提出的问题、指令或待处理内容" />
+            onChange={e => patch({ input_content: e.target.value })} placeholder="填写本次向被测 AI 提出的问题、指令或实际输入内容（例如音频语料的原文转写）" />
         </label>
         <label className="mt-3 block text-sm">
           <span className="mb-1 block font-medium text-slate-700">Expected Output · 预期结果</span>
