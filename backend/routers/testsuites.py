@@ -1145,6 +1145,61 @@ def _node_out(n: StepNode, ref_path: str = "") -> NodeOut:
     )
 
 
+@router.post("/{tree_id}/suite-tree-nodes/copy", response_model=List[NodeOut])
+async def copy_suite_tree_nodes(tree_id: str, body: CopyIn, request: Request, db: AsyncSession = Depends(get_db)):
+    target_suite = await _require_suite_tree_owner(tree_id, request, db)
+    src = await require_owned_node(request, db, body.source_node_id)
+    if body.parent_id:
+        parent = await require_owned_node(request, db, body.parent_id)
+        if parent.suite_id != tree_id or parent.test_case_id is not None:
+            raise HTTPException(status_code=400, detail="目标父节点必须属于当前套件级步骤树")
+    base_order = (await db.execute(
+        select(func.max(StepNode.order)).where(
+            StepNode.suite_id == tree_id, StepNode.test_case_id.is_(None),
+            StepNode.parent_id == body.parent_id,
+        )
+    )).scalar() or -1
+    base_order += 1
+    if body.link:
+        node = StepNode(
+            suite_id=tree_id, test_case_id=None, parent_id=body.parent_id,
+            action="🔗 链接", order=base_order, ref_id=body.source_node_id,
+            account_id=target_suite.account_id,
+        )
+        db.add(node)
+        await db.commit()
+        await db.refresh(node)
+        all_rows = (await db.execute(select(StepNode))).scalars().all()
+        node_rows = [NodeRow(id=row.id, parent_id=row.parent_id, action=row.action,
+                             expected=row.expected or "", order=row.order) for row in all_rows]
+        ref_path = " > ".join(item.action for item in chain_to_node(node_rows, body.source_node_id))
+        return [_node_out(node, ref_path)]
+    src_rows = (await db.execute(select(StepNode).where(
+        StepNode.suite_id == src.suite_id, StepNode.test_case_id == src.test_case_id
+    ))).scalars().all()
+    node_rows = [NodeRow(id=row.id, parent_id=row.parent_id, action=row.action,
+                         expected=row.expected or "", order=row.order) for row in src_rows]
+    chain = chain_to_node(node_rows, body.source_node_id)
+    head = clone_chain([ChainItem(item.action, item.expected) for item in chain])
+    if head is None:
+        raise HTTPException(status_code=400, detail="Source chain is empty")
+    created = []
+    async def persist(branch_node, parent_id, order, source_id=None):
+        row = StepNode(
+            suite_id=tree_id, test_case_id=None, parent_id=parent_id,
+            action=branch_node.action, expected=branch_node.expected, order=order,
+            source_id=source_id, account_id=target_suite.account_id,
+        )
+        db.add(row)
+        await db.flush()
+        created.append(row)
+        for index, child in enumerate(branch_node.children):
+            await persist(child, row.id, index)
+    await persist(head, body.parent_id, base_order, source_id=body.source_node_id)
+    await db.commit()
+    return [_node_out(row) for row in created]
+
+
 @router.get("/{suite_id}/cases/{case_id}/nodes", response_model=List[NodeOut])
 async def list_nodes(suite_id: str, case_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     case = await _require_case(suite_id, case_id, db)
