@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -88,13 +88,11 @@ async def list_audio_corpus(
     request: Request,
     q: str = "",
     category: str = "",
-    page: int = 1,
-    page_size: int = 20,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ):
     account_id = require_account_id(request)
-    page = max(1, page)
-    page_size = min(100, max(1, page_size))
     base = select(AudioCorpus).where(AudioCorpus.account_id == account_id)
     keyword_text = q.strip()
     if keyword_text:
@@ -245,8 +243,13 @@ async def upload_audio_corpus(
         language=(language or "zh-CN").strip()[:32],
     )
     db.add(item)
-    await db.commit()
-    await db.refresh(item)
+    try:
+        await db.commit()
+        await db.refresh(item)
+    except Exception:
+        await db.rollback()
+        target.unlink(missing_ok=True)
+        raise
     return _out(item)
 
 
@@ -333,7 +336,9 @@ async def delete_audio_corpus(audio_id: str, request: Request, db: AsyncSession 
             detail="该音频语料仍被测试用例输入配置引用，请先从相关测试用例中移除后再删除",
         )
 
-    path = Path(item.storage_path)
-    path.unlink(missing_ok=True)
+    path = Path(item.storage_path).resolve()
+    if not path.is_relative_to(AUDIO_ROOT.resolve()):
+        raise HTTPException(status_code=500, detail="音频文件存储路径异常，已阻止删除")
     await db.delete(item)
     await db.commit()
+    path.unlink(missing_ok=True)
