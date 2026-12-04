@@ -400,7 +400,6 @@ async def execute_batch_run(run_id: str, state: "RunState", base_path: str,
                 login_context=login_context,
                 language=language,
             )
-            capture_persist_values = {}
             try:
                 lifecycle = json.loads(case_row.lifecycle_actions_json or "{}")
                 if not isinstance(lifecycle, dict):
@@ -437,7 +436,6 @@ async def execute_batch_run(run_id: str, state: "RunState", base_path: str,
                         finished_at=datetime.utcnow(),
                         action_history_json=json.dumps(case_result.action_history),
                         total_tokens=case_result.total_tokens,
-                        **capture_persist_values,
                     ))
                     for sl in case_result.step_logs:
                         session.add(TestStepLog(
@@ -1277,7 +1275,6 @@ async def execute_run(
 
             case_result: Optional[CaseResult] = None
             pre_actions_failed = False
-            capture_persist_values = {}
             try:
                 lifecycle = json.loads(case_row.lifecycle_actions_json or "{}")
                 if not isinstance(lifecycle, dict):
@@ -1363,7 +1360,6 @@ async def execute_run(
                             finished_at=datetime.utcnow(),
                             action_history_json=json.dumps(case_result.action_history),
                             total_tokens=case_result.total_tokens,
-                            **capture_persist_values,
                         )
                     )
                     # Persist per-step replay data
