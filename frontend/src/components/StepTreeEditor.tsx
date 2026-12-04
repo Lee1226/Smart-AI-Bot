@@ -240,8 +240,13 @@ function NodeRow({
           {!node.ref_id && <button className="px-2 py-0.5 text-xs border rounded hover:bg-gray-100" onClick={() => setEditing(true)}>{t('编辑', 'Edit')}</button>}
           <button className="px-2 py-0.5 text-xs border border-red-200 text-red-600 rounded hover:bg-red-50 disabled:opacity-50"
                   disabled={delMut.isPending}
-                  onClick={() => { if (confirm(t('删除这个节点？删除根节点会同时删除它的全部子节点，普通节点的子节点会提升到其父节点。', 'Delete this node? Deleting a root also deletes its descendants; children of other nodes are lifted to the parent.'))) delMut.mutate() }}>
-            {t('删除', 'Delete')}
+                  onClick={() => {
+                    const message = depth === 0 && caseId
+                      ? t('清空此根节点及其全部子节点；如果这是唯一根节点，系统会自动重新创建根节点。', 'Clear this root and all descendants; if it is the only root, the system will recreate it.')
+                      : t('删除这个节点？普通节点的子节点会提升到其父节点。', 'Delete this node? Children will be lifted to its parent.')
+                    if (confirm(message)) delMut.mutate()
+                  }}>
+            {depth === 0 && caseId ? t('重置', 'Reset') : t('删除', 'Delete')}
           </button>
         </div>
       </div>
