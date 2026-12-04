@@ -443,6 +443,7 @@ async def duplicate_suite(
             replay_steps=case.replay_steps or "",
             recorder_events=case.recorder_events or "",
             lifecycle_actions_json=case.lifecycle_actions_json or "{}",
+            result_capture_config_json=case.result_capture_config_json or "{}",
             account_id=account_id,
         )
         db.add(copied_case)
