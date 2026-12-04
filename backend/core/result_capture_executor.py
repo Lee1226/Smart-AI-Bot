@@ -213,10 +213,12 @@ async def capture_business_result(device, config: dict, baseline: dict | None = 
                 baseline_state.get("a11y_tree", baseline_state)
                 if isinstance(baseline_state, dict) else baseline_state
             )
-            baseline_fields = _extract_fields(baseline_tree, fields)
             try:
+                baseline_fields = _extract_fields(baseline_tree, fields)
                 baseline_records = _translation_records(baseline_fields)
             except ValueError:
+                # No matching records on the baseline page means the history
+                # was empty before execution.
                 baseline_records = []
             baseline_counts = Counter(
                 (item["original_text"], item["translated_text"]) for item in baseline_records
