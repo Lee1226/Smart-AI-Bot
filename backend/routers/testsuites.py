@@ -16,6 +16,7 @@ from db.database import AsyncSessionLocal
 from db.models import (
     QUICK_SUITE_FORMAT,
     QUICK_SUITE_PREFIX,
+    INDEPENDENT_TREE_FORMAT,
     LessonLearned,
     StepNode,
     TestCase,
@@ -49,6 +50,13 @@ class SuiteListPage(BaseModel):
     total: int
     items: List[SuiteOut]
     tags: List[str]  # distinct tags in use (for the grouping sidebar)
+
+
+class IndependentTreeOut(BaseModel):
+    id: str
+    name: str
+    created_at: str
+    node_count: int = 0
 
 
 class CaseOut(BaseModel):
@@ -135,7 +143,7 @@ def visible_suite_clause():
     files with a similar title visible.
     """
     return not_(or_(
-        TestSuite.source_format == QUICK_SUITE_FORMAT,
+        TestSuite.source_format.in_([QUICK_SUITE_FORMAT, INDEPENDENT_TREE_FORMAT]),
         and_(
             TestSuite.source_format == "manual",
             TestSuite.name.startswith(QUICK_SUITE_PREFIX),
@@ -1027,6 +1035,127 @@ async def delete_case(suite_id: str, case_id: str, db: AsyncSession = Depends(ge
     await db.commit()
 
 
+# ── Independent step trees ─────────────────────────────────────────────────────
+
+@router.get("/independent-trees", response_model=List[IndependentTreeOut])
+async def list_independent_trees(request: Request, db: AsyncSession = Depends(get_db)):
+    stmt = select(TestSuite).where(TestSuite.source_format == INDEPENDENT_TREE_FORMAT)
+    if request.state.account_id:
+        stmt = stmt.where(TestSuite.account_id == request.state.account_id)
+    rows = (await db.execute(stmt.order_by(TestSuite.created_at.desc()))).scalars().all()
+    out = []
+    for tree in rows:
+        count = await db.scalar(select(func.count()).select_from(StepNode).where(
+            StepNode.suite_id == tree.id, StepNode.test_case_id.is_(None)
+        )) or 0
+        out.append(IndependentTreeOut(id=tree.id, name=tree.name, created_at=tree.created_at.isoformat(), node_count=count))
+    return out
+
+
+class IndependentTreeIn(BaseModel):
+    name: str
+
+
+@router.post("/independent-trees", response_model=IndependentTreeOut, status_code=201)
+async def create_independent_tree(body: IndependentTreeIn, request: Request, db: AsyncSession = Depends(get_db)):
+    name = body.name.strip()
+    if not name or len(name) > 120:
+        raise HTTPException(status_code=422, detail="步骤树名称需为 1–120 个字符")
+    tree = TestSuite(name=name, source_format=INDEPENDENT_TREE_FORMAT, account_id=request.state.account_id)
+    db.add(tree)
+    await db.commit()
+    await db.refresh(tree)
+    return IndependentTreeOut(id=tree.id, name=tree.name, created_at=tree.created_at.isoformat(), node_count=0)
+
+
+@router.patch("/independent-trees/{tree_id}", response_model=IndependentTreeOut)
+async def rename_independent_tree(tree_id: str, body: IndependentTreeIn, request: Request, db: AsyncSession = Depends(get_db)):
+    tree = (await db.execute(select(TestSuite).where(TestSuite.id == tree_id, TestSuite.source_format == INDEPENDENT_TREE_FORMAT, TestSuite.account_id == request.state.account_id))).scalar_one_or_none()
+    if not tree:
+        raise HTTPException(status_code=404, detail="独立步骤树不存在")
+    name = body.name.strip()
+    if not name or len(name) > 120:
+        raise HTTPException(status_code=422, detail="步骤树名称需为 1–120 个字符")
+    tree.name = name
+    await db.commit()
+    count = await db.scalar(select(func.count()).select_from(StepNode).where(StepNode.suite_id == tree.id, StepNode.test_case_id.is_(None))) or 0
+    return IndependentTreeOut(id=tree.id, name=tree.name, created_at=tree.created_at.isoformat(), node_count=count)
+
+
+async def _require_independent_tree(tree_id: str, request: Request, db: AsyncSession):
+    tree = (await db.execute(select(TestSuite).where(TestSuite.id == tree_id, TestSuite.source_format == INDEPENDENT_TREE_FORMAT, TestSuite.account_id == request.state.account_id))).scalar_one_or_none()
+    if not tree:
+        raise HTTPException(status_code=404, detail="独立步骤树不存在")
+    return tree
+
+
+@router.get("/independent-trees/{tree_id}/nodes", response_model=List[NodeOut])
+async def list_independent_tree_nodes(tree_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    await _require_independent_tree(tree_id, request, db)
+    rows = (await db.execute(select(StepNode).where(StepNode.suite_id == tree_id, StepNode.test_case_id.is_(None)).order_by(StepNode.order))).scalars().all()
+    return [_node_out(row) for row in rows]
+
+
+@router.post("/independent-trees/{tree_id}/nodes", response_model=NodeOut, status_code=201)
+async def add_independent_tree_node(tree_id: str, body: NodeIn, request: Request, db: AsyncSession = Depends(get_db)):
+    tree = await _require_independent_tree(tree_id, request, db)
+    if body.parent_id:
+        parent = await require_owned_node(request, db, body.parent_id)
+        if parent.suite_id != tree_id or parent.test_case_id is not None:
+            raise HTTPException(status_code=400, detail="父节点必须属于当前独立步骤树")
+    max_order = await db.scalar(select(func.max(StepNode.order)).where(StepNode.suite_id == tree_id, StepNode.test_case_id.is_(None), StepNode.parent_id == body.parent_id))
+    node = StepNode(suite_id=tree_id, test_case_id=None, parent_id=body.parent_id, action=body.action, expected=body.expected or "", loop_task=body.loop_task, order=(max_order + 1) if max_order is not None else 0, account_id=tree.account_id)
+    db.add(node)
+    await db.commit()
+    await db.refresh(node)
+    return _node_out(node)
+
+
+@router.put("/independent-trees/{tree_id}/nodes/{node_id}", response_model=NodeOut)
+async def update_independent_tree_node(tree_id: str, node_id: str, body: NodePatch, request: Request, db: AsyncSession = Depends(get_db)):
+    await _require_independent_tree(tree_id, request, db)
+    node = await db.get(StepNode, node_id)
+    if not node or node.suite_id != tree_id or node.test_case_id is not None:
+        raise HTTPException(status_code=404, detail="节点不存在")
+    if body.action is not None: node.action = body.action
+    if body.expected is not None: node.expected = body.expected
+    if body.loop_task is not None: node.loop_task = body.loop_task
+    if body.reversible is not None: node.reversible = body.reversible
+    await db.commit()
+    return _node_out(node)
+
+
+@router.post("/independent-trees/{tree_id}/nodes/{node_id}/move", response_model=NodeOut)
+async def move_independent_tree_node(tree_id: str, node_id: str, body: MoveIn, request: Request, db: AsyncSession = Depends(get_db)):
+    await _require_independent_tree(tree_id, request, db)
+    node = await db.get(StepNode, node_id)
+    if not node or node.suite_id != tree_id or node.test_case_id is not None:
+        raise HTTPException(status_code=404, detail="节点不存在")
+    descendants = await _descendant_ids(db, node_id, None)
+    if body.new_parent_id == node_id or body.new_parent_id in descendants:
+        raise HTTPException(status_code=400, detail="不能将节点移动到自身或其子节点下")
+    if body.new_parent_id:
+        parent = await require_owned_node(request, db, body.new_parent_id)
+        if parent.suite_id != tree_id or parent.test_case_id is not None:
+            raise HTTPException(status_code=400, detail="目标父节点必须属于当前独立步骤树")
+    max_order = await db.scalar(select(func.max(StepNode.order)).where(StepNode.suite_id == tree_id, StepNode.test_case_id.is_(None), StepNode.parent_id == body.new_parent_id))
+    node.parent_id = body.new_parent_id
+    node.order = (max_order + 1) if max_order is not None else 0
+    await db.commit()
+    return _node_out(node)
+
+
+@router.delete("/independent-trees/{tree_id}/nodes/{node_id}", status_code=204)
+async def delete_independent_tree_node(tree_id: str, node_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    await _require_independent_tree(tree_id, request, db)
+    node = await db.get(StepNode, node_id)
+    if not node or node.suite_id != tree_id or node.test_case_id is not None:
+        raise HTTPException(status_code=404, detail="节点不存在")
+    descendants = await _descendant_ids(db, node_id, None)
+    await db.execute(delete(StepNode).where(StepNode.id.in_({node_id, *descendants})))
+    await db.commit()
+
+
 # ── Step-tree node CRUD ────────────────────────────────────────────────────────
 
 def _node_out(n: StepNode, ref_path: str = "") -> NodeOut:
@@ -1045,6 +1174,12 @@ async def list_nodes(suite_id: str, case_id: str, request: Request, db: AsyncSes
             StepNode.suite_id == suite_id, StepNode.test_case_id == case.id
         ).order_by(StepNode.order)
     )).scalars().all()
+    if not rows:
+        root = StepNode(suite_id=suite_id, test_case_id=case.id, parent_id=None, action=(case.name or case.path or "测试用例"), expected="", order=0, account_id=case.account_id)
+        db.add(root)
+        await db.commit()
+        await db.refresh(root)
+        rows = [root]
     ref_paths: dict = {}
     if any(row.ref_id for row in rows):
         all_rows = (await db.execute(
@@ -1068,6 +1203,10 @@ async def add_node(suite_id: str, case_id: str, body: NodeIn, request: Request, 
         parent = await require_owned_node(request, db, body.parent_id)
         if parent.suite_id != suite_id or parent.test_case_id != case.id:
             raise HTTPException(status_code=400, detail="Parent node must belong to the target test case")
+    else:
+        root_exists = await db.scalar(select(func.count()).select_from(StepNode).where(StepNode.suite_id == suite_id, StepNode.test_case_id == case.id, StepNode.parent_id.is_(None)))
+        if root_exists:
+            raise HTTPException(status_code=400, detail="每个测试用例只能有一个根节点，请在现有根节点下添加步骤")
     max_order = (await db.execute(
         select(func.max(StepNode.order)).where(
             StepNode.suite_id == suite_id, StepNode.test_case_id == case.id,
@@ -1124,6 +1263,8 @@ async def move_node(suite_id: str, case_id: str, node_id: str, body: MoveIn,
     descendants = await _descendant_ids(db, node_id, case_id)
     if body.new_parent_id == node_id or body.new_parent_id in descendants:
         raise HTTPException(status_code=400, detail="Cannot move a node under itself")
+    if body.new_parent_id is None:
+        raise HTTPException(status_code=400, detail="测试用例步骤树只能保留一个根节点")
     if body.new_parent_id:
         parent = await require_owned_node(request, db, body.new_parent_id)
         if parent.suite_id != suite_id or parent.test_case_id != case_id:
@@ -1146,12 +1287,12 @@ async def delete_node(suite_id: str, case_id: str, node_id: str, db: AsyncSessio
     node = await db.get(StepNode, node_id)
     if not node or node.suite_id != suite_id or node.test_case_id != case_id:
         raise HTTPException(status_code=404, detail="Node not found")
-    await db.execute(
-        update(StepNode).where(
-            StepNode.parent_id == node_id, StepNode.test_case_id == case_id
-        ).values(parent_id=node.parent_id)
-    )
-    await db.delete(node)
+    if node.parent_id is None:
+        descendants = await _descendant_ids(db, node_id, case_id)
+        await db.execute(delete(StepNode).where(StepNode.id.in_({node_id, *descendants})))
+    else:
+        await db.execute(update(StepNode).where(StepNode.parent_id == node_id, StepNode.test_case_id == case_id).values(parent_id=node.parent_id))
+        await db.delete(node)
     await db.commit()
 
 
