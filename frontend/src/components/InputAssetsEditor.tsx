@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { fetchCorpusAssets, type CorpusAssetRef } from '../lib/api'
 
@@ -43,10 +43,6 @@ export default function InputAssetsEditor({ value, onSave, saving = false }: {
     setConfig(readConfig(value))
     setDirty(false)
   }, [value])
-
-  const availableAssets = useMemo(() => assets.filter(asset =>
-    !config.items.some(item => item.asset_id === asset.asset_id && item.role === selectedRole),
-  ), [assets, config.items, selectedRole])
 
   const addAsset = () => {
     const asset = assets.find(item => item.asset_id === selectedAssetId)
