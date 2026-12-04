@@ -1274,7 +1274,7 @@ async def update_node(suite_id: str, case_id: str, node_id: str, body: NodePatch
     return _node_out(node)
 
 
-async def _descendant_ids(db: AsyncSession, node_id: str, case_id: str) -> set:
+async def _descendant_ids(db: AsyncSession, node_id: str, case_id: Optional[str]) -> set:
     out, frontier = set(), [node_id]
     while frontier:
         kids = (await db.execute(
