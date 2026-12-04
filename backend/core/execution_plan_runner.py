@@ -227,8 +227,6 @@ async def execute_execution_plan_run(
     lifecycle_device = None
     lifecycle_post_actions = []
     lifecycle_result_id = None
-    result_capture_config = {}
-    result_capture_baseline = None
     capture_persist_values = {}
     try:
         async with AsyncSessionLocal() as db:
@@ -260,12 +258,6 @@ async def execute_execution_plan_run(
             if not result:
                 raise RuntimeError("执行计划运行结果记录不存在")
             lifecycle_result_id = result.id
-            try:
-                result_capture_config = json.loads(result.result_capture_config_snapshot_json or "{}")
-            except (TypeError, json.JSONDecodeError):
-                result_capture_config = {}
-            if not isinstance(result_capture_config, dict):
-                result_capture_config = {}
             steps = snapshot.get("steps") if isinstance(snapshot.get("steps"), list) else []
             plan_metadata = snapshot.get("metadata") if isinstance(snapshot.get("metadata"), dict) else {}
             # The execution flow is the sole source of its final expected result.
@@ -357,16 +349,8 @@ async def execute_execution_plan_run(
             await emit("音视频录制已启动 (Scrcpy)")
 
         await run_lifecycle_actions(device, lifecycle_pre_actions, "执行前处理", emit)
-        if result_capture_config.get("enabled"):
-            try:
-                from core.result_capture_executor import capture_baseline
-                result_capture_baseline = await capture_baseline(device)
-                await emit("已记录结果采集基线")
-            except Exception as baseline_error:
-                logger.warning("Could not capture result baseline for %s: %s", run_id, baseline_error)
-                result_capture_baseline = None
-
         action_history = []
+        last_audio_transcript = ""
         step_count = 0
         total_tokens = 0
         final_status = "pass"
@@ -384,7 +368,7 @@ async def execute_execution_plan_run(
                 raise ValueError(f"步骤 {index + 1} 动作类型不受支持：{action}")
             if executor not in {"deterministic", "ai", "hybrid", "system"}:
                 raise ValueError(f"步骤 {index + 1} 执行方式无效：{executor}")
-            if executor == "system" and action not in {"start_app", "global_action", "press_key", "audio_play"}:
+            if executor == "system" and action not in {"start_app", "global_action", "press_key", "audio_play", "capture_result"}:
                 raise ValueError(f"步骤 {index + 1} 不支持系统动作：{action}")
             if executor in {"ai", "hybrid"}:
                 intent = step.get("intent") if isinstance(step.get("intent"), dict) else {}
@@ -398,7 +382,83 @@ async def execute_execution_plan_run(
             step_tokens = 0
             step_verified = False
             try:
-                if action == "audio_play":
+                if action == "capture_result":
+                    args = step.get("args") if isinstance(step.get("args"), dict) else {}
+                    result_kind = str(args.get("result_kind") or "translation_records")
+                    input_content = str(args.get("input_content") or last_audio_transcript or "").strip()
+                    try:
+                        if result_kind == "translation_records":
+                            if not input_content:
+                                raise ValueError("未找到本次输入内容；请在结果采集步骤填写输入，或在前面的音频语料中提供转写文本")
+                            from core.result_capture_executor import capture_business_result
+                            capture_data = await capture_business_result(device, {
+                                "enabled": True,
+                                "strategy": "current_screen",
+                                "source": "ui_tree",
+                                "result_kind": "translation_records",
+                                "fields": [
+                                    {"key": "original_text", "label": "原文", "selector": "text:原文", "required": True},
+                                    {"key": "translated_text", "label": "译文", "selector": "text:译文", "required": True},
+                                ],
+                                "record_identity": "content_match",
+                                "input_content": input_content,
+                                "completion_wait_ms": int(args.get("completion_wait_ms", 1200)),
+                                "stability_checks": 2,
+                            }, emit=emit)
+                            actual_output = capture_data["actual_output"]
+                            capture_metadata = {
+                                **(capture_data.get("capture_metadata") or {}),
+                                "source": capture_data.get("source"),
+                                "captured_at": capture_data.get("captured_at"),
+                                "evidence": capture_data.get("evidence") or [],
+                            }
+                            if capture_data.get("screenshot_b64"):
+                                final_screenshot = capture_data["screenshot_b64"]
+                        elif result_kind == "text":
+                            snapshot_data = await device.get_ui_snapshot()
+                            actual_output = {
+                                "type": "text",
+                                "content": str(snapshot_data.get("formatted_text") or "").strip(),
+                            }
+                            if not actual_output["content"]:
+                                raise ValueError("当前页面没有读取到可用文本")
+                            shot = await device.screenshot()
+                            final_screenshot = base64.b64encode(shot).decode("ascii")
+                            capture_metadata = {
+                                "source": "ui_snapshot",
+                                "captured_at": datetime.utcnow().isoformat(),
+                                "evidence": [{"type": "screen_text", "snapshot": snapshot_data.get("raw")}],
+                            }
+                        else:
+                            raise ValueError(f"暂不支持的结果类型：{result_kind}")
+                        capture_persist_values = {
+                            "actual_output_snapshot_json": json.dumps(actual_output, ensure_ascii=False),
+                            "result_capture_status": "captured",
+                            "result_capture_error": "",
+                            "result_capture_metadata_json": json.dumps(capture_metadata, ensure_ascii=False),
+                        }
+                        if input_content:
+                            capture_persist_values["input_snapshot_json"] = json.dumps({
+                                "type": "text", "content": input_content,
+                                "source": "audio_corpus_transcript" if last_audio_transcript and input_content == last_audio_transcript else "execution_plan_step",
+                            }, ensure_ascii=False)
+                        step_result = "业务结果采集成功，已保存本次任务实际输出"
+                        await emit(step_result)
+                    except Exception as capture_error:
+                        logger.exception("Business result capture failed at step %s for run %s", index + 1, run_id)
+                        capture_persist_values = {
+                            "result_capture_status": "failed",
+                            "result_capture_error": str(capture_error)[:2000],
+                            "result_capture_metadata_json": json.dumps({
+                                "result_kind": result_kind,
+                                "step": index + 1,
+                                "captured_at": datetime.utcnow().isoformat(),
+                            }, ensure_ascii=False),
+                        }
+                        step_result = f"结果采集失败（不影响任务执行）：{capture_error}"
+                        await emit(step_result)
+                    step_verified = True
+                elif action == "audio_play":
                     from db.audio_models import AudioCorpus
                     from core.audio_player import play_audio_file
                     turns = step.get("args", {}).get("turns", [])
@@ -420,6 +480,8 @@ async def execute_execution_plan_run(
                             audio_path = audio_item.storage_path
                             audio_name = audio_item.name
                             audio_transcript = audio_item.transcript or ""
+                            if audio_transcript:
+                                last_audio_transcript = audio_transcript
                             audio_expected = audio_item.expected_result or ""
                         await emit(f"  音频第 {round_index + 1}/{len(turns)} 轮：开始播放 {audio_name}")
                         playback = await play_audio_file(audio_path, output_device, volume)
@@ -563,40 +625,6 @@ async def execute_execution_plan_run(
             final_reason = "步骤执行完成，但用例未配置最终预期结果，且并非所有步骤都有可判定的验证条件，不能判定为通过。"
 
         validation_passed = final_status == "pass"
-        if result_capture_config.get("enabled"):
-            try:
-                from core.result_capture_executor import capture_business_result
-                await emit("任务主体完成，开始采集业务结果…")
-                capture_data = await capture_business_result(
-                    device, result_capture_config, baseline=result_capture_baseline, emit=emit
-                )
-                if capture_data.get("status") == "captured":
-                    capture_persist_values = {
-                        "actual_output_snapshot_json": json.dumps(capture_data["actual_output"], ensure_ascii=False),
-                        "result_capture_status": "captured",
-                        "result_capture_error": "",
-                        "result_capture_metadata_json": json.dumps({
-                            **(capture_data.get("capture_metadata") or {}),
-                            "source": capture_data.get("source"),
-                            "captured_at": capture_data.get("captured_at"),
-                            "evidence": capture_data.get("evidence") or [],
-                        }, ensure_ascii=False),
-                    }
-                    if capture_data.get("screenshot_b64"):
-                        final_screenshot = capture_data["screenshot_b64"]
-                    await emit("业务结果采集成功")
-            except Exception as capture_error:
-                logger.exception("Business result capture failed for run %s", run_id)
-                capture_persist_values = {
-                    "result_capture_status": "failed",
-                    "result_capture_error": str(capture_error)[:2000],
-                    "result_capture_metadata_json": json.dumps({
-                        "source": result_capture_config.get("source", "ui_tree"),
-                        "strategy": result_capture_config.get("strategy", "current_screen"),
-                        "baseline_available": result_capture_baseline is not None,
-                    }, ensure_ascii=False),
-                }
-                await emit(f"业务结果采集失败：{capture_error}")
         async with AsyncSessionLocal() as db:
             await db.execute(update(TestResult).where(TestResult.id == result.id).values(
                 status=final_status, reason=final_reason, steps=step_count,
