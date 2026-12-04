@@ -59,6 +59,7 @@ export interface Run {
   suite_id: string
   test_case_id?: string | null
   suite_name: string | null
+  suite_source_format?: string
   device_id: string
   status: string
   provider: string
