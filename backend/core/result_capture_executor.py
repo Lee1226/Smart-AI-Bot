@@ -55,25 +55,56 @@ def _matches(node: Dict[str, Any], selector: str) -> bool:
 
 
 def _extract_fields(raw_tree: Any, fields: list[dict]) -> dict:
-    nodes = list(_walk(raw_tree))
     output: dict[str, Any] = {}
+
+    def visit(node: Any, parent: dict | None = None):
+        if isinstance(node, list):
+            for child in node:
+                visit(child, parent)
+            return
+        if not isinstance(node, dict):
+            return
+        yield_node = node
+        for field in fields:
+            key = str(field.get("key") or "").strip()
+            selector = str(field.get("selector") or "").strip()
+            if not key or not selector or node.get("isVisibleToUser", True) is False:
+                continue
+            if not _matches(yield_node, selector):
+                continue
+            values = output.setdefault(key, [])
+            # A label such as "原文" often has its value in a sibling TextView
+            # inside the same row/container. Prefer child text, then sibling text.
+            candidates = [_node_text(child) for child in _children(node)]
+            if not any(candidates) and parent is not None:
+                candidates = [
+                    _node_text(child) for child in _children(parent)
+                    if child is not node and not _matches(child, selector)
+                ]
+            candidates = [value for value in candidates if value]
+            if not candidates:
+                direct = _node_text(node)
+                # Do not mistake a standalone label for its value.
+                if direct and not _matches({"text": direct}, selector):
+                    candidates = [direct]
+            for value in candidates:
+                if value not in values:
+                    values.append(value)
+        for child in _children(node):
+            visit(child, node)
+
+    visit(raw_tree)
     for field in fields:
         key = str(field.get("key") or "").strip()
-        selector = str(field.get("selector") or "").strip()
-        if not key or not selector:
+        if not key:
             continue
-        values = []
-        for node, _path in nodes:
-            if node.get("isVisibleToUser", True) is False:
-                continue
-            if _matches(node, selector):
-                value = _node_text(node)
-                if value and value not in values:
-                    values.append(value)
+        values = output.get(key) or []
         if values:
             output[key] = values[0] if len(values) == 1 else values
-        elif field.get("required", True):
-            raise ValueError(f"UI Tree 未找到必需采集字段：{field.get('label') or key}（{selector}）")
+        else:
+            output.pop(key, None)
+            if field.get("required", True):
+                raise ValueError(f"UI Tree 未找到必需采集字段：{field.get('label') or key}（{field.get('selector') or ''}）")
     return output
 
 
@@ -150,10 +181,29 @@ async def capture_business_result(device, config: dict, baseline: dict | None = 
     extracted = _extract_fields(snapshot.get("raw"), fields)
     kind = config.get("result_kind", "text")
     if kind == "translation_records":
+        records = _translation_records(extracted)
+        # Exclude exact records that were already present before this run.
+        if config.get("record_identity", "new_since_baseline") == "new_since_baseline" and baseline:
+            try:
+                baseline_fields = _extract_fields(baseline.get("raw"), fields)
+                baseline_records = _translation_records(baseline_fields)
+                baseline_keys = {
+                    (item["original_text"], item["translated_text"]) for item in baseline_records
+                }
+                records = [
+                    item for item in records
+                    if (item["original_text"], item["translated_text"]) not in baseline_keys
+                ]
+            except ValueError:
+                # A baseline without a complete translation pair is normal when
+                # the history page was empty before the test.
+                pass
+        if not records:
+            raise ValueError("未发现本次任务新增的翻译记录；未将历史记录作为本次业务结果")
         actual_output = {
             "type": "structured",
             "schema": "translation_records",
-            "records": _translation_records(extracted),
+            "records": records,
         }
     else:
         actual_output = {"type": kind, "data": extracted}
