@@ -101,6 +101,12 @@ async def init_db():
             "result_capture_metadata_json": "TEXT DEFAULT '{}'",
         })
 
+        await _ensure_columns("ai_quality_evaluations", {
+            "input_snapshot_json": "TEXT DEFAULT '{}'",
+            "expected_output_snapshot_json": "TEXT DEFAULT '{}'",
+            "actual_output_snapshot_json": "TEXT DEFAULT '{}'",
+        })
+
         await _ensure_columns("test_step_logs", {
             "prompt_tokens": "INTEGER DEFAULT 0",
             "completion_tokens": "INTEGER DEFAULT 0",
