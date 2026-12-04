@@ -55,12 +55,18 @@ class ResultCaptureConfig(BaseModel):
         keys = [item.key.strip() for item in self.fields]
         if len(keys) != len(set(keys)):
             raise ValueError("采集字段 key 不能重复")
+        if self.enabled and self.source == "ui_tree" and not self.fields:
+            raise ValueError("启用 UI Tree 自动采集时，至少需要配置一个结果字段")
+        if self.enabled and any(item.required and not item.selector.strip() for item in self.fields):
+            raise ValueError("必需采集字段必须配置 UI Tree 选择器")
         if self.strategy == "navigate_then_capture" and not self.navigation_steps:
             raise ValueError("选择进入指定页面采集时，必须配置导航步骤")
         if self.result_kind == "translation_records":
             required = {"original_text", "translated_text"}
             if not required.issubset(set(keys)):
                 raise ValueError("翻译记录至少需要配置 original_text 和 translated_text 字段")
+            if self.enabled and self.record_identity == "content_match" and not self.input_content.strip():
+                raise ValueError("按 Input 内容匹配翻译记录时，必须填写 Input 内容")
         return self
 
 
