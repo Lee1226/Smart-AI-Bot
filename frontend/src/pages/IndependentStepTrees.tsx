@@ -154,10 +154,10 @@ export default function IndependentStepTrees() {
                   </select>
                   <select value={modelId} onChange={event => setModelId(event.target.value)} className="max-w-[220px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
                     <option value="">选择执行模型</option>
-                    {models.map(model => <option key={model.id} value={model.id}>{model.name || model.model_name}</option>)}
+                    {models.map(model => <option key={model.id} value={model.id}>{model.model_name}</option>)}
                   </select>
                   <input type="number" min={1} max={100} value={maxSteps} onChange={event => setMaxSteps(Number(event.target.value))} title="最大执行步数" className="w-20 rounded-lg border border-slate-200 px-2 py-2 text-sm" />
-                  <button onClick={() => runMut.mutate()} disabled={!deviceId || !selectedModel || selectedTree.node_count === 0 || runMut.isPending}
+                  <button onClick={() => runMut.mutate()} disabled={!deviceId || !selectedModel || runMut.isPending}
                     className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
                     {runMut.isPending ? '启动中…' : '▶ 执行步骤树'}
                   </button>
