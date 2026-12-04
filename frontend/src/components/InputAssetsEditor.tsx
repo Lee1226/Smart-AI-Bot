@@ -10,24 +10,28 @@ type InputItem = {
   name: string
   role: InputRole
 }
-type InputConfig = { version: number; instruction_text: string; items: InputItem[] }
+type InstructionMode = 'text' | 'audio'
+type InputConfig = { version: number; instruction_mode: InstructionMode; instruction_text: string; items: InputItem[] }
 
 const fieldClass = 'rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/10'
 
 function readConfig(raw: string): InputConfig {
   try {
-    const parsed = JSON.parse(raw || '{}') as { version?: number; instruction_text?: string; items?: InputItem[] }
+    const parsed = JSON.parse(raw || '{}') as { version?: number; instruction_mode?: InstructionMode; instruction_text?: string; items?: InputItem[] }
+    const items = Array.isArray(parsed.items)
+      ? parsed.items.filter(item =>
+          item && item.media_type === 'audio' && item.source === 'audio_corpus' &&
+          !!item.asset_id && (item.role === 'task_instruction' || item.role === 'processing_content'))
+      : []
+    const hasVoiceInstruction = items.some(item => item.role === 'task_instruction')
     return {
       version: 1,
+      instruction_mode: parsed.instruction_mode === 'audio' || (!parsed.instruction_mode && hasVoiceInstruction) ? 'audio' : 'text',
       instruction_text: typeof parsed.instruction_text === 'string' ? parsed.instruction_text : '',
-      items: Array.isArray(parsed.items)
-        ? parsed.items.filter(item =>
-            item && item.media_type === 'audio' && item.source === 'audio_corpus' &&
-            !!item.asset_id && (item.role === 'task_instruction' || item.role === 'processing_content'))
-        : [],
+      items,
     }
   } catch {
-    return { version: 1, instruction_text: '', items: [] }
+    return { version: 1, instruction_mode: 'text', instruction_text: '', items: [] }
   }
 }
 
@@ -53,6 +57,17 @@ export default function InputAssetsEditor({ value, onSave, saving = false }: {
     setConfig(readConfig(value))
     setDirty(false)
   }, [value])
+
+  const updateInstructionMode = (instruction_mode: InstructionMode) => {
+    setConfig(current => ({
+      ...current,
+      instruction_mode,
+      instruction_text: instruction_mode === 'text' ? current.instruction_text : '',
+      items: current.items.filter(item => item.role !== 'task_instruction'),
+    }))
+    setInstructionAssetId('')
+    setDirty(true)
+  }
 
   const updateInstructionText = (instruction_text: string) => {
     setConfig(current => ({ ...current, instruction_text }))
@@ -144,17 +159,40 @@ export default function InputAssetsEditor({ value, onSave, saving = false }: {
             <p className="mt-1 text-xs leading-5 text-slate-500">定义本次测试要求终端执行的任务，例如“打开对话翻译”或“介绍下光合作用”。</p>
           </div>
         </div>
-        <label className="block text-xs font-medium text-slate-600">
-          文字指令
-          <textarea className={fieldClass + ' mt-1.5 w-full'} rows={3} value={config.instruction_text} onChange={event => updateInstructionText(event.target.value)} placeholder="填写本次测试要发送给终端的任务指令…" />
-        </label>
         <div className="space-y-2">
-          <div className="text-xs font-medium text-slate-600">语音指令（可选）</div>
-          {audioPicker(instructionAssetId, setInstructionAssetId, () => addAudio(instructionAssetId, 'task_instruction'), '从音频语料库选择一条语音指令')}
-          {instructionAudios.length > 0 && <div className="space-y-2">{renderAudioRows(instructionAudios, 'task_instruction')}</div>}
-          <p className="text-xs text-slate-400">引用语音时，评分输入可使用语料库已有的转写文本；文字指令与语音指令可按实际测试需要配置。</p>
+          <div className="text-xs font-medium text-slate-600">选择指令输入方式</div>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => updateInstructionMode('text')} className={`rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors ${config.instruction_mode === 'text' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'}`}>文本</button>
+            <button type="button" onClick={() => updateInstructionMode('audio')} className={`rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors ${config.instruction_mode === 'audio' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'}`}>语音</button>
+          </div>
         </div>
+        {config.instruction_mode === 'text' ? (
+          <label className="block text-xs font-medium text-slate-600">
+            指令文本
+            <textarea className={fieldClass + ' mt-1.5 w-full'} rows={3} value={config.instruction_text} onChange={event => updateInstructionText(event.target.value)} placeholder="填写本次测试要发送给终端的任务指令…" />
+          </label>
+        ) : (
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-slate-600">从音频语料库选择语音指令</div>
+            {audioPicker(instructionAssetId, setInstructionAssetId, () => addAudio(instructionAssetId, 'task_instruction'), '选择一条语音指令')}
+            {instructionAudios.length > 0
+              ? <div className="space-y-2">{renderAudioRows(instructionAudios, 'task_instruction')}</div>
+              : <p className="rounded-lg border border-dashed border-slate-300 bg-white px-3 py-4 text-center text-xs text-slate-400">尚未选择语音指令</p>}
+            {instructionAudios.length > 0 && (() => {
+              const selected = assets.find(asset => asset.asset_id === instructionAudios[0].asset_id)
+              return (
+                <div className="rounded-lg border border-slate-200 bg-white p-3">
+                  <div className="text-xs font-medium text-slate-600">音频文字内容（语料库转写）</div>
+                  <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{selected?.transcript || '该音频语料尚未填写转写文本。请到音频语料库管理界面补充。'}</p>
+                  <p className="mt-2 text-xs text-slate-400">此处仅展示，不支持编辑；评分使用任务创建时保存的转写快照。</p>
+                </div>
+              )
+            })()}
+          </div>
+        )}
       </section>
+
+      <input className={fieldClass + ' w-full'} value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索音频语料名称或转写内容…" />
 
       <section className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/30 p-4">
         <div className="flex items-start gap-3">
