@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
   createIndependentTree, deleteIndependentTree, fetchIndependentTrees, renameIndependentTree, runIndependentTree,
-  fetchDevices, type IndependentStepTree,
+  fetchDevices, runIndependentTreeNode, type IndependentStepTree,
 } from '../lib/api'
 import StepTreeEditor from '../components/StepTreeEditor'
 import { useExecutionModels } from '../components/ExecutionModelSelect'
@@ -91,6 +91,21 @@ export default function IndependentStepTrees() {
     },
   })
 
+  const runNodeMut = useMutation({
+    mutationFn: (nodeId: string) => runIndependentTreeNode({
+      tree_id: selectedId,
+      node_id: nodeId,
+      device_id: deviceId,
+      model_id: modelId,
+      max_steps: maxSteps,
+    }),
+    onSuccess: run => navigate(`/runs/${run.id}`),
+    onError: (error: unknown) => {
+      const message = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(error)
+      alert(`独立步骤树节点执行启动失败：${message}`)
+    },
+  })
+
   return (
     <div className="mx-auto max-w-[1500px] space-y-5">
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -175,7 +190,7 @@ export default function IndependentStepTrees() {
                   </button>
                 </div>
               </div>
-              <StepTreeEditor suiteId={selectedTree.id} caseId="" />
+              <StepTreeEditor suiteId={selectedTree.id} caseId="" onRunNode={nodeId => runNodeMut.mutate(nodeId)} />
             </>
           )}
         </section>
