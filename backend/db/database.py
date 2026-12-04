@@ -74,7 +74,7 @@ async def init_db():
             }
             for col, ddl in columns.items():
                 if col not in existing:
-                    await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))
+                    await conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
         await _ensure_columns("accounts", {
             "is_operator": "BOOLEAN DEFAULT 0",
