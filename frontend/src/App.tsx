@@ -7,7 +7,6 @@ import { disconnectUsb } from './lib/browserUsb'
 import Devices from './pages/Devices'
 import Workbench from './pages/Workbench'
 import Suites from './pages/Suites'
-import IndependentStepTrees from './pages/IndependentStepTrees'
 import SuiteDetail from './pages/SuiteDetail'
 import Runs from './pages/Runs'
 import Recordings from './pages/Recordings'
@@ -78,7 +77,6 @@ const PAGE_TABS = {
   ],
   cases: [
     { to: '/suites', zh: '用例套件', en: 'Suites' },
-    { to: '/independent-step-trees', zh: '套件级步骤树', en: 'Suite-level step trees' },
     { to: '/case-rating-config', zh: 'AI 评分配置', en: 'AI rating configuration' },
     { to: '/library', zh: '步骤复用库', en: 'Reusable steps' },
     { to: '/automation', zh: 'Maestro 用例', en: 'Maestro cases' },
@@ -359,8 +357,8 @@ function AppLayout() {
               <Route path="/execution-plans" element={<PageTabs section="cases"><ExecutionPlanStudio /></PageTabs>} />
               <Route path="/apps" element={<PageTabs section="cases"><AppManagement /></PageTabs>} />
               <Route path="/suites" element={<PageTabs section="cases"><Suites /></PageTabs>} />
-              <Route path="/independent-step-trees" element={<PageTabs section="cases"><IndependentStepTrees /></PageTabs>} />
               <Route path="/case-rating-config" element={<PageTabs section="cases"><CaseRatingConfig /></PageTabs>} />
+              <Route path="/suites/:suiteId/step-tree" element={<PageTabs section="cases"><IndependentStepTrees /></PageTabs>} />
               <Route path="/suites/:suiteId" element={<PageTabs section="cases"><SuiteDetail /></PageTabs>} />
               <Route path="/library" element={<PageTabs section="cases"><Library /></PageTabs>} />
               <Route path="/automation" element={<PageTabs section="cases"><AutomationCatalog /></PageTabs>} />
