@@ -225,7 +225,7 @@ async def update_execution_plan(
         if executor not in {"deterministic", "ai", "hybrid", "system"}:
             raise HTTPException(status_code=422, detail=f"steps[{index}].executor is invalid")
         if executor == "system" and action not in SYSTEM_ACTIONS and action not in {"audio_play", "capture_result"}:
-            raise HTTPException(status_code=422, detail=f"steps[{index}] system executor only supports {sorted(SYSTEM_ACTIONS | {'audio_play'})}")
+            raise HTTPException(status_code=422, detail=f"steps[{index}] system executor only supports {sorted(SYSTEM_ACTIONS | {'audio_play', 'capture_result'})}")
         if action == "audio_play":
             turns = args.get("turns")
             if not isinstance(turns, list) or not turns or len(turns) > 20:
