@@ -227,6 +227,9 @@ async def execute_execution_plan_run(
     lifecycle_device = None
     lifecycle_post_actions = []
     lifecycle_result_id = None
+    result_capture_config = {}
+    result_capture_baseline = None
+    capture_persist_values = {}
     try:
         async with AsyncSessionLocal() as db:
             run = await db.get(TestRun, run_id)
@@ -257,6 +260,12 @@ async def execute_execution_plan_run(
             if not result:
                 raise RuntimeError("执行计划运行结果记录不存在")
             lifecycle_result_id = result.id
+            try:
+                result_capture_config = json.loads(result.result_capture_config_snapshot_json or "{}")
+            except (TypeError, json.JSONDecodeError):
+                result_capture_config = {}
+            if not isinstance(result_capture_config, dict):
+                result_capture_config = {}
             steps = snapshot.get("steps") if isinstance(snapshot.get("steps"), list) else []
             plan_metadata = snapshot.get("metadata") if isinstance(snapshot.get("metadata"), dict) else {}
             # The execution flow is the sole source of its final expected result.
@@ -348,6 +357,14 @@ async def execute_execution_plan_run(
             await emit("音视频录制已启动 (Scrcpy)")
 
         await run_lifecycle_actions(device, lifecycle_pre_actions, "执行前处理", emit)
+        if result_capture_config.get("enabled"):
+            try:
+                from core.result_capture_executor import capture_baseline
+                result_capture_baseline = await capture_baseline(device)
+                await emit("已记录结果采集基线")
+            except Exception as baseline_error:
+                logger.warning("Could not capture result baseline for %s: %s", run_id, baseline_error)
+                result_capture_baseline = None
 
         action_history = []
         step_count = 0
@@ -546,11 +563,46 @@ async def execute_execution_plan_run(
             final_reason = "步骤执行完成，但用例未配置最终预期结果，且并非所有步骤都有可判定的验证条件，不能判定为通过。"
 
         validation_passed = final_status == "pass"
+        if result_capture_config.get("enabled"):
+            try:
+                from core.result_capture_executor import capture_business_result
+                await emit("任务主体完成，开始采集业务结果…")
+                capture_data = await capture_business_result(
+                    device, result_capture_config, baseline=result_capture_baseline, emit=emit
+                )
+                if capture_data.get("status") == "captured":
+                    capture_persist_values = {
+                        "actual_output_snapshot_json": json.dumps(capture_data["actual_output"], ensure_ascii=False),
+                        "result_capture_status": "captured",
+                        "result_capture_error": "",
+                        "result_capture_metadata_json": json.dumps({
+                            **(capture_data.get("capture_metadata") or {}),
+                            "source": capture_data.get("source"),
+                            "captured_at": capture_data.get("captured_at"),
+                            "evidence": capture_data.get("evidence") or [],
+                        }, ensure_ascii=False),
+                    }
+                    if capture_data.get("screenshot_b64"):
+                        final_screenshot = capture_data["screenshot_b64"]
+                    await emit("业务结果采集成功")
+            except Exception as capture_error:
+                logger.exception("Business result capture failed for run %s", run_id)
+                capture_persist_values = {
+                    "result_capture_status": "failed",
+                    "result_capture_error": str(capture_error)[:2000],
+                    "result_capture_metadata_json": json.dumps({
+                        "source": result_capture_config.get("source", "ui_tree"),
+                        "strategy": result_capture_config.get("strategy", "current_screen"),
+                        "baseline_available": result_capture_baseline is not None,
+                    }, ensure_ascii=False),
+                }
+                await emit(f"业务结果采集失败：{capture_error}")
         async with AsyncSessionLocal() as db:
             await db.execute(update(TestResult).where(TestResult.id == result.id).values(
                 status=final_status, reason=final_reason, steps=step_count,
                 screenshot_b64=final_screenshot, action_history_json=json.dumps(action_history, ensure_ascii=False),
                 total_tokens=total_tokens, finished_at=datetime.utcnow(),
+                **capture_persist_values,
             ))
             await db.execute(update(TestRun).where(TestRun.id == run_id).values(
                 status="done", finished_at=datetime.utcnow()
