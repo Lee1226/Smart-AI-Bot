@@ -79,6 +79,8 @@ class AudioCorpusPage(BaseModel):
     page_size: int
     total_pages: int
     categories: list[str]
+    total_duration_seconds: float
+    referenced_count: int
 
 
 @router.get("", response_model=AudioCorpusPage)
@@ -154,6 +156,19 @@ async def list_audio_corpus(
         for corpus_id in audio_corpus_ids(raw_config):
             usage[corpus_id] = usage.get(corpus_id, 0) + 1
 
+    total_duration = float((await db.execute(
+        select(func.coalesce(func.sum(AudioCorpus.duration_seconds), 0.0))
+        .where(AudioCorpus.account_id == account_id)
+    )).scalar_one())
+    referenced_count = 0
+    if usage:
+        referenced_count = int((await db.execute(
+            select(func.count()).select_from(AudioCorpus).where(
+                AudioCorpus.account_id == account_id,
+                AudioCorpus.id.in_(list(usage.keys())),
+            )
+        )).scalar_one())
+
     return AudioCorpusPage(
         items=[_out(row, usage.get(row.id, 0)) for row in rows],
         total=total,
@@ -161,6 +176,8 @@ async def list_audio_corpus(
         page_size=page_size,
         total_pages=max(1, (total + page_size - 1) // page_size),
         categories=categories,
+        total_duration_seconds=total_duration,
+        referenced_count=referenced_count,
     )
 
 @router.get("/output-devices")
