@@ -430,9 +430,29 @@ async def run_execution_plan(
     )
     db.add(run)
     await db.flush()
-    db.add(TestResult(run_id=run.id, case_id=case.id, target_name=case.name or case.path or "执行计划",
-                      target_path=case.path or "执行计划", target_expected=case.expected or "",
-                      status="pending", account_id=account_id))
+    try:
+        capture_config = json.loads(case.result_capture_config_json or "{}")
+    except (TypeError, ValueError):
+        capture_config = {}
+    plan_expected = str(plan_snapshot.get("metadata", {}).get("expected") or case.expected or "")
+    db.add(TestResult(
+        run_id=run.id, case_id=case.id,
+        target_name=case.name or case.path or "执行计划",
+        target_path=case.path or "执行计划", target_expected=plan_expected,
+        status="pending", account_id=account_id,
+        input_snapshot_json=json.dumps({
+            "type": capture_config.get("input_type", "text"),
+            "content": capture_config.get("input_content", ""),
+            "source": "result_capture_config" if capture_config.get("input_content") else "not_configured",
+        }, ensure_ascii=False),
+        expected_output_snapshot_json=json.dumps({
+            "type": capture_config.get("expected_output_type", "text"),
+            "content": capture_config.get("expected_output_content") or plan_expected,
+            "source": "result_capture_config" if capture_config.get("expected_output_content") else "execution_plan.metadata.expected" if plan_snapshot.get("metadata", {}).get("expected") else "test_case.expected",
+        }, ensure_ascii=False),
+        result_capture_config_snapshot_json=json.dumps(capture_config, ensure_ascii=False),
+        result_capture_status="pending" if capture_config.get("enabled") else "not_configured",
+    ))
     plan.status = "draft"
     plan.validated_run_id = ""
     plan.updated_at = datetime.utcnow()
