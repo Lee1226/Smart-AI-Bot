@@ -4,11 +4,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   fetchSuite, fetchDevices, fetchTrends, runTree, runNode, startRun,
   TrendPoint, fetchRuns, deleteRun, Run, setSuiteAppPackage, fetchProjects, setSuiteProject,
-  fetchSuiteCases, createSuiteCase, renameSuiteCase, SuiteCase,
+  fetchSuiteCases, createSuiteCase, renameSuiteCase, updateSuiteCase, SuiteCase,
 } from '../lib/api'
 import TestAccountSelect from '../components/TestAccountSelect'
 import StepTreeEditor from '../components/StepTreeEditor'
 import ExecutionPlanManager from '../components/ExecutionPlanManager'
+import InputAssetsEditor from '../components/InputAssetsEditor'
 import AISuiteImport, { SuiteOrganizationInfo } from '../components/AISuiteImport'
 import { useT } from '../lib/i18n'
 import { ExecutionModelSelect, useExecutionModels } from '../components/ExecutionModelSelect'
@@ -214,7 +215,7 @@ export default function SuiteDetail() {
   const [modelId, setModelId] = useState('')
   const [maxSteps, setMaxSteps] = useState(20)
   const [mode, setMode] = useState<'ai' | 'replay'>('ai')
-  const [configView, setConfigView] = useState<'overview' | 'tree' | 'flow'>('overview')
+  const [configView, setConfigView] = useState<'overview' | 'tree' | 'flow' | 'inputs'>('overview')
   const [selectedCaseId, setSelectedCaseId] = useState('')
   const { data: suite } = useQuery({ queryKey: ['suite', suiteId], queryFn: () => fetchSuite(suiteId!) })
   const { data: cases = [] } = useQuery({
@@ -227,6 +228,25 @@ export default function SuiteDetail() {
     if (!cases.some(item => item.id === selectedCaseId)) setSelectedCaseId(cases[0].id)
   }, [cases, selectedCaseId])
   const selectedCase = cases.find(item => item.id === selectedCaseId)
+  const inputConfigMut = useMutation({
+    mutationFn: (inputConfigJson: string) => {
+      if (!selectedCase) throw new Error('请先选择测试用例')
+      return updateSuiteCase(suiteId!, selectedCase.id, {
+        name: selectedCase.name,
+        path: selectedCase.path,
+        expected: selectedCase.expected,
+        input_config_json: inputConfigJson,
+        parameters: selectedCase.parameters || '',
+        checkpoints: selectedCase.checkpoints || '',
+        loop_task: selectedCase.loop_task,
+      })
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['suite-cases', suiteId] }),
+    onError: (error: unknown) => {
+      const message = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(error)
+      alert('输入素材配置保存失败：' + message)
+    },
+  })
   const { data: devices = [] } = useQuery({ queryKey: ['devices'], queryFn: fetchDevices, refetchInterval: 5000 })
   const { models } = useExecutionModels()
   const selectedModel = models.find(item => item.id === modelId)
@@ -351,6 +371,15 @@ export default function SuiteDetail() {
                 <p className="mt-1 text-sm text-slate-500">{t('定义 AI 自主探索的测试目标、执行路径与分支。', 'Define AI-driven test goals, paths, and branches.')}</p>
                 <span className="mt-4 inline-flex text-sm font-medium text-blue-700">{t('进入步骤树配置', 'Configure step tree')} →</span>
               </button>
+              <button type="button" onClick={() => setConfigView('inputs')} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md">
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">♫</span>
+                  <span className="text-xs text-slate-400">{t('独立配置', 'Independent configuration')} ↗</span>
+                </div>
+                <h2 className="text-base font-semibold text-slate-900">{t('输入素材', 'Input assets')}</h2>
+                <p className="mt-1 text-sm text-slate-500">{t('指定本用例的任务指令与待处理内容，引用语料库中的素材。', 'Specify task instructions and content to process using corpus assets.')}</p>
+                <span className="mt-4 inline-flex text-sm font-medium text-blue-700">{t('配置输入素材', 'Configure input assets')} →</span>
+              </button>
               <button type="button" onClick={() => setConfigView('flow')} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md">
                 <div className="mb-3 flex items-center justify-between">
                   <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-sky-700">⇢</span>
@@ -373,6 +402,12 @@ export default function SuiteDetail() {
                   </div>
                   <StepTreeEditor suiteId={suiteId!} caseId={selectedCase.id} onRunNode={onRunNode} />
                 </>
+              ) : configView === 'inputs' ? (
+                <InputAssetsEditor
+                  value={selectedCase.input_config_json || '{"version":1,"items":[]}' }
+                  saving={inputConfigMut.isPending}
+                  onSave={json => inputConfigMut.mutate(json)}
+                />
               ) : (
                 <>
                   <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
