@@ -1284,7 +1284,12 @@ async def execute_run(
                     raise ValueError("用例执行前/后处理配置格式无效")
                 await run_lifecycle_actions(device, lifecycle.get("pre_actions", []), "执行前处理", emit)
                 try:
-                    result_capture_config = json.loads(case_row.result_capture_config_json or "{}")
+                    config_snapshot = (
+                        result_row.result_capture_config_snapshot_json
+                        if result_row and result_row.result_capture_config_snapshot_json
+                        else case_row.result_capture_config_json
+                    )
+                    result_capture_config = json.loads(config_snapshot or "{}")
                 except (TypeError, json.JSONDecodeError):
                     result_capture_config = {}
                 if isinstance(result_capture_config, dict) and result_capture_config.get("enabled"):
