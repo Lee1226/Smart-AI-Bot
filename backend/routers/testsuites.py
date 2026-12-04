@@ -1081,6 +1081,16 @@ async def rename_independent_tree(tree_id: str, body: IndependentTreeIn, request
     return IndependentTreeOut(id=tree.id, name=tree.name, created_at=tree.created_at.isoformat(), node_count=count)
 
 
+@router.delete("/independent-trees/{tree_id}", status_code=204)
+async def delete_independent_tree(tree_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    tree = await _require_independent_tree(tree_id, request, db)
+    run_count = await db.scalar(select(func.count()).select_from(TestRun).where(TestRun.suite_id == tree_id)) or 0
+    if run_count:
+        raise HTTPException(status_code=409, detail="该步骤树已有执行记录，为保留历史记录暂不支持删除")
+    await db.execute(delete(StepNode).where(StepNode.suite_id == tree_id, StepNode.test_case_id.is_(None)))
+    await db.delete(tree)
+    await db.commit()
+
 async def _require_independent_tree(tree_id: str, request: Request, db: AsyncSession):
     tree = (await db.execute(select(TestSuite).where(TestSuite.id == tree_id, TestSuite.source_format == INDEPENDENT_TREE_FORMAT, TestSuite.account_id == request.state.account_id))).scalar_one_or_none()
     if not tree:
