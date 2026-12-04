@@ -296,6 +296,24 @@ class WebSocketDevice:
         raw = await self._rpc("state", {"filter": True}, timeout=30.0) or {}
         if not isinstance(raw, dict):
             raise RuntimeError("设备返回的 UI Tree 格式无效")
+        formatted, elements, w, h, _is_editable = format_ui_state(raw)
+        # Keep this snapshot read-only: it must not mutate the Agent's cached
+        # element indices, keyboard state, or screen dimensions.
+        return {
+            "raw": raw,
+            "formatted_text": formatted,
+            "elements": elements,
+            "screen_width": w or self.screen_width,
+            "screen_height": h or self.screen_height,
+        }
+
+    async def get_ui_state(self) -> Tuple[str, List[Dict[str, Any]]]:
+        """Fetch a11y tree and return (formatted_text, elements).
+
+        Formatted text is ready to inject into LLM messages.
+        Elements are cached so tap_element() can resolve indices.
+        """
+        raw = await self._rpc("state", {"filter": True}, timeout=30.0) or {}
         formatted, elements, w, h, is_editable = format_ui_state(raw)
         self._elements = elements
         self.keyboard_visible = is_editable
@@ -303,18 +321,7 @@ class WebSocketDevice:
             self.screen_width = w
         if h:
             self.screen_height = h
-        return {
-            "raw": raw,
-            "formatted_text": formatted,
-            "elements": elements,
-            "screen_width": self.screen_width,
-            "screen_height": self.screen_height,
-        }
-
-    async def get_ui_state(self) -> Tuple[str, List[Dict[str, Any]]]:
-        """Fetch a11y tree and return (formatted_text, elements)."""
-        snapshot = await self.get_ui_snapshot()
-        return snapshot["formatted_text"], snapshot["elements"]
+        return formatted, elements
 
     async def tap_element(self, index: int) -> str:
         """Tap the UI element at the given index (from the last get_ui_state() result)."""
