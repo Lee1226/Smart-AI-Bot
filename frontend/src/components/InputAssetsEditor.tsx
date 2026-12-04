@@ -46,10 +46,11 @@ export default function InputAssetsEditor({ value, onSave, saving = false }: {
   const [contentAssetId, setContentAssetId] = useState('')
   const [dirty, setDirty] = useState(false)
   const assetsQuery = useQuery({
-    queryKey: ['corpus-assets', 'audio', search],
-    queryFn: () => fetchCorpusAssets({ media_type: 'audio', q: search, limit: 200 }),
+    queryKey: ['corpus-assets', 'audio'],
+    queryFn: () => fetchCorpusAssets({ media_type: 'audio', limit: 200 }),
   })
   const assets = assetsQuery.data?.items || []
+  const filteredAssets = assets.filter(asset => `${asset.name} ${asset.transcript || ''}`.toLowerCase().includes(search.trim().toLowerCase()))
   const instructionAudios = config.items.filter(item => item.role === 'task_instruction')
   const contentItems = config.items.filter(item => item.role === 'processing_content')
 
@@ -79,7 +80,7 @@ export default function InputAssetsEditor({ value, onSave, saving = false }: {
     if (!asset || config.items.some(item => item.asset_id === assetId && item.role === role)) return
     setConfig(current => ({
       ...current,
-      items: [...current.items, {
+      items: [...(role === 'task_instruction' ? current.items.filter(item => item.role !== 'task_instruction') : current.items), {
         media_type: 'audio',
         source: 'audio_corpus',
         asset_id: asset.asset_id,
@@ -138,7 +139,7 @@ export default function InputAssetsEditor({ value, onSave, saving = false }: {
     <div className="flex flex-col gap-2 sm:flex-row">
       <select className={fieldClass + ' min-w-0 flex-1'} value={selectedId} onChange={event => onSelect(event.target.value)} disabled={assetsQuery.isLoading}>
         <option value="">{assetsQuery.isLoading ? '正在加载音频语料…' : label}</option>
-        {assets.map(asset => <option key={asset.asset_id} value={asset.asset_id}>{asset.name || asset.asset_id}</option>)}
+        {filteredAssets.map(asset => <option key={asset.asset_id} value={asset.asset_id}>{asset.name || asset.asset_id}</option>)}
       </select>
       <button type="button" disabled={!selectedId} onClick={onAdd} className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">引用音频</button>
     </div>
@@ -204,7 +205,7 @@ export default function InputAssetsEditor({ value, onSave, saving = false }: {
         </div>
         {audioPicker(contentAssetId, setContentAssetId, () => addAudio(contentAssetId, 'processing_content'), '从音频语料库选择待处理音频')}
         {assetsQuery.isError && <p className="text-xs text-rose-600">音频语料加载失败，请稍后重试。</p>}
-        {!assetsQuery.isLoading && !assetsQuery.isError && assets.length === 0 && <p className="text-xs text-slate-400">当前没有可选音频。可以先到左侧「语料库 → 音频语料库」添加素材。</p>}
+        {!assetsQuery.isLoading && !assetsQuery.isError && filteredAssets.length === 0 && <p className="text-xs text-slate-400">没有匹配的音频语料。可以先到左侧「语料库 → 音频语料库」添加素材。</p>}
         {contentItems.length > 0
           ? <div className="space-y-2">{renderAudioRows(contentItems, 'processing_content', true)}</div>
           : <div className="rounded-lg border border-dashed border-slate-300 bg-white/70 px-4 py-7 text-center text-sm text-slate-400">尚未添加待处理内容</div>}
