@@ -1081,7 +1081,7 @@ async def create_independent_tree(body: IndependentTreeIn, request: Request, db:
 async def rename_independent_tree(tree_id: str, body: IndependentTreeIn, request: Request, db: AsyncSession = Depends(get_db)):
     tree = (await db.execute(select(TestSuite).where(TestSuite.id == tree_id, TestSuite.source_format == INDEPENDENT_TREE_FORMAT, TestSuite.account_id == request.state.account_id))).scalar_one_or_none()
     if not tree:
-        raise HTTPException(status_code=404, detail="独立步骤树不存在")
+        raise HTTPException(status_code=404, detail="用例套件不存在")
     name = body.name.strip()
     if not name or len(name) > 120:
         raise HTTPException(status_code=422, detail="步骤树名称需为 1–120 个字符")
@@ -1121,7 +1121,7 @@ async def list_independent_tree_nodes(tree_id: str, request: Request, db: AsyncS
     return [_node_out(row) for row in rows]
 
 
-@router.post("/independent-trees/{tree_id}/nodes", response_model=NodeOut, status_code=201)
+@router.post("/{tree_id}/suite-tree-nodes", response_model=NodeOut, status_code=201)
 async def add_independent_tree_node(tree_id: str, body: NodeIn, request: Request, db: AsyncSession = Depends(get_db)):
     tree = await _require_independent_tree(tree_id, request, db)
     if body.parent_id:
@@ -1136,7 +1136,7 @@ async def add_independent_tree_node(tree_id: str, body: NodeIn, request: Request
     return _node_out(node)
 
 
-@router.put("/independent-trees/{tree_id}/nodes/{node_id}", response_model=NodeOut)
+@router.put("/{tree_id}/suite-tree-nodes/{node_id}", response_model=NodeOut)
 async def update_independent_tree_node(tree_id: str, node_id: str, body: NodePatch, request: Request, db: AsyncSession = Depends(get_db)):
     await _require_independent_tree(tree_id, request, db)
     node = await db.get(StepNode, node_id)
@@ -1150,7 +1150,7 @@ async def update_independent_tree_node(tree_id: str, node_id: str, body: NodePat
     return _node_out(node)
 
 
-@router.post("/independent-trees/{tree_id}/nodes/{node_id}/move", response_model=NodeOut)
+@router.post("/{tree_id}/suite-tree-nodes/{node_id}/move", response_model=NodeOut)
 async def move_independent_tree_node(tree_id: str, node_id: str, body: MoveIn, request: Request, db: AsyncSession = Depends(get_db)):
     await _require_independent_tree(tree_id, request, db)
     node = await db.get(StepNode, node_id)
@@ -1170,7 +1170,7 @@ async def move_independent_tree_node(tree_id: str, node_id: str, body: MoveIn, r
     return _node_out(node)
 
 
-@router.delete("/independent-trees/{tree_id}/nodes/{node_id}", status_code=204)
+@router.delete("/{tree_id}/suite-tree-nodes/{node_id}", status_code=204)
 async def delete_independent_tree_node(tree_id: str, node_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     await _require_independent_tree(tree_id, request, db)
     node = await db.get(StepNode, node_id)
