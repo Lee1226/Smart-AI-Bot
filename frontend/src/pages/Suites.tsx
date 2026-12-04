@@ -1,7 +1,7 @@
 import { useRef, useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
-import { fetchSuites, fetchProjects, createSuite, uploadSuite, deleteSuite, duplicateSuite, setSuiteTag, importSuite, getToken, type Suite } from '../lib/api'
+import { fetchSuites, fetchProjects, createSuite, createStepTreeSuite, uploadSuite, deleteSuite, duplicateSuite, setSuiteTag, importSuite, getToken, type Suite } from '../lib/api'
 import AISuiteImport from '../components/AISuiteImport'
 
 const DEFAULT_PAGE_SIZE = 20
@@ -53,12 +53,18 @@ export default function Suites() {
   const fileRef = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
   const [creating, setCreating] = useState(false)
+  const [creatingStepTree, setCreatingStepTree] = useState(false)
   const [name, setName] = useState('')
   const [appPackage, setAppPackage] = useState('')
   const [projectId, setProjectId] = useState('')
   const { data: projects = [] } = useQuery({ queryKey: ['projects'], queryFn: fetchProjects })
   const [newTag, setNewTag] = useState('')
   const [createError, setCreateError] = useState('')
+  const createStepTreeMut = useMutation({
+    mutationFn: () => createStepTreeSuite({ name: name.trim(), project_id: projectId, tag: newTag.trim() }),
+    onSuccess: suite => { qc.invalidateQueries({ queryKey: ['suites'] }); navigate(`/suites/${suite.id}/step-tree`) },
+    onError: (e: unknown) => setCreateError((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '创建步骤树套件失败，请重试。'),
+  })
   const [duplicateTarget, setDuplicateTarget] = useState<Suite | null>(null)
   const [duplicateName, setDuplicateName] = useState('')
   const createMut = useMutation({
@@ -110,7 +116,7 @@ export default function Suites() {
     onSuccess: suite => {
       qc.invalidateQueries({ queryKey: ['suites'] })
       setDuplicateTarget(null)
-      navigate(`/suites/${suite.id}`)
+      navigate(suite.source_format === 'independent_tree' ? `/suites/${suite.id}/step-tree` : `/suites/${suite.id}`)
     },
     onError: (e: unknown) => {
       const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(e)
@@ -146,7 +152,8 @@ export default function Suites() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_22px_rgba(31,75,135,0.04)]">
         <h1 className="text-xl font-bold">用例套件</h1>
         <div className="flex gap-2 flex-wrap">
-          <button className="rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-500/20 transition hover:-translate-y-0.5" onClick={() => { setCreating(true); setCreateError('') }}>+ 手动创建用例套件</button>
+          <button className="rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-500/20 transition hover:-translate-y-0.5" onClick={() => { setCreating(true); setCreatingStepTree(false); setCreateError('') }}>+ 创建用例套件</button>
+          <button className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100" onClick={() => { setCreatingStepTree(true); setCreating(false); setCreateError('') }}>+ 创建步骤树套件</button>
           <AISuiteImport />
           <input
             ref={fileRef}
@@ -179,8 +186,8 @@ export default function Suites() {
         </div>
       </div>
 
-      {creating && <form className="rounded-2xl border border-blue-100 bg-white p-5 shadow-[0_8px_28px_rgba(31,75,135,0.05)] space-y-3" onSubmit={e => { e.preventDefault(); if (name.trim()) createMut.mutate() }}>
-        <h2 className="text-lg font-semibold text-slate-900">手动创建用例套件</h2>
+      {(creating || creatingStepTree) && <form className="rounded-2xl border border-blue-100 bg-white p-5 shadow-[0_8px_28px_rgba(31,75,135,0.05)] space-y-3" onSubmit={e => { e.preventDefault(); if (name.trim()) (creatingStepTree ? createStepTreeMut : createMut).mutate() }}>
+        <h2 className="text-lg font-semibold text-slate-900">{creatingStepTree ? '创建步骤树套件' : '创建用例套件'}</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="text-sm">套件名称（必填）<input autoFocus required maxLength={120} value={name} onChange={e => setName(e.target.value)} className="mt-1 block w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-500/10" /></label>
           <label className="text-sm">所属项目（可选）<select value={projectId} onChange={e => setProjectId(e.target.value)} className="block w-full border rounded px-3 py-2 mt-1">
@@ -189,12 +196,12 @@ export default function Suites() {
           </select></label>
           <label className="text-sm">标签（可选）<input value={newTag} onChange={e => setNewTag(e.target.value)} className="block w-full border rounded px-3 py-2 mt-1" /></label>
         </div>
-        {!projectId && <label className="block text-sm mt-3">旧版 Android 包名（可选）<input value={appPackage} onChange={e => setAppPackage(e.target.value)} placeholder="com.example.app" className="mt-1 block w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-500/10" /></label>}
-        <p className="text-sm text-gray-500 mt-3">创建后进入套件详情，可手动添加用例步骤和预期结果。</p>
+        {!creatingStepTree && !projectId && <label className="block text-sm mt-3">旧版 Android 包名（可选）<input value={appPackage} onChange={e => setAppPackage(e.target.value)} placeholder="com.example.app" className="mt-1 block w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-500/10" /></label>}
+        <p className="text-sm text-gray-500 mt-3">{creatingStepTree ? '创建后直接进入原始多根节点步骤树编辑器，不创建测试用例，也不配置执行流程。' : '创建后进入套件详情，可管理测试用例、单根节点步骤树和执行流程。'}</p>
         {createError && <p role="alert" className="text-sm text-red-600 mt-2">{createError}</p>}
         <div className="flex gap-2 mt-3">
-          <button type="submit" disabled={!name.trim() || createMut.isPending} className="bg-primary text-white rounded px-4 py-2 text-sm disabled:opacity-50">{createMut.isPending ? '创建中…' : '创建并编辑'}</button>
-          <button type="button" disabled={createMut.isPending} onClick={() => setCreating(false)} className="border rounded px-4 py-2 text-sm">取消</button>
+          <button type="submit" disabled={!name.trim() || createMut.isPending || createStepTreeMut.isPending} className="bg-primary text-white rounded px-4 py-2 text-sm disabled:opacity-50">{createMut.isPending || createStepTreeMut.isPending ? '创建中…' : '创建并编辑'}</button>
+          <button type="button" disabled={createMut.isPending || createStepTreeMut.isPending} onClick={() => { setCreating(false); setCreatingStepTree(false) }} className="border rounded px-4 py-2 text-sm">取消</button>
         </div>
       </form>}
 
@@ -241,7 +248,7 @@ export default function Suites() {
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2">
                 <Link
-                  to={`/suites/${s.id}`}
+                  to={s.source_format === 'independent_tree' ? `/suites/${s.id}/step-tree` : `/suites/${s.id}`}
                   className="font-medium text-primary hover:underline truncate block"
                 >
                   {s.name}
@@ -254,7 +261,7 @@ export default function Suites() {
               </div>
             </div>
             <Link
-              to={`/suites/${s.id}`}
+              to={s.source_format === 'independent_tree' ? `/suites/${s.id}/step-tree` : `/suites/${s.id}`}
               className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-blue-700"
             >
               Run
