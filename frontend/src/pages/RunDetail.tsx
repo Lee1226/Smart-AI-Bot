@@ -283,6 +283,72 @@ export default function RunDetail() {
                 <p className="text-sm text-gray-700">{selected.reason}</p>
               </div>
 
+              {/* Business result snapshots — independent from Agent step logs and video evidence. */}
+              <section className="mb-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-800">业务结果 · AI 评分输入</h3>
+                  <span className={`rounded-full px-2 py-1 text-xs font-medium ${
+                    selected.result_capture_status === 'captured' ? 'bg-green-100 text-green-700'
+                      : selected.result_capture_status === 'failed' ? 'bg-amber-100 text-amber-800'
+                        : selected.result_capture_status === 'pending' ? 'bg-blue-50 text-blue-700'
+                          : 'bg-slate-100 text-slate-500'
+                  }`}>
+                    {selected.result_capture_status === 'captured' ? '采集成功'
+                      : selected.result_capture_status === 'failed' ? '采集失败'
+                        : selected.result_capture_status === 'pending' ? '等待采集'
+                          : '未配置自动采集'}
+                  </span>
+                </div>
+                <div className="grid gap-3">
+                  <div className="rounded-lg bg-slate-50 p-3">
+                    <div className="mb-1 text-[11px] font-semibold tracking-wide text-slate-500">INPUT · 测试输入</div>
+                    <div className="whitespace-pre-wrap break-words text-sm text-slate-800">
+                      {String(selected.input_snapshot?.content || '尚未配置本次测试输入')}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-slate-50 p-3">
+                    <div className="mb-1 text-[11px] font-semibold tracking-wide text-slate-500">EXPECTED OUTPUT · 预期结果</div>
+                    <div className="whitespace-pre-wrap break-words text-sm text-slate-800">
+                      {String(selected.expected_output_snapshot?.content || selected.target_expected || selected.expected || '未配置预期结果')}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-emerald-200 p-3">
+                    <div className="mb-2 text-[11px] font-semibold tracking-wide text-emerald-700">ACTUAL OUTPUT · 实际业务结果</div>
+                    {selected.actual_output_snapshot?.schema === 'translation_records' && Array.isArray(selected.actual_output_snapshot.records) ? (
+                      <div className="space-y-3">
+                        {selected.actual_output_snapshot.records.map((record, index) => (
+                          <div key={index} className="grid gap-2 md:grid-cols-2">
+                            <div className="rounded-md bg-slate-50 p-3">
+                              <div className="mb-1 text-xs text-slate-500">原文</div>
+                              <div className="whitespace-pre-wrap break-words text-sm text-slate-800">{record.original_text || '—'}</div>
+                            </div>
+                            <div className="rounded-md bg-slate-50 p-3">
+                              <div className="mb-1 text-xs text-slate-500">译文</div>
+                              <div className="whitespace-pre-wrap break-words text-sm text-slate-800">{record.translated_text || '—'}</div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : selected.actual_output_snapshot && Object.keys(selected.actual_output_snapshot).length > 0 ? (
+                      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-700">{JSON.stringify(selected.actual_output_snapshot, null, 2)}</pre>
+                    ) : (
+                      <p className="text-sm text-slate-400">尚未采集到实际业务结果。</p>
+                    )}
+                  </div>
+                </div>
+                {selected.result_capture_error && (
+                  <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    采集说明：{selected.result_capture_error}
+                  </div>
+                )}
+                {selected.result_capture_metadata && Object.keys(selected.result_capture_metadata).length > 0 && (
+                  <details className="mt-3 rounded-lg border border-slate-200 px-3 py-2">
+                    <summary className="cursor-pointer text-xs font-medium text-slate-600">采集证据与元数据</summary>
+                    <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-[11px] text-slate-500">{JSON.stringify(selected.result_capture_metadata, null, 2)}</pre>
+                  </details>
+                )}
+              </section>
+
               {/* Step timeline */}
               {steps.length === 0 ? (
                 <div className="text-xs text-gray-400 text-center py-6">
