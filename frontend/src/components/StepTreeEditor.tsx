@@ -242,11 +242,11 @@ function NodeRow({
                   disabled={delMut.isPending}
                   onClick={() => {
                     const message = depth === 0 && caseId
-                      ? t('清空此根节点及其全部子节点；如果这是唯一根节点，系统会自动重新创建根节点。', 'Clear this root and all descendants; if it is the only root, the system will recreate it.')
+                      ? t('删除此根节点及其全部子节点？步骤树将变为空，你可以之后重新创建根节点。', 'Delete this root and all descendants? The step tree will become empty, and you can create a new root later.')
                       : t('删除这个节点？普通节点的子节点会提升到其父节点。', 'Delete this node? Children will be lifted to its parent.')
                     if (confirm(message)) delMut.mutate()
                   }}>
-            {depth === 0 && caseId ? t('重置', 'Reset') : t('删除', 'Delete')}
+            {t('删除', 'Delete')}
           </button>
         </div>
       </div>
@@ -411,12 +411,14 @@ export default function StepTreeEditor({ suiteId, caseId, onRunNode, usage, onSh
                  onRunNode={onRunNode} collapsed={collapsed} onToggleCollapse={onToggleCollapse}
                  usage={usage} onShowUsage={onShowUsage} />
       ))}
-      {independentTree && (addingRoot
+      {(independentTree || tree.length === 0) && (addingRoot
         ? <AddNodeForm suiteId={suiteId} caseId={caseId} parentId={null} indentPx={16} onDone={() => setAddingRoot(false)} />
         : (
           <div className="flex border-t">
             <button className="flex-1 text-left px-4 py-2.5 text-sm text-primary hover:bg-primary-soft"
-                    onClick={() => setAddingRoot(true)}>+ {t('新增根节点', 'Add root node')}</button>
+                    onClick={() => setAddingRoot(true)}>
+              + {independentTree ? t('新增根节点', 'Add root node') : t('创建根节点', 'Create root node')}
+            </button>
           </div>
         ))}
     </div>
