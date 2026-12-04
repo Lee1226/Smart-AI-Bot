@@ -321,22 +321,7 @@ export default function RunDetail() {
                   </div>
                   <div className="rounded-lg border border-emerald-200 p-3">
                     <div className="mb-2 text-[11px] font-semibold tracking-wide text-emerald-700">ACTUAL OUTPUT · 实际业务结果</div>
-                    {selected.actual_output_snapshot?.schema === 'translation_records' && Array.isArray(selected.actual_output_snapshot.records) ? (
-                      <div className="space-y-3">
-                        {selected.actual_output_snapshot.records.map((record, index) => (
-                          <div key={index} className="grid gap-2 md:grid-cols-2">
-                            <div className="rounded-md bg-slate-50 p-3">
-                              <div className="mb-1 text-xs text-slate-500">原文</div>
-                              <div className="whitespace-pre-wrap break-words text-sm text-slate-800">{record.original_text || '—'}</div>
-                            </div>
-                            <div className="rounded-md bg-slate-50 p-3">
-                              <div className="mb-1 text-xs text-slate-500">译文</div>
-                              <div className="whitespace-pre-wrap break-words text-sm text-slate-800">{record.translated_text || '—'}</div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : selected.actual_output_snapshot && Object.keys(selected.actual_output_snapshot).length > 0 ? (
+                    {selected.actual_output_snapshot && Object.keys(selected.actual_output_snapshot).length > 0 ? (
                       <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-700">{JSON.stringify(selected.actual_output_snapshot, null, 2)}</pre>
                     ) : (
                       <p className="text-sm text-slate-400">尚未采集到实际业务结果。</p>
