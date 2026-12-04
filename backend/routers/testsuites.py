@@ -1114,7 +1114,7 @@ async def _require_independent_tree(tree_id: str, request: Request, db: AsyncSes
     return tree
 
 
-@router.get("/independent-trees/{tree_id}/nodes", response_model=List[NodeOut])
+@router.get("/{tree_id}/suite-tree-nodes", response_model=List[NodeOut])
 async def list_independent_tree_nodes(tree_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     await _require_independent_tree(tree_id, request, db)
     rows = (await db.execute(select(StepNode).where(StepNode.suite_id == tree_id, StepNode.test_case_id.is_(None)).order_by(StepNode.order))).scalars().all()
