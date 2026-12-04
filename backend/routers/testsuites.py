@@ -1177,7 +1177,10 @@ async def delete_independent_tree_node(tree_id: str, node_id: str, request: Requ
     if not node or node.suite_id != tree_id or node.test_case_id is not None:
         raise HTTPException(status_code=404, detail="节点不存在")
     descendants = await _descendant_ids(db, node_id, None)
-    await db.execute(delete(StepNode).where(StepNode.id.in_({node_id, *descendants})))
+    subtree_ids = {node_id, *descendants}
+    await db.execute(delete(StepNode).where(StepNode.ref_id.in_(subtree_ids)))
+    await db.execute(update(StepNode).where(StepNode.source_id.in_(subtree_ids)).values(source_id=None))
+    await db.execute(delete(StepNode).where(StepNode.id.in_(subtree_ids)))
     await db.commit()
 
 
@@ -1314,7 +1317,10 @@ async def delete_node(suite_id: str, case_id: str, node_id: str, db: AsyncSessio
         raise HTTPException(status_code=404, detail="Node not found")
     if node.parent_id is None:
         descendants = await _descendant_ids(db, node_id, case_id)
-        await db.execute(delete(StepNode).where(StepNode.id.in_({node_id, *descendants})))
+        subtree_ids = {node_id, *descendants}
+        await db.execute(delete(StepNode).where(StepNode.ref_id.in_(subtree_ids)))
+        await db.execute(update(StepNode).where(StepNode.source_id.in_(subtree_ids)).values(source_id=None))
+        await db.execute(delete(StepNode).where(StepNode.id.in_(subtree_ids)))
     else:
         await db.execute(update(StepNode).where(StepNode.parent_id == node_id, StepNode.test_case_id == case_id).values(parent_id=node.parent_id))
         await db.delete(node)
