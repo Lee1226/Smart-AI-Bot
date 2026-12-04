@@ -96,6 +96,7 @@ async def init_db():
             "expected_output_snapshot_json": "TEXT DEFAULT '{}'",
             "actual_output_snapshot_json": "TEXT DEFAULT '{}'",
             "result_capture_status": "VARCHAR DEFAULT 'not_configured'",
+            "result_capture_config_snapshot_json": "TEXT DEFAULT '{}'",
             "result_capture_error": "TEXT DEFAULT ''",
             "result_capture_metadata_json": "TEXT DEFAULT '{}'",
         })
