@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   fetchAudioCorpus, uploadAudioCorpus, updateAudioCorpus, deleteAudioCorpus,
@@ -38,7 +38,7 @@ export default function AudioCorpus() {
   })
   const corpus = corpusPage?.items ?? []
   const categories = corpusPage?.categories ?? []
-  const totalDuration = corpus.reduce((sum, item) => sum + item.duration_seconds, 0)
+  const totalDuration = corpusPage?.total_duration_seconds ?? 0
   const totalPages = corpusPage?.total_pages ?? 1
 
   const uploadMutation = useMutation({
@@ -118,9 +118,9 @@ export default function AudioCorpus() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4"><div className="text-xs text-slate-500">语料总数</div><div className="mt-2 text-2xl font-semibold text-slate-800">{corpus.length}<span className="ml-1 text-xs font-normal text-slate-400">条</span></div></div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4"><div className="text-xs text-slate-500">语料总数</div><div className="mt-2 text-2xl font-semibold text-slate-800">{corpusPage?.total ?? 0}<span className="ml-1 text-xs font-normal text-slate-400">条</span></div></div>
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4"><div className="text-xs text-slate-500">音频总时长</div><div className="mt-2 text-2xl font-semibold text-slate-800">{formatDuration(totalDuration)}</div></div>
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4"><div className="text-xs text-slate-500">已被引用</div><div className="mt-2 text-2xl font-semibold text-slate-800">{corpus.filter(item => item.usage_count > 0).length}<span className="ml-1 text-xs font-normal text-slate-400">条</span></div></div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4"><div className="text-xs text-slate-500">已被引用</div><div className="mt-2 text-2xl font-semibold text-slate-800">{corpusPage?.referenced_count ?? 0}<span className="ml-1 text-xs font-normal text-slate-400">条</span></div></div>
       </div>
 
       {uploading && <section className="rounded-2xl border border-blue-100 bg-white p-5 shadow-sm">
