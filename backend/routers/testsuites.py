@@ -494,9 +494,11 @@ async def duplicate_suite(
 
     async def clone_branch(node: StepNode, new_parent_id: Optional[str], new_order: int) -> Optional[str]:
         """Clone one node into the duplicate of its original owning test case."""
-        target_case_id = case_id_map.get(node.test_case_id or "")
-        if not target_case_id:
+        target_case_id = case_id_map.get(node.test_case_id or "") if node.test_case_id else None
+        if node.test_case_id and not target_case_id:
             raise HTTPException(status_code=409, detail="源步骤树节点缺少有效的测试用例归属，无法复制套件")
+        if not node.test_case_id and duplicate.source_format != INDEPENDENT_TREE_FORMAT:
+            raise HTTPException(status_code=409, detail="常规用例套件不能复制无测试用例归属的步骤树节点")
         if node.ref_id:
             reference_chain = expand_reference_chain(node.ref_id)
             if not reference_chain:
