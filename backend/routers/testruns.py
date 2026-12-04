@@ -165,6 +165,12 @@ class ResultOut(BaseModel):
     finished_at: Optional[str] = None
     is_starred: bool = False
     total_tokens: int = 0
+    input_snapshot: dict = Field(default_factory=dict)
+    expected_output_snapshot: dict = Field(default_factory=dict)
+    actual_output_snapshot: dict = Field(default_factory=dict)
+    result_capture_status: str = "not_configured"
+    result_capture_error: str = ""
+    result_capture_metadata: dict = Field(default_factory=dict)
 
 
 class StepOut(BaseModel):
@@ -974,6 +980,12 @@ async def get_results(run_id: str, db: AsyncSession = Depends(get_db)):
             started_at=r.started_at.isoformat() if r.started_at else None,
             finished_at=r.finished_at.isoformat() if r.finished_at else None,
             is_starred=r.is_starred or False, total_tokens=r.total_tokens or 0,
+            input_snapshot=json.loads(r.input_snapshot_json or "{}"),
+            expected_output_snapshot=json.loads(r.expected_output_snapshot_json or "{}"),
+            actual_output_snapshot=json.loads(r.actual_output_snapshot_json or "{}"),
+            result_capture_status=r.result_capture_status or "not_configured",
+            result_capture_error=r.result_capture_error or "",
+            result_capture_metadata=json.loads(r.result_capture_metadata_json or "{}"),
         ))
     return out
 
