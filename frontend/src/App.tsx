@@ -7,6 +7,7 @@ import { disconnectUsb } from './lib/browserUsb'
 import Devices from './pages/Devices'
 import Workbench from './pages/Workbench'
 import Suites from './pages/Suites'
+import IndependentStepTrees from './pages/IndependentStepTrees'
 import SuiteDetail from './pages/SuiteDetail'
 import Runs from './pages/Runs'
 import Recordings from './pages/Recordings'
@@ -45,7 +46,7 @@ const NAV_GROUPS: { label: { zh: string; en: string }; items: NavigationItem[] }
     { to: '/audio-corpus', label: { zh: '语料库', en: 'Corpus library' }, icon: '▤', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/audio-corpus'], children: [
       { to: '/audio-corpus', label: { zh: '音频语料库', en: 'Audio corpus' }, icon: '♫', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/audio-corpus'] },
     ] },
-    { to: '/suites', label: { zh: '用例中心', en: 'Cases' }, icon: '⚗', iconStyle: 'from-fuchsia-500 to-purple-600', paths: ['/suites', '/case-rating-config', '/library', '/automation', '/recorder', '/knowledge', '/execution-plans', '/apps'] },
+    { to: '/suites', label: { zh: '用例中心', en: 'Cases' }, icon: '⚗', iconStyle: 'from-fuchsia-500 to-purple-600', paths: ['/suites', '/independent-step-trees', '/case-rating-config', '/library', '/automation', '/recorder', '/knowledge', '/execution-plans', '/apps'] },
     { to: '/runs', label: { zh: '测试结果中心', en: 'Test results' }, icon: '▤', iconStyle: 'from-sky-400 to-blue-600', paths: ['/runs', '/recordings'], children: [
       { to: '/runs', label: { zh: '测试任务', en: 'Test tasks' }, icon: '▶', iconStyle: 'from-sky-400 to-blue-600', paths: ['/runs'] },
       { to: '/runs/compare', label: { zh: '结果对比', en: 'Result comparison' }, icon: '⇄', iconStyle: 'from-indigo-400 to-violet-600', paths: ['/runs/compare'] },
@@ -77,6 +78,7 @@ const PAGE_TABS = {
   ],
   cases: [
     { to: '/suites', zh: '用例套件', en: 'Suites' },
+    { to: '/independent-step-trees', zh: '独立步骤树', en: 'Independent step trees' },
     { to: '/case-rating-config', zh: 'AI 评分配置', en: 'AI rating configuration' },
     { to: '/library', zh: '步骤复用库', en: 'Reusable steps' },
     { to: '/automation', zh: 'Maestro 用例', en: 'Maestro cases' },
@@ -357,6 +359,7 @@ function AppLayout() {
               <Route path="/execution-plans" element={<PageTabs section="cases"><ExecutionPlanStudio /></PageTabs>} />
               <Route path="/apps" element={<PageTabs section="cases"><AppManagement /></PageTabs>} />
               <Route path="/suites" element={<PageTabs section="cases"><Suites /></PageTabs>} />
+              <Route path="/independent-step-trees" element={<PageTabs section="cases"><IndependentStepTrees /></PageTabs>} />
               <Route path="/case-rating-config" element={<PageTabs section="cases"><CaseRatingConfig /></PageTabs>} />
               <Route path="/suites/:suiteId" element={<PageTabs section="cases"><SuiteDetail /></PageTabs>} />
               <Route path="/library" element={<PageTabs section="cases"><Library /></PageTabs>} />
