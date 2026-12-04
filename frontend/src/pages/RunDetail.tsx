@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { fetchRun, fetchResults, fetchSteps, cancelRun, runTree, starResult, fetchDevices, TestResult, StepLog, getToken } from '../lib/api'
+import { fetchRun, fetchResults, fetchSteps, cancelRun, runTree, runIndependentTree, starResult, fetchDevices, TestResult, StepLog, getToken } from '../lib/api'
 import StepTreeResultView from '../components/StepTreeResultView'
 import LivePanel from '../components/LivePanel'
 import ScreenshotReplay from '../components/ScreenshotReplay'
@@ -94,17 +94,25 @@ export default function RunDetail() {
   })
 
   const rerunMut = useMutation({
-    mutationFn: () => runTree({
-      suite_id: run!.suite_id,
-      test_case_id: run!.test_case_id!,
-      device_id: run!.device_id,
-      provider: run!.provider,
-      model: run!.model,
-      // Preserve the exact repository model/connection when rerunning.
-      model_id: run!.model_id!,
-      max_steps: 20,
-      test_account_id: run!.test_account_id || undefined,
-    }),
+    mutationFn: () => run!.suite_source_format === 'independent_tree'
+      ? runIndependentTree({
+          tree_id: run!.suite_id,
+          device_id: run!.device_id,
+          model_id: run!.model_id!,
+          max_steps: 20,
+          test_account_id: run!.test_account_id || undefined,
+        })
+      : runTree({
+          suite_id: run!.suite_id,
+          test_case_id: run!.test_case_id!,
+          device_id: run!.device_id,
+          provider: run!.provider,
+          model: run!.model,
+          // Preserve the exact repository model/connection when rerunning.
+          model_id: run!.model_id!,
+          max_steps: 20,
+          test_account_id: run!.test_account_id || undefined,
+        }),
     onSuccess: (newRun) => {
       queryClient.invalidateQueries({ queryKey: ['runs'] })
       navigate(`/runs/${newRun.id}`)
@@ -174,8 +182,8 @@ export default function RunDetail() {
               <>
                 <button
                   className="ml-2 px-3 py-1 border border-gray-300 text-gray-700 text-xs rounded hover:bg-gray-100 disabled:opacity-50"
-                  disabled={rerunMut.isPending || !run.model_id || !run.test_case_id}
-                  title={!run.test_case_id ? '该历史任务没有测试用例归属，无法安全重跑' : !run.model_id ? '该历史任务没有保存模型仓库 ID，请从套件页面重新选择模型后运行' : '使用本次任务的模型和测试用例重新运行'}
+                  disabled={rerunMut.isPending || !run.model_id || (!run.test_case_id && run.suite_source_format !== 'independent_tree')}
+                  title={!run.model_id ? '该历史任务没有保存模型仓库 ID，无法安全重跑' : run.suite_source_format === 'independent_tree' ? '使用本次任务的模型重新执行独立步骤树' : !run.test_case_id ? '该历史任务没有测试用例归属，无法安全重跑' : '使用本次任务的模型和测试用例重新运行'}
                   onClick={() => rerunMut.mutate()}
                 >
                   {rerunMut.isPending ? 'Starting…' : '↩ Run Again'}
