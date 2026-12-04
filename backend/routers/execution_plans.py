@@ -18,6 +18,20 @@ from db.models import ExecutionPlan, TestCase, TestSuite, TestRun, TestResult
 router = APIRouter(prefix="/api/execution-plans", tags=["execution-plans"])
 
 
+def _case_input_snapshot(case: TestCase) -> dict:
+    try:
+        value = json.loads(case.input_config_json or "{}")
+        if isinstance(value, dict):
+            value.setdefault("version", 1)
+            value.setdefault("items", [])
+            value["source"] = "test_case.input_config"
+            return value
+    except (TypeError, ValueError):
+        pass
+    return {"version": 1, "items": [], "source": "test_case.input_config"}
+
+
+
 async def get_db():
     async with AsyncSessionLocal() as session:
         yield session
@@ -436,7 +450,7 @@ async def run_execution_plan(
         target_name=case.name or case.path or "执行计划",
         target_path=case.path or "执行计划", target_expected=plan_expected,
         status="pending", account_id=account_id,
-        input_snapshot_json=json.dumps({"type": "text", "content": "", "source": "not_configured"}, ensure_ascii=False),
+        input_snapshot_json=json.dumps(_case_input_snapshot(case), ensure_ascii=False),
         expected_output_snapshot_json=json.dumps({"type": "text", "content": plan_expected, "source": "test_case.expected" if plan_expected else "not_configured"}, ensure_ascii=False),
         result_capture_status="not_configured",
     ))
