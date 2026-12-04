@@ -83,6 +83,10 @@ async def validate_case_input_config(raw: str, account_id: str, db: AsyncSession
     if not isinstance(parsed, dict) or not isinstance(parsed.get("items", []), list):
         raise HTTPException(status_code=422, detail="输入素材配置格式不正确")
     config = parse_input_config(parsed)
+    instruction_text = config.get("instruction_text", "")
+    if not isinstance(instruction_text, str) or len(instruction_text) > 20000:
+        raise HTTPException(status_code=422, detail="文字指令必须是文本且不能超过 20000 个字符")
+    config["instruction_text"] = instruction_text
     ids = set()
     for index, item in enumerate(config["items"]):
         if not isinstance(item, dict):
