@@ -908,8 +908,16 @@ export interface AudioOutputDevice {
   channels: number
   default_sample_rate: number
 }
-export const fetchAudioCorpus = (q = '') =>
-  api.get<AudioCorpusItem[]>('/audio-corpus', { params: q ? { q } : {} }).then(r => r.data)
+export interface AudioCorpusPage {
+  items: AudioCorpusItem[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+  categories: string[]
+}
+export const fetchAudioCorpus = (params: { q?: string; category?: string; page?: number; page_size?: number } = {}) =>
+  api.get<AudioCorpusPage>('/audio-corpus', { params }).then(r => r.data)
 export const fetchAudioOutputDevices = () =>
   api.get<{ devices: AudioOutputDevice[] }>('/audio-corpus/output-devices').then(r => r.data.devices)
 export const uploadAudioCorpus = async (file: File, metadata: { name?: string; transcript?: string; expected_result?: string; category?: string; language?: string } = {}) => {
