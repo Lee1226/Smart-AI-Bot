@@ -102,6 +102,7 @@ class RunOut(BaseModel):
     suite_id: str
     test_case_id: str = ""
     suite_name: Optional[str] = None
+    suite_source_format: str = ""
     test_account_name: str = ""
     test_account_id: str = ""
     device_id: str
@@ -195,6 +196,7 @@ async def _run_out(run: TestRun, db: AsyncSession) -> RunOut:
         suite_id=run.suite_id,
         test_case_id=run.test_case_id or "",
         suite_name=suite.name if suite else None,
+        suite_source_format=suite.source_format if suite else "",
         test_account_name=run.test_account_name or "",
         test_account_id=run.test_account_id or "",
         device_id=run.device_id,
