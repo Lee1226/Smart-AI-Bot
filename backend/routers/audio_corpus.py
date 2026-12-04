@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth.access import require_account_id
 from core.audio_player import list_output_devices
 from db.audio_models import AudioCorpus
-from db.models import ExecutionPlan
+from db.models import ExecutionPlan, TestCase, TestSuite
+from core.corpus_refs import audio_corpus_ids
 from db.database import AsyncSessionLocal
 
 router = APIRouter(prefix="/api/audio-corpus", tags=["audio-corpus"])
@@ -106,6 +107,17 @@ async def list_audio_corpus(
                     corpus_id = str(turn.get("corpus_id") or "") if isinstance(turn, dict) else ""
                     if corpus_id:
                         usage[corpus_id] = usage.get(corpus_id, 0) + 1
+
+    # Count references from test-case input configurations as well as audio_play steps.
+    cases = (await db.execute(
+        select(TestCase.input_config_json)
+        .outerjoin(TestSuite, TestSuite.id == TestCase.suite_id)
+        .where((TestCase.account_id == account_id) | (TestSuite.account_id == account_id))
+    )).scalars().all()
+    for raw_config in cases:
+        for corpus_id in audio_corpus_ids(raw_config):
+            usage[corpus_id] = usage.get(corpus_id, 0) + 1
+
     return [_out(row, usage.get(row.id, 0)) for row in rows]
 
 
@@ -248,6 +260,20 @@ async def delete_audio_corpus(audio_id: str, request: Request, db: AsyncSession 
                 for turn in turns
             ):
                 raise HTTPException(status_code=409, detail="该音频语料仍被执行计划引用，请先从相关执行计划中移除后再删除")
+
+    # Prevent deleting assets selected as test-case inputs. Keep this check
+    # account-scoped and independent of execution-plan audio_play references.
+    case_configs = (await db.execute(
+        select(TestCase.input_config_json)
+        .outerjoin(TestSuite, TestSuite.id == TestCase.suite_id)
+        .where((TestCase.account_id == account_id) | (TestSuite.account_id == account_id))
+    )).scalars().all()
+    if any(audio_id in audio_corpus_ids(raw_config) for raw_config in case_configs):
+        raise HTTPException(
+            status_code=409,
+            detail="该音频语料仍被测试用例输入配置引用，请先从相关测试用例中移除后再删除",
+        )
+
     path = Path(item.storage_path)
     path.unlink(missing_ok=True)
     await db.delete(item)
