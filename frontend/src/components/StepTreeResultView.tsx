@@ -119,9 +119,9 @@ function FlatRow({
 }
 
 export default function StepTreeResultView({
-  suiteId, caseId, results, selectedId, onSelect, onStar,
+  suiteId, caseId, independentTree = false, results, selectedId, onSelect, onStar,
 }: {
-  suiteId: string; caseId: string; results: TestResult[]
+  suiteId: string; caseId: string; independentTree?: boolean; results: TestResult[]
   selectedId?: string; onSelect: (r: TestResult) => void; onStar: (id: string) => void
 }) {
   const t = useT()
