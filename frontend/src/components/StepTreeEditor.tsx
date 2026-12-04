@@ -230,7 +230,7 @@ function NodeRow({
             </button>
           )}
           <button className="px-2 py-0.5 text-xs border rounded hover:bg-gray-100" onClick={() => setAdding(true)}>+ {t('步骤', 'Step')}</button>
-          {!node.ref_id && <button className="px-2 py-0.5 text-xs border rounded hover:bg-gray-100" onClick={() => setReusing(true)}>{t('复用', 'Reuse')}</button>}
+          {caseId && !node.ref_id && <button className="px-2 py-0.5 text-xs border rounded hover:bg-gray-100" onClick={() => setReusing(true)}>{t('复用', 'Reuse')}</button>}
           {!node.ref_id && (
             <button className={`px-2 py-0.5 text-xs border rounded hover:bg-gray-100 ${showHistory ? 'bg-gray-100' : ''}`}
                     onClick={() => setShowHistory(v => !v)} title={t('查看 / 清理这个节点的历史运行记录（影响下次运行的记忆）', 'View / clean this node\'s run history (affects the next run\'s memory)')}>
@@ -368,6 +368,7 @@ export default function StepTreeEditor({ suiteId, caseId, onRunNode, usage, onSh
     retry: 1,  // fail fast instead of the default 3 retries if the route errors
   })
   const tree = useMemo(() => buildTree(nodes), [nodes])
+  const independentTree = !caseId
   const [addingRoot, setAddingRoot] = useState(false)
   const [reusingRoot, setReusingRoot] = useState(false)
   const [dragId, setDragId] = useState<string | null>(null)
@@ -404,19 +405,17 @@ export default function StepTreeEditor({ suiteId, caseId, onRunNode, usage, onSh
                  onRunNode={onRunNode} collapsed={collapsed} onToggleCollapse={onToggleCollapse}
                  usage={usage} onShowUsage={onShowUsage} />
       ))}
-      {reusingRoot && (
+      {independentTree && reusingRoot && (
         <ReusePicker suiteId={suiteId} caseId={caseId} parentId={null} indentPx={16} onDone={() => setReusingRoot(false)} />
       )}
-      {addingRoot
+      {independentTree && (addingRoot
         ? <AddNodeForm suiteId={suiteId} caseId={caseId} parentId={null} indentPx={16} onDone={() => setAddingRoot(false)} />
         : (
           <div className="flex border-t">
             <button className="flex-1 text-left px-4 py-2.5 text-sm text-primary hover:bg-primary-soft"
-                    onClick={() => setAddingRoot(true)}>+ {t('根步骤', 'Root step')}</button>
-            <button className="px-4 py-2.5 text-sm text-blue-600 hover:bg-blue-50 border-l"
-                    onClick={() => setReusingRoot(true)}>{t('从用例库复用', 'Reuse from case library')}</button>
+                    onClick={() => setAddingRoot(true)}>+ {t('新增根节点', 'Add root node')}</button>
           </div>
-        )}
+        ))}
     </div>
   )
 }
