@@ -332,20 +332,6 @@ async def update_suite(suite_id: str, body: SuitePatch, request: Request, db: As
     )
 
 
-@router.get("/independent-trees", response_model=List[IndependentTreeOut])
-async def list_independent_trees(request: Request, db: AsyncSession = Depends(get_db)):
-    stmt = select(TestSuite).where(TestSuite.source_format == INDEPENDENT_TREE_FORMAT)
-    if request.state.account_id:
-        stmt = stmt.where(TestSuite.account_id == request.state.account_id)
-    rows = (await db.execute(stmt.order_by(TestSuite.created_at.desc()))).scalars().all()
-    out = []
-    for tree in rows:
-        count = await db.scalar(select(func.count()).select_from(StepNode).where(
-            StepNode.suite_id == tree.id, StepNode.test_case_id.is_(None)
-        )) or 0
-        out.append(IndependentTreeOut(id=tree.id, name=tree.name, created_at=tree.created_at.isoformat(), node_count=count))
-    return out
-
 @router.get("/{suite_id}", response_model=SuiteOut)
 async def get_suite(suite_id: str, db: AsyncSession = Depends(get_db)):
     suite = await db.get(TestSuite, suite_id)
@@ -1064,48 +1050,6 @@ async def delete_case(suite_id: str, case_id: str, db: AsyncSession = Depends(ge
 class IndependentTreeIn(BaseModel):
     name: str
 
-
-@router.post("/independent-trees", response_model=IndependentTreeOut, status_code=201)
-async def create_independent_tree(body: IndependentTreeIn, request: Request, db: AsyncSession = Depends(get_db)):
-    name = body.name.strip()
-    if not name or len(name) > 120:
-        raise HTTPException(status_code=422, detail="步骤树名称需为 1–120 个字符")
-    tree = TestSuite(name=name, source_format=INDEPENDENT_TREE_FORMAT, account_id=request.state.account_id)
-    db.add(tree)
-    await db.commit()
-    await db.refresh(tree)
-    return IndependentTreeOut(id=tree.id, name=tree.name, created_at=tree.created_at.isoformat(), node_count=0)
-
-
-@router.patch("/independent-trees/{tree_id}", response_model=IndependentTreeOut)
-async def rename_independent_tree(tree_id: str, body: IndependentTreeIn, request: Request, db: AsyncSession = Depends(get_db)):
-    tree = (await db.execute(select(TestSuite).where(TestSuite.id == tree_id, TestSuite.account_id == request.state.account_id))).scalar_one_or_none()
-    if not tree:
-        raise HTTPException(status_code=404, detail="用例套件不存在")
-    name = body.name.strip()
-    if not name or len(name) > 120:
-        raise HTTPException(status_code=422, detail="步骤树名称需为 1–120 个字符")
-    tree.name = name
-    await db.commit()
-    count = await db.scalar(select(func.count()).select_from(StepNode).where(StepNode.suite_id == tree.id, StepNode.test_case_id.is_(None))) or 0
-    return IndependentTreeOut(id=tree.id, name=tree.name, created_at=tree.created_at.isoformat(), node_count=count)
-
-
-@router.delete("/independent-trees/{tree_id}", status_code=204)
-async def delete_independent_tree(tree_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    tree = await _require_suite_tree_owner(tree_id, request, db)
-    run_count = await db.scalar(select(func.count()).select_from(TestRun).where(TestRun.suite_id == tree_id)) or 0
-    if run_count:
-        raise HTTPException(status_code=409, detail="该步骤树已有执行记录，为保留历史记录暂不支持删除")
-    node_ids = (await db.execute(select(StepNode.id).where(
-        StepNode.suite_id == tree_id, StepNode.test_case_id.is_(None)
-    ))).scalars().all()
-    if node_ids:
-        await db.execute(delete(StepNode).where(StepNode.ref_id.in_(node_ids)))
-        await db.execute(update(StepNode).where(StepNode.source_id.in_(node_ids)).values(source_id=None))
-        await db.execute(delete(StepNode).where(StepNode.id.in_(node_ids)))
-    await db.delete(tree)
-    await db.commit()
 
 async def _require_suite_tree_owner(tree_id: str, request: Request, db: AsyncSession):
     tree = (await db.execute(select(TestSuite).where(TestSuite.id == tree_id, TestSuite.account_id == request.state.account_id))).scalar_one_or_none()
