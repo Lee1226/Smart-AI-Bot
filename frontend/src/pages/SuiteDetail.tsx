@@ -342,7 +342,7 @@ export default function SuiteDetail() {
             </section>
           }
           {selectedCase && (configView === 'overview' ? (
-            <div className="grid gap-4 md:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <button type="button" onClick={() => setConfigView('tree')} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md">
                 <div className="mb-3 flex items-center justify-between">
                   <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">⑂</span>
