@@ -915,6 +915,8 @@ export interface AudioCorpusPage {
   page_size: number
   total_pages: number
   categories: string[]
+  total_duration_seconds: number
+  referenced_count: number
 }
 export const fetchAudioCorpus = (params: { q?: string; category?: string; page?: number; page_size?: number } = {}) =>
   api.get<AudioCorpusPage>('/audio-corpus', { params }).then(r => r.data)
