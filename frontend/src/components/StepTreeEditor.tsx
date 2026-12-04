@@ -240,7 +240,7 @@ function NodeRow({
           {!node.ref_id && <button className="px-2 py-0.5 text-xs border rounded hover:bg-gray-100" onClick={() => setEditing(true)}>{t('编辑', 'Edit')}</button>}
           <button className="px-2 py-0.5 text-xs border border-red-200 text-red-600 rounded hover:bg-red-50 disabled:opacity-50"
                   disabled={delMut.isPending}
-                  onClick={() => { if (confirm(t('删除这个节点？子节点会上提到它的父节点。', 'Delete this node? Child nodes will be lifted up to its parent.'))) delMut.mutate() }}>
+                  onClick={() => { if (confirm(t('删除这个节点？删除根节点会同时清除整棵树，普通节点的子节点会提升到其父节点。', 'Delete this node? Deleting a root clears its tree; children of other nodes are lifted to the parent.'))) delMut.mutate() }}>
             {t('删除', 'Delete')}
           </button>
         </div>
@@ -362,12 +362,14 @@ export default function StepTreeEditor({ suiteId, caseId, onRunNode, usage, onSh
   onShowUsage?: (nodeId: string) => void
 }) {
   const t = useT()
+  const qc = useQueryClient()
   const { data: nodes = [], isLoading } = useQuery({
     queryKey: ['nodes', suiteId, caseId],
     queryFn: () => fetchNodes(suiteId, caseId),
     retry: 1,  // fail fast instead of the default 3 retries if the route errors
   })
   const tree = useMemo(() => buildTree(nodes), [nodes])
+  useEffect(() => { if (!caseId) qc.invalidateQueries({ queryKey: ['independent-step-trees'] }) }, [nodes.length, caseId, qc])
   const independentTree = !caseId
   const [addingRoot, setAddingRoot] = useState(false)
   const [reusingRoot, setReusingRoot] = useState(false)
