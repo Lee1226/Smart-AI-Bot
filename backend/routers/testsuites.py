@@ -65,6 +65,7 @@ class CaseOut(BaseModel):
     name: str
     path: str
     expected: str
+    input_config_json: str = '{"version":1,"items":[]}'
     parameters: str = ""
     # JSON list of {action, expected}; empty when the case is legacy single-expected.
     checkpoints: str = ""
@@ -79,6 +80,7 @@ class CaseIn(BaseModel):
     name: Optional[str] = None
     path: str
     expected: str = ""
+    input_config_json: str = '{"version":1,"items":[]}'
     parameters: str = ""  # JSON array: [{"key": "val"}, ...]
     checkpoints: str = ""  # JSON array: [{"action": "...", "expected": "..."}, ...]
     # repetitive task (quiz/bulk) — skips the L4 stuck backstop. None = leave
@@ -436,6 +438,7 @@ async def duplicate_suite(
             name=case.name or case.path or case.expected,
             path=case.path,
             expected=case.expected or "",
+            input_config_json=case.input_config_json or '{"version":1,"items":[]} ',
             order=case.order,
             parameters=case.parameters or "",
             checkpoints=case.checkpoints or "",
@@ -694,6 +697,7 @@ async def export_suite(suite_id: str, db: AsyncSession = Depends(get_db)):
             {
                 "name": c.name or c.path or c.expected,
                 "path": c.path, "expected": c.expected,
+                "input_config_json": c.input_config_json or '{"version":1,"items":[]} ',
                 "parameters": c.parameters or "", "checkpoints": c.checkpoints or "",
                 "loop_task": c.loop_task, "replay_steps": c.replay_steps or "",
                 "recorder_events": c.recorder_events or "",
@@ -998,6 +1002,7 @@ async def add_case(suite_id: str, body: CaseIn, db: AsyncSession = Depends(get_d
     return CaseOut(
         id=case.id, order=case.order, name=case.name or case.path or case.expected,
         path=case.path, expected=case.expected,
+        input_config_json=case.input_config_json or '{"version":1,"items":[]} ',
         parameters=case.parameters or "", checkpoints=case.checkpoints or "",
         loop_task=case.loop_task,
     )
@@ -1014,6 +1019,7 @@ async def update_case(
         case.name = body.name.strip()
     case.path = body.path
     case.expected = body.expected
+    case.input_config_json = body.input_config_json or '{"version":1,"items":[]} '
     case.parameters = body.parameters
     case.checkpoints = body.checkpoints or ""
     if body.loop_task is not None:
@@ -1022,6 +1028,7 @@ async def update_case(
     return CaseOut(
         id=case.id, order=case.order, name=case.name or case.path or case.expected,
         path=case.path, expected=case.expected,
+        input_config_json=case.input_config_json or '{"version":1,"items":[]} ',
         parameters=case.parameters or "", checkpoints=case.checkpoints or "",
         loop_task=case.loop_task,
     )
@@ -1053,6 +1060,7 @@ async def rename_case(
     return CaseOut(
         id=case.id, order=case.order, name=case.name,
         path=case.path, expected=case.expected,
+        input_config_json=case.input_config_json or '{"version":1,"items":[]} ',
         parameters=case.parameters or "", checkpoints=case.checkpoints or "",
         loop_task=case.loop_task,
     )
