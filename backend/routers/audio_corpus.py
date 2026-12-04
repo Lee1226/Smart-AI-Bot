@@ -11,7 +11,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth.access import require_account_id
@@ -72,22 +72,59 @@ def _account_storage_dir(account_id: str) -> Path:
     return AUDIO_ROOT / account_key
 
 
-@router.get("", response_model=list[AudioCorpusOut])
+class AudioCorpusPage(BaseModel):
+    items: list[AudioCorpusOut]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    categories: list[str]
+
+
+@router.get("", response_model=AudioCorpusPage)
 async def list_audio_corpus(
     request: Request,
     q: str = "",
+    category: str = "",
+    page: int = 1,
+    page_size: int = 20,
     db: AsyncSession = Depends(get_db),
 ):
     account_id = require_account_id(request)
-    statement = select(AudioCorpus).where(AudioCorpus.account_id == account_id)
-    if q.strip():
-        keyword = f"%{q.strip()}%"
-        statement = statement.where(
-            (AudioCorpus.name.ilike(keyword))
-            | (AudioCorpus.original_filename.ilike(keyword))
-            | (AudioCorpus.transcript.ilike(keyword))
+    page = max(1, page)
+    page_size = min(100, max(1, page_size))
+    base = select(AudioCorpus).where(AudioCorpus.account_id == account_id)
+    keyword_text = q.strip()
+    if keyword_text:
+        keyword = f"%{keyword_text}%"
+        base = base.where(
+            AudioCorpus.name.ilike(keyword)
+            | AudioCorpus.original_filename.ilike(keyword)
+            | AudioCorpus.transcript.ilike(keyword)
+            | AudioCorpus.expected_result.ilike(keyword)
         )
-    rows = (await db.execute(statement.order_by(AudioCorpus.created_at.desc()))).scalars().all()
+    category_text = category.strip()
+    if category_text and category_text != "all":
+        base = base.where(AudioCorpus.category == category_text)
+
+    total = int((await db.execute(
+        select(func.count()).select_from(base.subquery())
+    )).scalar_one())
+    category_rows = (await db.execute(
+        select(AudioCorpus.category)
+        .where(AudioCorpus.account_id == account_id)
+        .distinct()
+        .order_by(AudioCorpus.category.asc())
+    )).scalars().all()
+    categories = sorted({(value or "general") for value in category_rows})
+    rows = (await db.execute(
+        base.order_by(AudioCorpus.created_at.desc(), AudioCorpus.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )).scalars().all()
+
+    # Count references across plans and test-case input configurations. The
+    # count is a reference count, not merely the number of plans containing it.
     plans = (await db.execute(select(ExecutionPlan.steps_json).where(
         ExecutionPlan.account_id == account_id
     ))).scalars().all()
@@ -108,7 +145,6 @@ async def list_audio_corpus(
                     if corpus_id:
                         usage[corpus_id] = usage.get(corpus_id, 0) + 1
 
-    # Count references from test-case input configurations as well as audio_play steps.
     cases = (await db.execute(
         select(TestCase.input_config_json)
         .outerjoin(TestSuite, TestSuite.id == TestCase.suite_id)
@@ -118,8 +154,14 @@ async def list_audio_corpus(
         for corpus_id in audio_corpus_ids(raw_config):
             usage[corpus_id] = usage.get(corpus_id, 0) + 1
 
-    return [_out(row, usage.get(row.id, 0)) for row in rows]
-
+    return AudioCorpusPage(
+        items=[_out(row, usage.get(row.id, 0)) for row in rows],
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=max(1, (total + page_size - 1) // page_size),
+        categories=categories,
+    )
 
 @router.get("/output-devices")
 async def audio_output_devices(request: Request):
