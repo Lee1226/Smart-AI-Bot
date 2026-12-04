@@ -12,6 +12,7 @@ def _uuid() -> str:
 
 QUICK_SUITE_FORMAT = "quick"
 QUICK_SUITE_PREFIX = "快速任务:"
+INDEPENDENT_TREE_FORMAT = "independent_tree"
 
 
 class Device(Base):
@@ -138,10 +139,9 @@ class TestCase(Base):
 
 
 class StepNode(Base):
-    """A node in one test case's step-tree forest and an independently executable target.
+    """A node in a test case's single-root tree or an independent multi-root tree.
 
-    A test case may contain multiple roots. Executing a node runs its root-to-target
-    path, while the result belongs only to the selected target node.
+    Independent trees use a hidden owning suite and keep test_case_id NULL.
     """
     __tablename__ = "step_nodes"
 
