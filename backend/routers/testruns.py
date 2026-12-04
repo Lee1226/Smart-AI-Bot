@@ -36,28 +36,13 @@ router = APIRouter(prefix="/api/runs", tags=["runs"])
 
 
 def _initial_result_snapshots(case: TestCase) -> dict:
-    """Freeze configured evaluation input/expectation when a run is created."""
-    try:
-        config = json.loads(case.result_capture_config_json or "{}")
-    except (TypeError, ValueError):
-        config = {}
-    input_type = config.get("input_type", "text")
-    input_content = config.get("input_content", "")
-    expected_type = config.get("expected_output_type", "text")
-    expected_content = config.get("expected_output_content") or case.expected or ""
+    """Freeze the test-case expectation; task input is supplied by the test scenario."""
+    expected = case.expected or ""
     return {
-        "input_snapshot_json": json.dumps({
-            "type": input_type, "content": input_content,
-            "source": "result_capture_config" if input_content else "not_configured",
-        }, ensure_ascii=False),
-        "expected_output_snapshot_json": json.dumps({
-            "type": expected_type, "content": expected_content,
-            "source": "result_capture_config" if config.get("expected_output_content") else "test_case.expected",
-        }, ensure_ascii=False),
-        "result_capture_config_snapshot_json": json.dumps(config, ensure_ascii=False),
-        "result_capture_status": "pending" if config.get("enabled") else "not_configured",
+        "input_snapshot_json": json.dumps({"type": "text", "content": "", "source": "not_configured"}, ensure_ascii=False),
+        "expected_output_snapshot_json": json.dumps({"type": "text", "content": expected, "source": "test_case.expected" if expected else "not_configured"}, ensure_ascii=False),
+        "result_capture_status": "not_configured",
     }
-
 
 async def _selected_provider_model(db: AsyncSession, account_id: str, model_id: str) -> tuple[str, str]:
     """Resolve the selected repository model; client-supplied labels are never trusted."""
