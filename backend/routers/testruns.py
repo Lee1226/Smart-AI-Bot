@@ -453,7 +453,7 @@ class IndependentTreeRunRequest(BaseModel):
     webhook_url: str = ""
 
 
-@router.post("/independent-tree", response_model=RunOut, status_code=201)
+@router.post("/suite-tree", response_model=RunOut, status_code=201)
 async def create_independent_tree_run(req: IndependentTreeRunRequest, request: Request, db: AsyncSession = Depends(get_db)):
     await require_device(request, db, req.device_id)
     tree = await require_suite(request, db, req.tree_id)
@@ -480,7 +480,7 @@ class IndependentTreeNodeRunRequest(IndependentTreeRunRequest):
     node_id: str
 
 
-@router.post("/independent-tree/node", response_model=RunOut, status_code=201)
+@router.post("/suite-tree/node", response_model=RunOut, status_code=201)
 async def create_independent_tree_node_run(req: IndependentTreeNodeRunRequest, request: Request, db: AsyncSession = Depends(get_db)):
     """Run the root-to-node chain inside an independent step tree."""
     await require_device(request, db, req.device_id)
