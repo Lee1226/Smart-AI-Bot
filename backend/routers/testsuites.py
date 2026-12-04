@@ -1209,12 +1209,6 @@ async def list_nodes(suite_id: str, case_id: str, request: Request, db: AsyncSes
             StepNode.suite_id == suite_id, StepNode.test_case_id == case.id
         ).order_by(StepNode.order)
     )).scalars().all()
-    if not rows:
-        root = StepNode(suite_id=suite_id, test_case_id=case.id, parent_id=None, action=(case.name or case.path or "测试用例"), expected="", order=0, account_id=case.account_id)
-        db.add(root)
-        await db.commit()
-        await db.refresh(root)
-        rows = [root]
     ref_paths: dict = {}
     if any(row.ref_id for row in rows):
         all_rows = (await db.execute(
