@@ -777,6 +777,7 @@ async def confirm_organized_suite(body: ImportDraft, request: Request, db: Async
                                "organized_case": case.model_dump(), "model": body.model}, ensure_ascii=False)
         case_row = TestCase(suite_id=suite.id, name=case.title, path=case.title,
                             expected=expected(case.steps[-1]), order=order,
+                            input_config_json='{"version":1,"items":[]}',
                             checkpoints=json.dumps([{"action": s.action, "expected": expected(s)} for s in case.steps], ensure_ascii=False),
                             parameters=metadata, account_id=request.state.account_id)
         db.add(case_row)
@@ -866,6 +867,7 @@ async def import_suite(body: ImportSuiteBody, request: Request, db: AsyncSession
             name=c.get("name") or c.get("path") or c.get("expected", ""),
             path=c.get("path", ""),
             expected=c.get("expected", ""),
+            input_config_json=c.get("input_config_json") or '{"version":1,"items":[]}',
             order=int(c.get("order", 0) or 0),
             parameters=c.get("parameters", ""),
             checkpoints=c.get("checkpoints", ""),
@@ -888,6 +890,7 @@ async def import_suite(body: ImportSuiteBody, request: Request, db: AsyncSession
         imported_case = TestCase(
             suite_id=suite.id, name="导入步骤树用例", path="导入步骤树用例",
             expected="", order=(max((case.order for case in imported_cases), default=-1) + 1),
+            input_config_json='{"version":1,"items":[]}',
             account_id=request.state.account_id,
         )
         db.add(imported_case)
@@ -991,6 +994,7 @@ async def add_case(suite_id: str, body: CaseIn, db: AsyncSession = Depends(get_d
     case = TestCase(
         suite_id=suite_id, name=(body.name or body.path or body.expected).strip(),
         path=body.path, expected=body.expected,
+        input_config_json=body.input_config_json or '{"version":1,"items":[]}',
         order=max_order + 1, parameters=body.parameters,
         checkpoints=body.checkpoints or "",
         loop_task=bool(body.loop_task),
