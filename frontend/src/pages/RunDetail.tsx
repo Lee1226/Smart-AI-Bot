@@ -151,8 +151,8 @@ export default function RunDetail() {
 
   return (
     <div>
-      <button className="text-sm text-primary hover:underline mb-4 block" onClick={() => navigate(run?.suite_source_format === 'independent_tree' ? '/independent-step-trees' : '/suites')}>
-        {run?.suite_source_format === 'independent_tree' ? '← 返回独立步骤树' : '← 返回用例套件'}
+      <button className="text-sm text-primary hover:underline mb-4 block" onClick={() => navigate(run?.suite_source_format === 'independent_tree' && run.suite_id ? `/suites/${run.suite_id}/step-tree` : '/suites')}>
+        {run?.suite_source_format === 'independent_tree' ? '← 返回步骤树套件' : '← 返回用例套件'}
       </button>
 
       {run && (
