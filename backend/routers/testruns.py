@@ -36,10 +36,19 @@ router = APIRouter(prefix="/api/runs", tags=["runs"])
 
 
 def _initial_result_snapshots(case: TestCase) -> dict:
-    """Freeze the test-case expectation; task input is supplied by the test scenario."""
+    """Freeze configured multimodal inputs and the expected output for this run."""
     expected = case.expected or ""
+    try:
+        input_config = json.loads(case.input_config_json or "{}")
+        if not isinstance(input_config, dict):
+            input_config = {"version": 1, "items": []}
+    except (TypeError, ValueError):
+        input_config = {"version": 1, "items": []}
+    input_config.setdefault("version", 1)
+    input_config.setdefault("items", [])
+    input_config["source"] = "test_case.input_config"
     return {
-        "input_snapshot_json": json.dumps({"type": "text", "content": "", "source": "not_configured"}, ensure_ascii=False),
+        "input_snapshot_json": json.dumps(input_config, ensure_ascii=False),
         "expected_output_snapshot_json": json.dumps({"type": "text", "content": expected, "source": "test_case.expected" if expected else "not_configured"}, ensure_ascii=False),
         "result_capture_status": "not_configured",
     }
