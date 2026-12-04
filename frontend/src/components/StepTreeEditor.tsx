@@ -367,7 +367,6 @@ export default function StepTreeEditor({ suiteId, caseId, onRunNode, usage, onSh
   onShowUsage?: (nodeId: string) => void
 }) {
   const t = useT()
-  const qc = useQueryClient()
   const { data: nodes = [], isLoading } = useQuery({
     queryKey: ['nodes', suiteId, caseId],
     queryFn: () => fetchNodes(suiteId, caseId),
