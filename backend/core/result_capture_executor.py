@@ -198,11 +198,19 @@ async def capture_business_result(device, config: dict, baseline: dict | None = 
             if not baseline:
                 raise ValueError("缺少执行前基线，无法安全地区分历史翻译记录和本次新增记录")
             baseline_state = baseline.get("raw") or {}
-            baseline_phone = baseline_state.get("phone") or {}
-            current_phone = raw_state.get("phone") or {}
-            same_page = (
-                baseline_phone.get("packageName") == current_phone.get("packageName")
-                and baseline_phone.get("activityName") == current_phone.get("activityName")
+            # Portal state uses "phone_state" (not "phone"); require complete
+            # identity data so missing metadata can never make two pages appear equal.
+            baseline_phone = baseline_state.get("phone_state") or {}
+            current_phone = raw_state.get("phone_state") or {}
+            baseline_package = str(baseline_phone.get("packageName") or "").strip()
+            current_package = str(current_phone.get("packageName") or "").strip()
+            baseline_activity = str(baseline_phone.get("activityName") or "").strip()
+            current_activity = str(current_phone.get("activityName") or "").strip()
+            same_page = bool(
+                baseline_package and current_package
+                and baseline_activity and current_activity
+                and baseline_package == current_package
+                and baseline_activity == current_activity
             )
             if not same_page:
                 raise ValueError(
@@ -260,8 +268,8 @@ async def capture_business_result(device, config: dict, baseline: dict | None = 
             "strategy": strategy,
             "result_kind": kind,
             "target_description": config.get("target_description", ""),
-            "app_package": (raw_state.get("phone") or {}).get("packageName", "") if isinstance(raw_state, dict) else "",
-            "activity": (raw_state.get("phone") or {}).get("activityName", "") if isinstance(raw_state, dict) else "",
+            "app_package": (raw_state.get("phone_state") or {}).get("packageName", "") if isinstance(raw_state, dict) else "",
+            "activity": (raw_state.get("phone_state") or {}).get("activityName", "") if isinstance(raw_state, dict) else "",
             "baseline_available": baseline is not None,
             "baseline_snapshot": baseline,
             "stability_checks": checks,
