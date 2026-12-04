@@ -374,7 +374,6 @@ export default function StepTreeEditor({ suiteId, caseId, onRunNode, usage, onSh
     retry: 1,  // fail fast instead of the default 3 retries if the route errors
   })
   const tree = useMemo(() => buildTree(nodes), [nodes])
-  useEffect(() => { if (!caseId) qc.invalidateQueries({ queryKey: ['independent-step-trees'] }) }, [nodes.length, caseId, qc])
   const independentTree = !caseId
   const [addingRoot, setAddingRoot] = useState(false)
   const [dragId, setDragId] = useState<string | null>(null)
