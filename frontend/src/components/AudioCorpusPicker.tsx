@@ -95,7 +95,7 @@ export default function AudioCorpusPicker({
       </div>
 
       {visibleTurns.map((turn, index) => {
-        const selected = corpus.find(item => item.id === turn.corpus_id)
+        const selected = corpus.find(item => item.id === turn.corpus_id) ?? knownCorpus[turn.corpus_id]
         return (
           <div key={index} className="rounded-lg border border-slate-200 bg-white p-3">
             <div className="mb-2 flex items-center justify-between">
@@ -159,7 +159,7 @@ export default function AudioCorpusPicker({
         </label>
       </div>
       {corpusQuery.isError && <p className="text-[11px] text-red-600">音频语料库加载失败，请刷新后重试。</p>}
-      {corpus.length === 0 && !corpusQuery.isLoading && <p className="text-[11px] text-amber-700">当前语料库为空，请先上传音频文件。</p>}
+      {corpus.length === 0 && !corpusQuery.isLoading && <p className="text-[11px] text-amber-700">{(corpusQuery.data?.total ?? 0) > 0 ? '没有找到匹配的音频语料，请调整搜索条件。' : '当前语料库为空，请先上传音频文件。'}</p>}
     </div>
   )
 }
