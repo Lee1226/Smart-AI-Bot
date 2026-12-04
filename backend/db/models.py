@@ -134,8 +134,6 @@ class TestCase(Base):
     recorder_events: Mapped[str] = mapped_column(Text, default="")
     # Optional actions executed before/after a saved execution plan.
     lifecycle_actions_json: Mapped[str] = mapped_column(Text, default="{}")
-    # Optional post-execution business-result capture configuration, shared by AI and plan runs.
-    result_capture_config_json: Mapped[str] = mapped_column(Text, default="{}")
 
     suite: Mapped["TestSuite"] = relationship(back_populates="cases")
 
@@ -217,7 +215,6 @@ class TestResult(Base):
     expected_output_snapshot_json: Mapped[str] = mapped_column(Text, default="{}")
     actual_output_snapshot_json: Mapped[str] = mapped_column(Text, default="{}")
     result_capture_status: Mapped[str] = mapped_column(String(20), default="not_configured")
-    result_capture_config_snapshot_json: Mapped[str] = mapped_column(Text, default="{}")
     result_capture_error: Mapped[str] = mapped_column(Text, default="")
     result_capture_metadata_json: Mapped[str] = mapped_column(Text, default="{}")
     status: Mapped[str] = mapped_column(String, default="pending")  # pending/pass/fail/error/skip
