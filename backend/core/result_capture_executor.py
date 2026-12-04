@@ -177,14 +177,21 @@ async def capture_business_result(device, config: dict, baseline: dict | None = 
         raise RuntimeError("未能获取设备 UI Tree")
 
     fields = [item if isinstance(item, dict) else {} for item in (config.get("fields") or [])]
-    extracted = _extract_fields(snapshot.get("raw"), fields)
+    raw_state = snapshot.get("raw") or {}
+    ui_tree = raw_state.get("a11y_tree", raw_state) if isinstance(raw_state, dict) else raw_state
+    extracted = _extract_fields(ui_tree, fields)
     kind = config.get("result_kind", "text")
     if kind == "translation_records":
         records = _translation_records(extracted)
         # Exclude exact records that were already present before this run.
         if config.get("record_identity", "new_since_baseline") == "new_since_baseline" and baseline:
             try:
-                baseline_fields = _extract_fields(baseline.get("raw"), fields)
+                baseline_state = baseline.get("raw") or {}
+                baseline_tree = (
+                    baseline_state.get("a11y_tree", baseline_state)
+                    if isinstance(baseline_state, dict) else baseline_state
+                )
+                baseline_fields = _extract_fields(baseline_tree, fields)
                 baseline_records = _translation_records(baseline_fields)
                 baseline_counts = Counter(
                     (item["original_text"], item["translated_text"]) for item in baseline_records
@@ -228,6 +235,8 @@ async def capture_business_result(device, config: dict, baseline: dict | None = 
             "strategy": strategy,
             "result_kind": kind,
             "target_description": config.get("target_description", ""),
+            "app_package": (raw_state.get("phone") or {}).get("packageName", "") if isinstance(raw_state, dict) else "",
+            "activity": (raw_state.get("phone") or {}).get("activityName", "") if isinstance(raw_state, dict) else "",
             "baseline_available": baseline is not None,
             "baseline_snapshot": baseline,
             "stability_checks": checks,
