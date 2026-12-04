@@ -34,6 +34,7 @@ type Preview = {
   indicators_preview: Array<{ scenario_code: string; scenario_name: string; function_name: string; level_code: string; name: string; dimension_count: number; weight_total: number }>
 }
 const PAGE_SIZE = 20
+const PAGE_SIZE_OPTIONS = [10, 20, 50]
 
 function validateGradeBands(grades: any[]): string {
   if (!grades.length) return '至少需要配置一个评分等级'
@@ -75,6 +76,7 @@ export default function AIRatingCenter() {
   const [message, setMessage] = useState('')
   const [selectedContentId, setSelectedContentId] = useState('')
   const [ruleSetPage, setRuleSetPage] = useState(1)
+  const [ruleSetPageSize, setRuleSetPageSize] = useState(PAGE_SIZE)
   const [ruleSetSearch, setRuleSetSearch] = useState('')
   const [debouncedRuleSetSearch, setDebouncedRuleSetSearch] = useState('')
   const [ruleSetStatus, setRuleSetStatus] = useState('')
@@ -91,17 +93,19 @@ export default function AIRatingCenter() {
   const [functionSearch, setFunctionSearch] = useState('')
   const [debouncedFunctionSearch, setDebouncedFunctionSearch] = useState('')
   const [functionPage, setFunctionPage] = useState(1)
+  const [functionPageSize, setFunctionPageSize] = useState(PAGE_SIZE)
   const [levelFilter, setLevelFilter] = useState('')
   const [page, setPage] = useState(1)
+  const [indicatorPageSize, setIndicatorPageSize] = useState(PAGE_SIZE)
   const [compareMode, setCompareMode] = useState(false)
   const [editor, setEditor] = useState<{ kind: 'function' | 'indicator' | 'dimension'; mode: 'create' | 'edit'; id?: string } | null>(null)
   const [editForm, setEditForm] = useState<any>({})
 
   const rulesQuery = useQuery({
-    queryKey: ['ai-rating-rule-sets', debouncedRuleSetSearch, ruleSetStatus, ruleSetSort, ruleSetSortOrder, ruleSetPage],
+    queryKey: ['ai-rating-rule-sets', debouncedRuleSetSearch, ruleSetStatus, ruleSetSort, ruleSetSortOrder, ruleSetPage, ruleSetPageSize],
     queryFn: () => api.get<RuleSetPage>('/ratings/rule-sets', { params: {
       q: debouncedRuleSetSearch || undefined, status: ruleSetStatus || undefined,
-      sort_by: ruleSetSort, sort_order: ruleSetSortOrder, page: ruleSetPage, page_size: 20,
+      sort_by: ruleSetSort, sort_order: ruleSetSortOrder, page: ruleSetPage, page_size: ruleSetPageSize,
     } }).then(r => r.data),
     enabled: !isRuleSetDetail,
   })
@@ -116,18 +120,18 @@ export default function AIRatingCenter() {
     enabled: !!selectedContentId,
   })
   const functionsQuery = useQuery({
-    queryKey: ['ai-rating-functions', selectedContentId, scenarioFilter, functionSearch, functionPage],
+    queryKey: ['ai-rating-functions', selectedContentId, scenarioFilter, debouncedFunctionSearch, functionPage, functionPageSize],
     queryFn: () => api.get<{ items: Array<{ id: string; name: string; scenario_name: string; description: string; sort_order: number }>; total: number }>(
       `/ratings/content/${selectedContentId}/functions`,
-      { params: { q: debouncedFunctionSearch.trim() || undefined, scenario_code: scenarioFilter || undefined, page: functionPage, page_size: 20 } }
+      { params: { q: debouncedFunctionSearch.trim() || undefined, scenario_code: scenarioFilter || undefined, page: functionPage, page_size: functionPageSize } }
     ).then(r => r.data),
     enabled: !!selectedContentId,
   })
   const indicatorsQuery = useQuery({
-    queryKey: ['ai-rating-indicators', selectedContentId, query, scenarioFilter, functionFilter, levelFilter, page],
+    queryKey: ['ai-rating-indicators', selectedContentId, query, scenarioFilter, functionFilter, levelFilter, page, indicatorPageSize],
     queryFn: () => api.get<IndicatorPage>(`/ratings/content/${selectedContentId}/indicators`, {
       params: { q: query.trim() || undefined, scenario_code: scenarioFilter || undefined,
-        function_id: functionFilter || undefined, level_code: levelFilter || undefined, page, page_size: PAGE_SIZE },
+        function_id: functionFilter || undefined, level_code: levelFilter || undefined, page, page_size: indicatorPageSize },
     }).then(r => r.data),
     enabled: !!selectedContentId,
     placeholderData: previous => previous,
@@ -276,7 +280,7 @@ export default function AIRatingCenter() {
     ['评分指标', preview.indicator_count], ['评分维度', preview.dimension_count],
   ] : [], [preview])
   const previewRows = preview?.indicators_preview || []
-  const totalRuleSetPages = Math.max(1, Math.ceil((rulesQuery.data?.total || 0) / 20))
+  const totalRuleSetPages = Math.max(1, Math.ceil((rulesQuery.data?.total || 0) / ruleSetPageSize))
   const selectedFunction = functionsQuery.data?.items.find(item => item.id === functionFilter)
   const closeEditor = () => { setEditor(null); setEditForm({}) }
   const openEditor = (kind: 'function' | 'indicator' | 'dimension', mode: 'create' | 'edit', initial: any = {}, id?: string) => {
@@ -496,6 +500,7 @@ export default function AIRatingCenter() {
           </div>)}</div>}
         {rulesQuery.data && <div className="flex items-center justify-between border-t border-slate-100 px-5 py-2 text-[11px] text-slate-500">
           <span>共 {rulesQuery.data.total} 个规则集</span><div className="flex items-center gap-2">
+            <label className="flex items-center gap-1">每页<select value={ruleSetPageSize} onChange={e => { setRuleSetPageSize(Number(e.target.value)); setRuleSetPage(1) }} className="rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px]">{PAGE_SIZE_OPTIONS.map(size => <option key={size} value={size}>{size}条</option>)}</select></label>
             <button type="button" disabled={ruleSetPage <= 1} onClick={() => setRuleSetPage(p => p - 1)} className="rounded border border-slate-200 px-2 py-1 disabled:opacity-40">上一页</button>
             <span>{ruleSetPage} / {totalRuleSetPages}</span>
             <button type="button" disabled={ruleSetPage >= totalRuleSetPages} onClick={() => setRuleSetPage(p => p + 1)} className="rounded border border-slate-200 px-2 py-1 disabled:opacity-40">下一页</button>
@@ -565,9 +570,10 @@ export default function AIRatingCenter() {
                 <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2 text-[10px] text-slate-500">
                   <span>{functionsQuery.data?.total ?? 0} 个功能</span>
                   <div className="flex items-center gap-1">
+                    <select aria-label="功能列表每页条数" value={functionPageSize} onChange={e => { setFunctionPageSize(Number(e.target.value)); setFunctionPage(1) }} className="rounded border border-slate-200 bg-white px-1 py-1 text-[10px]">{PAGE_SIZE_OPTIONS.map(size => <option key={size} value={size}>{size}条/页</option>)}</select>
                     <button type="button" disabled={functionPage <= 1} onClick={() => setFunctionPage(p => Math.max(1,p-1))} className="rounded border px-2 py-1 disabled:opacity-40">‹</button>
-                    <span>{functionPage}/{Math.max(1,Math.ceil((functionsQuery.data?.total || 0)/20))}</span>
-                    <button type="button" disabled={functionPage >= Math.ceil((functionsQuery.data?.total || 0)/20)} onClick={() => setFunctionPage(p => p+1)} className="rounded border px-2 py-1 disabled:opacity-40">›</button>
+                    <span>{functionPage}/{Math.max(1,Math.ceil((functionsQuery.data?.total || 0)/functionPageSize))}</span>
+                    <button type="button" disabled={functionPage >= Math.ceil((functionsQuery.data?.total || 0)/functionPageSize)} onClick={() => setFunctionPage(p => p+1)} className="rounded border px-2 py-1 disabled:opacity-40">›</button>
                   </div>
                 </div>
               </div>
@@ -602,11 +608,12 @@ export default function AIRatingCenter() {
                       </div>}
                     </div>)}</div>}
                   <div className="flex items-center justify-between border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500">
-                    <span>共 {indicatorsQuery.data?.total ?? 0} 条 · 每页 {PAGE_SIZE} 条</span>
+                    <span>共 {indicatorsQuery.data?.total ?? 0} 条</span>
                     <div className="flex items-center gap-2">
+                      <select aria-label="评分指标列表每页条数" value={indicatorPageSize} onChange={e => { setIndicatorPageSize(Number(e.target.value)); setPage(1) }} className="rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px]">{PAGE_SIZE_OPTIONS.map(size => <option key={size} value={size}>{size}条/页</option>)}</select>
                       <button type="button" disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))} className="rounded border border-slate-200 px-2 py-1 disabled:opacity-40">上一页</button>
-                      <span>{page} / {Math.max(1, Math.ceil((indicatorsQuery.data?.total || 0) / PAGE_SIZE))}</span>
-                      <button type="button" disabled={page >= Math.ceil((indicatorsQuery.data?.total || 0) / PAGE_SIZE)} onClick={() => setPage(p => p + 1)} className="rounded border border-slate-200 px-2 py-1 disabled:opacity-40">下一页</button>
+                      <span>{page} / {Math.max(1, Math.ceil((indicatorsQuery.data?.total || 0) / indicatorPageSize))}</span>
+                      <button type="button" disabled={page >= Math.ceil((indicatorsQuery.data?.total || 0) / indicatorPageSize)} onClick={() => setPage(p => p + 1)} className="rounded border border-slate-200 px-2 py-1 disabled:opacity-40">下一页</button>
                     </div>
                   </div>
                 </div>
