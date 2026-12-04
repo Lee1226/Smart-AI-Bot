@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
-  createIndependentTree, fetchIndependentTrees, renameIndependentTree, runIndependentTree,
+  createIndependentTree, deleteIndependentTree, fetchIndependentTrees, renameIndependentTree, runIndependentTree,
   fetchDevices, type IndependentStepTree,
 } from '../lib/api'
 import StepTreeEditor from '../components/StepTreeEditor'
@@ -59,6 +59,17 @@ export default function IndependentStepTrees() {
     mutationFn: () => renameIndependentTree(selectedId, renameValue.trim()),
     onSuccess: () => {
       setRenaming(false)
+      qc.invalidateQueries({ queryKey: ['independent-step-trees'] })
+    },
+    onError: (error: unknown) => {
+      const message = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(error)
+      alert(message)
+    },
+  })
+  const deleteMut = useMutation({
+    mutationFn: () => deleteIndependentTree(selectedId),
+    onSuccess: () => {
+      setSelectedId('')
       qc.invalidateQueries({ queryKey: ['independent-step-trees'] })
     },
     onError: (error: unknown) => {
@@ -143,6 +154,7 @@ export default function IndependentStepTrees() {
                     <div className="flex items-center gap-2">
                       <h2 className="truncate text-base font-semibold text-slate-900">{selectedTree.name}</h2>
                       <button onClick={() => { setRenameValue(selectedTree.name); setRenaming(true) }} className="text-xs text-blue-700 hover:underline">重命名</button>
+                      <button onClick={() => { if (confirm('确定删除这棵独立步骤树吗？已有执行记录的步骤树不能删除。')) deleteMut.mutate() }} disabled={deleteMut.isPending} className="text-xs text-rose-600 hover:underline disabled:opacity-50">删除</button>
                     </div>
                   )}
                   <p className="mt-1 text-xs text-slate-400">可创建多个根节点；拖动节点可调整父子层级。</p>
