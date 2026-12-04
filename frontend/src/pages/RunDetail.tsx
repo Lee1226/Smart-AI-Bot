@@ -53,6 +53,13 @@ export default function RunDetail() {
     refetchInterval: TERMINAL.has(run?.status ?? '') ? false : 3000,
   })
 
+  // Keep the selected result detail synchronized when execution/capture finishes.
+  useEffect(() => {
+    if (!selected) return
+    const refreshed = results.find(item => item.id === selected.id)
+    if (refreshed && refreshed !== selected) setSelected(refreshed)
+  }, [results, selected])
+
   // The run's device — for the live-screen panel (watch the device during a run).
   const { data: devices = [] } = useQuery({
     queryKey: ['devices'],
