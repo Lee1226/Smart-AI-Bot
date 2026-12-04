@@ -115,7 +115,7 @@ class TestCase(Base):
     path: Mapped[str] = mapped_column(Text)       # AI execution target / navigation path
     expected: Mapped[str] = mapped_column(Text, default="")   # final expected result
     # Typed multimodal test inputs; stores metadata/references, never binary payloads.
-    input_config_json: Mapped[str] = mapped_column(Text, default='{"version":1,"items":[]} ')
+    input_config_json: Mapped[str] = mapped_column(Text, default='{"version":1,"items":[]}')
     order: Mapped[int] = mapped_column(Integer, default=0)
     parameters: Mapped[str] = mapped_column(Text, default="")  # JSON: [{"key":"val"}, ...] for parameterized runs
     # JSON list of {action, expected} — when non-empty the runner verifies
