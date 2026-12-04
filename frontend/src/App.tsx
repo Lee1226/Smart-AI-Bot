@@ -36,7 +36,7 @@ import OpenApiDocs from './pages/OpenApiDocs'
 import AIRatingCenter from './pages/AIRatingCenter'
 import CaseRatingConfig from './pages/CaseRatingConfig'
 
-type NavigationItem = { to: string; label: { zh: string; en: string }; icon: string; iconStyle: string; paths: string[]; children?: NavigationItem[] }
+type NavigationItem = { to: string; label: { zh: string; en: string }; icon: string; iconStyle: string; paths: string[]; disabled?: boolean; children?: NavigationItem[] }
 const NAV_GROUPS: { label: { zh: string; en: string }; items: NavigationItem[] }[] = [
   { label: { zh: '测试工作台', en: 'Test workspace' }, items: [
     { to: '/', label: { zh: '工作台', en: 'Workbench' }, icon: '▦', iconStyle: 'from-blue-500 to-indigo-600', paths: ['/'] },
@@ -44,7 +44,11 @@ const NAV_GROUPS: { label: { zh: string; en: string }; items: NavigationItem[] }
     { to: '/debug', label: { zh: '调试控制台', en: 'Debug console' }, icon: '⌘', iconStyle: 'from-violet-500 to-indigo-600', paths: ['/debug'] },
     { to: '/quick', label: { zh: '任务执行', en: 'Execution' }, icon: 'ϟ', iconStyle: 'from-amber-400 to-orange-600', paths: ['/quick', '/regressions'] },
     { to: '/audio-corpus', label: { zh: '语料库', en: 'Corpus library' }, icon: '▤', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/audio-corpus'], children: [
+      { to: '/corpus/text', label: { zh: '文字语料库', en: 'Text corpus' }, icon: '▤', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/corpus/text'], disabled: true },
+      { to: '/corpus/image', label: { zh: '图片语料库', en: 'Image corpus' }, icon: '▧', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/corpus/image'], disabled: true },
       { to: '/audio-corpus', label: { zh: '音频语料库', en: 'Audio corpus' }, icon: '♫', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/audio-corpus'] },
+      { to: '/corpus/video', label: { zh: '视频语料库', en: 'Video corpus' }, icon: '▣', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/corpus/video'], disabled: true },
+      { to: '/corpus/file', label: { zh: '文件语料库', en: 'File corpus' }, icon: '▧', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/corpus/file'], disabled: true },
     ] },
     { to: '/suites', label: { zh: '用例中心', en: 'Cases' }, icon: '⚗', iconStyle: 'from-fuchsia-500 to-purple-600', paths: ['/suites', '/case-rating-config', '/library', '/automation', '/recorder', '/knowledge', '/execution-plans', '/apps'] },
     { to: '/runs', label: { zh: '测试结果中心', en: 'Test results' }, icon: '▤', iconStyle: 'from-sky-400 to-blue-600', paths: ['/runs', '/recordings'], children: [
@@ -314,6 +318,13 @@ function AppLayout() {
                         <div className="ml-7 space-y-1 pt-1">
                           {children.map(child => {
                             const childActive = child.paths.some(path => matchesPath(pathname, path))
+                            if (child.disabled) {
+                              return <div key={child.to} aria-disabled="true" title={t('该语料类型尚未接入管理功能', 'Corpus management is not available yet')}
+                                className="flex min-h-[36px] items-center justify-between rounded-md px-3 text-[12px] text-slate-400 2xl:text-[13px]">
+                                <span className="min-w-0 truncate">{t(child.label.zh, child.label.en)}</span>
+                                <span className="ml-2 shrink-0 text-[10px] text-slate-300">{t('规划中', 'Planned')}</span>
+                              </div>
+                            }
                             return <Link key={child.to} to={child.to} aria-current={childActive ? "page" : undefined}
                               className={`relative flex min-h-[36px] items-center rounded-md px-3 text-[12px] transition-[background-color,color] duration-150 ease-out 2xl:text-[13px] ${childActive ? 'bg-[#EAF2FF] font-semibold text-[#2469D8] before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-[#3478F6]' : 'text-slate-600 hover:bg-slate-50 hover:text-blue-700'}`}>
                               <span className="min-w-0 truncate">{t(child.label.zh, child.label.en)}</span>
