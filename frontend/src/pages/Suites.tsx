@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { fetchSuites, fetchProjects, createSuite, uploadSuite, deleteSuite, duplicateSuite, setSuiteTag, importSuite, getToken, type Suite } from '../lib/api'
 import AISuiteImport from '../components/AISuiteImport'
+import IndependentStepTrees from './IndependentStepTrees'
 
 const DEFAULT_PAGE_SIZE = 20
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
@@ -52,6 +53,7 @@ export default function Suites() {
   const qc = useQueryClient()
   const fileRef = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
+  const [activeTab, setActiveTab] = useState<'suites' | 'independent'>('suites')
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
   const [appPackage, setAppPackage] = useState('')
@@ -142,6 +144,11 @@ export default function Suites() {
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-6">
+      <div className="flex items-center gap-2 border-b border-slate-200">
+        <button onClick={() => setActiveTab('suites')} className={`border-b-2 px-4 py-3 text-sm font-medium transition ${activeTab === 'suites' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>用例套件</button>
+        <button onClick={() => setActiveTab('independent')} className={`border-b-2 px-4 py-3 text-sm font-medium transition ${activeTab === 'independent' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>独立步骤树</button>
+      </div>
+      {activeTab === 'independent' ? <IndependentStepTrees /> : <>
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#175CD3] via-[#2878E8] to-[#38A6D9] px-5 py-6 text-white shadow-[0_18px_45px_rgba(37,99,235,0.18)] sm:px-6"><div className="pointer-events-none absolute -right-12 -top-20 h-64 w-64 rounded-full border-[36px] border-white/10"/><div className="relative"><div className="mb-3 inline-flex rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-blue-50">AI 终端 · 用例管理</div><h1 className="text-xl font-bold tracking-tight sm:text-2xl">用例套件</h1><p className="mt-3 max-w-2xl text-sm leading-6 text-blue-50/90">集中管理测试套件，支持手动创建、智能导入、标签分类与用例维护。</p></div></div>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_6px_22px_rgba(31,75,135,0.04)]">
         <h1 className="text-xl font-bold">用例套件</h1>
@@ -342,6 +349,7 @@ export default function Suites() {
           </button>
         </div>
       )}
+      </>}
     </div>
   )
 }
