@@ -228,6 +228,7 @@ export default function RunDetail() {
             <StepTreeResultView
               suiteId={run.suite_id}
               caseId={run.test_case_id || ''}
+              independentTree={run.suite_source_format === 'independent_tree'}
               results={results}
               selectedId={selected?.id}
               onSelect={setSelected}
