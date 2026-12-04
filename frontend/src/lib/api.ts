@@ -599,6 +599,7 @@ export const createIndependentTree = (name: string) => api.post<IndependentStepT
 export const renameIndependentTree = (treeId: string, name: string) => api.patch<IndependentStepTree>(`/suites/independent-trees/${treeId}`, { name }).then(r => r.data)
 export const deleteIndependentTree = (treeId: string) => api.delete(`/suites/independent-trees/${treeId}`)
 export const runIndependentTree = (data: { tree_id: string; device_id: string; model_id: string; max_steps: number; test_account_id?: string }) => api.post<Run>('/runs/independent-tree', data).then(r => r.data)
+export const runIndependentTreeNode = (data: { tree_id: string; node_id: string; device_id: string; model_id: string; max_steps: number; test_account_id?: string }) => api.post<Run>('/runs/independent-tree/node', data).then(r => r.data)
 export const runNode = (data: { suite_id: string; test_case_id: string; device_id: string; node_id: string; model_id: string; provider?: string; model?: string; max_steps: number; test_account_id?: string }) =>
   api.post<Run>('/runs/node', data).then(r => r.data)
 export const startBatchRun = (data: { suite_id: string; device_id: string; model_id: string; case_ids: string[]; base_path?: string; max_steps?: number; test_account_id?: string; provider?: string; model?: string }) =>
