@@ -9,7 +9,6 @@ import {
 import TestAccountSelect from '../components/TestAccountSelect'
 import StepTreeEditor from '../components/StepTreeEditor'
 import ExecutionPlanManager from '../components/ExecutionPlanManager'
-import ResultCaptureConfigPanel from '../components/ResultCaptureConfigPanel'
 import AISuiteImport, { SuiteOrganizationInfo } from '../components/AISuiteImport'
 import { useT } from '../lib/i18n'
 import { ExecutionModelSelect, useExecutionModels } from '../components/ExecutionModelSelect'
@@ -215,7 +214,7 @@ export default function SuiteDetail() {
   const [modelId, setModelId] = useState('')
   const [maxSteps, setMaxSteps] = useState(20)
   const [mode, setMode] = useState<'ai' | 'replay'>('ai')
-  const [configView, setConfigView] = useState<'overview' | 'tree' | 'flow' | 'capture'>('overview')
+  const [configView, setConfigView] = useState<'overview' | 'tree' | 'flow'>('overview')
   const [selectedCaseId, setSelectedCaseId] = useState('')
   const { data: suite } = useQuery({ queryKey: ['suite', suiteId], queryFn: () => fetchSuite(suiteId!) })
   const { data: cases = [] } = useQuery({
@@ -352,15 +351,6 @@ export default function SuiteDetail() {
                 <p className="mt-1 text-sm text-slate-500">{t('定义 AI 自主探索的测试目标、执行路径与分支。', 'Define AI-driven test goals, paths, and branches.')}</p>
                 <span className="mt-4 inline-flex text-sm font-medium text-blue-700">{t('进入步骤树配置', 'Configure step tree')} →</span>
               </button>
-              <button type="button" onClick={() => setConfigView('capture')} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md">
-                <div className="mb-3 flex items-center justify-between">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">◎</span>
-                  <span className="text-xs text-slate-400">{t('独立配置', 'Independent configuration')} ↗</span>
-                </div>
-                <h2 className="text-base font-semibold text-slate-900">{t('业务结果采集', 'Business result capture')}</h2>
-                <p className="mt-1 text-sm text-slate-500">{t('定义任务完成后从被测应用读取哪些真实业务结果，供 AI 评分使用。', 'Define which real business results to capture after execution for AI rating.')}</p>
-                <span className="mt-4 inline-flex text-sm font-medium text-emerald-700">{t('配置结果采集', 'Configure result capture')} →</span>
-              </button>
               <button type="button" onClick={() => setConfigView('flow')} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md">
                 <div className="mb-3 flex items-center justify-between">
                   <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-sky-700">⇢</span>
@@ -376,9 +366,7 @@ export default function SuiteDetail() {
               <button type="button" onClick={() => setConfigView('overview')} className="inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-50">
                 ← {t('返回配置总览', 'Back to configuration overview')}
               </button>
-              {configView === 'capture' ? (
-                <ResultCaptureConfigPanel caseId={selectedCase.id} />
-              ) : configView === 'tree' ? (
+              {configView === 'tree' ? (
                 <>
                   <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500">
                     {t('步骤树：拖动节点调整层级，悬停节点可编辑，也可以运行单个节点或整棵树。', 'Step tree: drag nodes to change hierarchy, edit on hover, or run a node or the whole tree.')}
