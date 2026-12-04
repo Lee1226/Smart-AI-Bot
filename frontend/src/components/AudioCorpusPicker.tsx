@@ -29,7 +29,7 @@ export default function AudioCorpusPicker({
   const qc = useQueryClient()
   const [transcript, setTranscript] = useState('')
   const [expectedResult, setExpectedResult] = useState('')
-  const corpusQuery = useQuery({ queryKey: ['audio-corpus'], queryFn: () => fetchAudioCorpus() })
+  const corpusQuery = useQuery({ queryKey: ['audio-corpus'], queryFn: () => fetchAudioCorpus({ page: 1, page_size: 100 }) })
   const devicesQuery = useQuery({ queryKey: ['audio-output-devices'], queryFn: fetchAudioOutputDevices })
   const uploadMutation = useMutation({
     mutationFn: (file: File) => uploadAudioCorpus(file, { transcript, expected_result: expectedResult }),
@@ -45,7 +45,7 @@ export default function AudioCorpusPicker({
       alert(`音频上传失败：${message}`)
     },
   })
-  const corpus = corpusQuery.data || []
+  const corpus = corpusQuery.data?.items ?? []
   const devices = devicesQuery.data || []
 
   const visibleTurns = turns.length ? turns : [{ corpus_id: '', wait_after_ms: 12000 }]
