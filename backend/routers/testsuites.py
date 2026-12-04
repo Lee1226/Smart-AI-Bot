@@ -875,6 +875,14 @@ async def import_suite(body: ImportSuiteBody, request: Request, db: AsyncSession
     else:
         tree_owner = None
 
+    # Imported node forests are placed below one owning test-case root.
+    import_root = None
+    if tree_owner:
+        import_root = StepNode(suite_id=suite.id, test_case_id=tree_owner.id, parent_id=None,
+            action=tree_owner.name, expected="", order=0, account_id=request.state.account_id)
+        db.add(import_root)
+        await db.flush()
+
     # nodes：先全部创建（记录旧 id → 新 id），再回填 parent_id / ref_id
     id_map: dict = {}
     node_objs: list = []
@@ -900,6 +908,8 @@ async def import_suite(body: ImportSuiteBody, request: Request, db: AsyncSession
         old_parent = n.get("parent_id")
         if old_parent and old_parent in id_map:
             node.parent_id = id_map[old_parent]
+        elif import_root is not None:
+            node.parent_id = import_root.id
         old_ref = n.get("ref_id")
         if old_ref and old_ref in id_map:
             node.ref_id = id_map[old_ref]
@@ -1309,6 +1319,13 @@ async def delete_node(suite_id: str, case_id: str, node_id: str, db: AsyncSessio
 async def copy_nodes(suite_id: str, case_id: str, body: CopyIn, request: Request,
                      db: AsyncSession = Depends(get_db)):
     target_case = await _require_case(suite_id, case_id, db)
+    if body.parent_id is None:
+        root_exists = await db.scalar(select(func.count()).select_from(StepNode).where(
+            StepNode.suite_id == suite_id, StepNode.test_case_id == case_id,
+            StepNode.parent_id.is_(None)
+        ))
+        if root_exists:
+            raise HTTPException(status_code=400, detail="测试用例步骤树只能有一个根节点")
     src = await require_owned_node(request, db, body.source_node_id)
     if body.parent_id:
         parent = await require_owned_node(request, db, body.parent_id)
