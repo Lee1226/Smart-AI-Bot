@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   fetchAudioCorpus, fetchAudioOutputDevices, uploadAudioCorpus,
-  type AudioPlaybackTurn,
+  type AudioCorpusItem, type AudioPlaybackTurn,
 } from '../lib/api'
 
 const fieldClass = 'w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-500/10'
@@ -29,11 +29,21 @@ export default function AudioCorpusPicker({
   const qc = useQueryClient()
   const [transcript, setTranscript] = useState('')
   const [expectedResult, setExpectedResult] = useState('')
-  const corpusQuery = useQuery({ queryKey: ['audio-corpus'], queryFn: () => fetchAudioCorpus({ page: 1, page_size: 100 }) })
+  const [keyword, setKeyword] = useState('')
+  const [page, setPage] = useState(1)
+  const [knownCorpus, setKnownCorpus] = useState<Record<string, AudioCorpusItem>>({})
+  const pageSize = 20
+  const corpusQuery = useQuery({
+    queryKey: ['audio-corpus', 'picker', keyword, page],
+    queryFn: () => fetchAudioCorpus({ q: keyword.trim(), page, page_size: pageSize }),
+  })
   const devicesQuery = useQuery({ queryKey: ['audio-output-devices'], queryFn: fetchAudioOutputDevices })
   const uploadMutation = useMutation({
     mutationFn: (file: File) => uploadAudioCorpus(file, { transcript, expected_result: expectedResult }),
     onSuccess: async item => {
+      setKnownCorpus(current => ({ ...current, [item.id]: item }))
+      setKeyword('')
+      setPage(1)
       await qc.invalidateQueries({ queryKey: ['audio-corpus'] })
       setTranscript('')
       setExpectedResult('')
@@ -46,7 +56,16 @@ export default function AudioCorpusPicker({
     },
   })
   const corpus = corpusQuery.data?.items ?? []
+  const totalPages = corpusQuery.data?.total_pages ?? 1
   const devices = devicesQuery.data || []
+
+  useEffect(() => {
+    if (!corpus.length) return
+    setKnownCorpus(current => ({
+      ...current,
+      ...Object.fromEntries(corpus.map(item => [item.id, item])),
+    }))
+  }, [corpus])
 
   const visibleTurns = turns.length ? turns : [{ corpus_id: '', wait_after_ms: 12000 }]
   const updateTurn = (index: number, patch: Partial<AudioPlaybackTurn>) => {
@@ -85,6 +104,9 @@ export default function AudioCorpusPicker({
             </div>
             <select className={fieldClass} value={turn.corpus_id} onChange={e => updateTurn(index, { corpus_id: e.target.value })}>
               <option value="">选择音频语料…</option>
+              {turn.corpus_id && !corpus.some(item => item.id === turn.corpus_id) && (
+                <option value={turn.corpus_id}>{knownCorpus[turn.corpus_id]?.name || '已选音频语料'}</option>
+              )}
               {corpus.map(item => <option key={item.id} value={item.id}>{item.name} · {item.format.toUpperCase()} · {item.duration_seconds.toFixed(1)} 秒</option>)}
             </select>
             {selected?.transcript && <p className="mt-2 text-[11px] text-gray-500">语音文本：{selected.transcript}</p>}
@@ -97,6 +119,18 @@ export default function AudioCorpusPicker({
         )
       })}
 
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          className={fieldClass + ' min-w-[180px] flex-1'}
+          value={keyword}
+          onChange={e => { setKeyword(e.target.value); setPage(1) }}
+          placeholder="搜索音频语料名称或文字内容…"
+        />
+        <span className="text-[11px] text-gray-500">共 {corpusQuery.data?.total ?? 0} 条</span>
+        <button type="button" disabled={page <= 1 || corpusQuery.isFetching} onClick={() => setPage(value => Math.max(1, value - 1))} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs text-slate-600 disabled:opacity-40">上一页</button>
+        <span className="text-xs tabular-nums text-gray-500">{page} / {totalPages}</span>
+        <button type="button" disabled={page >= totalPages || corpusQuery.isFetching} onClick={() => setPage(value => Math.min(totalPages, value + 1))} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs text-slate-600 disabled:opacity-40">下一页</button>
+      </div>
       {mode === 'conversation' && <button type="button" className="rounded-lg border border-dashed border-violet-300 px-3 py-2 text-xs text-violet-700 hover:bg-violet-50" onClick={addTurn}>＋ 添加下一轮语料</button>}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
@@ -118,7 +152,7 @@ export default function AudioCorpusPicker({
         <textarea rows={2} className={fieldClass} value={expectedResult} onChange={e => setExpectedResult(e.target.value)} placeholder="预期响应，例如：助手应返回明天的天气信息" />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-violet-100 pt-3">
-        <span className="text-[10px] text-gray-500">{corpusQuery.isLoading ? '正在加载音频语料…' : `语料库共 ${corpus.length} 条`}</span>
+        <span className="text-[10px] text-gray-500">{corpusQuery.isLoading ? '正在加载音频语料…' : `当前页 ${corpus.length} 条`}</span>
         <label className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-gray-700 hover:bg-slate-50">
           {uploadMutation.isPending ? '上传中…' : '＋ 上传音频语料'}
           <input type="file" accept=".wav,.mp3,.flac,.ogg,audio/*" className="hidden" disabled={uploadMutation.isPending} onChange={e => { uploadFile(e.target.files?.[0]); e.currentTarget.value = '' }} />
