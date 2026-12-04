@@ -210,9 +210,9 @@ export default function ResultCaptureConfigPanel({ caseId }: { caseId: string })
             <span className="mb-1 block font-medium text-slate-700">记录识别策略</span>
             <select className="w-full rounded-lg border border-slate-300 px-3 py-2" value={config.record_identity}
               onChange={e => patch({ record_identity: e.target.value as ResultCaptureConfig['record_identity'] })}>
-              <option value="new_since_baseline">与执行前基线比较，只取新增记录（推荐）</option>
+              <option value="new_since_baseline">与执行前基线比较（要求同一应用页面）</option>
               <option value="content_match">按 Input 内容匹配原文</option>
-              <option value="latest">只取最新一条记录</option>
+              <option value="latest">取 UI Tree 列表末尾一条（需确认列表顺序）</option>
             </select>
           </label>
           <label className="block text-sm">
@@ -222,7 +222,7 @@ export default function ResultCaptureConfigPanel({ caseId }: { caseId: string })
           </label>
         </div>
         {config.record_identity === 'new_since_baseline' && (
-          <p className="mt-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">注意：当前新增记录识别要求执行前基线与采集页面属于同一个应用页面（package/activity）。若任务结束后才进入历史记录页，建议先用「按 Input 内容匹配」或配置导航方案并在真实设备上验证。</p>
+          <p className="mt-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">注意：新增记录识别要求执行前基线与采集页面属于同一个应用页面（package/activity）。如果任务开始页和结束后的历史记录页不同，采集导航不会自动补建同页面基线；建议使用「按 Input 内容匹配」。「列表末尾一条」也必须先确认 APP 的列表排序。</p>
         )}
       </div>
 
