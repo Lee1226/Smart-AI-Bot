@@ -492,7 +492,7 @@ async def execute_batch_run(run_id: str, state: "RunState", base_path: str,
             active_runs.pop(run_id, None)
 
 
-async def resolved_nodes_for_case(session, suite_id: str, case_id: str) -> list:
+async def resolved_nodes_for_case(session, suite_id: str, case_id: Optional[str]) -> list:
     """Load one test case's StepNode forest and expand any live-link nodes."""
     rows = (await session.execute(
         select(StepNode).where(
@@ -516,7 +516,7 @@ async def resolved_nodes_for_case(session, suite_id: str, case_id: str) -> list:
     return resolve_links(suite_rows, all_by_id)
 
 
-async def node_targets_for_case(session, suite_id: str, case_id: str, only_node_id: str = None) -> list:
+async def node_targets_for_case(session, suite_id: str, case_id: Optional[str], only_node_id: str = None) -> list:
     """Return RunTargets for one test case's step-tree (live links resolved).
 
     Default: one target per leaf, in DFS order. When `only_node_id` is given,
