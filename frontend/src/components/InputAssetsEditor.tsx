@@ -184,7 +184,6 @@ export default function InputAssetsEditor({ value, onSave, saving = false }: {
                 <div className="rounded-lg border border-slate-200 bg-white p-3">
                   <div className="text-xs font-medium text-slate-600">音频文字内容</div>
                   <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{selected?.transcript || '该音频语料尚未填写转写文本。请到音频语料库管理界面补充。'}</p>
-                  <p className="mt-2 text-xs text-slate-400">此处仅展示语料库中已保存的转写内容，不支持在本配置中编辑。</p>
                 </div>
               )
             })()}
