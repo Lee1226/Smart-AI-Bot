@@ -505,7 +505,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                     </div>
                   </div>
                   <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
-                    <div className="md:col-span-2 space-y-3 rounded-xl border border-blue-100 bg-blue-50/50 p-4">
+                    <div className={`${step.action === "capture_result" ? "hidden" : ""} md:col-span-2 space-y-3 rounded-xl border border-blue-100 bg-blue-50/50 p-4`}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div><div className="text-xs font-semibold text-gray-800">{t('操作意图', 'Operation intent')}</div><p className="mt-0.5 text-[11px] text-gray-500">{t('描述这一步要完成什么。录制坐标和控件属性不能代替操作目的。', 'Describe what this step should accomplish. Coordinates and element attributes are not a substitute for intent.')}</p></div>
                         <span className={step.intent?.status === 'confirmed' ? 'rounded-full bg-green-100 px-2 py-1 text-[10px] text-green-700' : 'rounded-full bg-amber-100 px-2 py-1 text-[10px] text-amber-700'}>{step.intent?.status === 'confirmed' ? t('已确认', 'Confirmed') : t('待确认', 'Needs confirmation')}</span>
@@ -525,7 +525,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                     </div>
                     <div>
                       <label className={labelClass}>{t('执行方式', 'Execution strategy')}</label>
-                      <select className={fieldClass} value={step.executor} onChange={e => patchStep(index, { executor: e.target.value as ExecutionPlanStep['executor'] })}>
+                      <select className={fieldClass} disabled={step.action === "capture_result"} value={step.executor} onChange={e => patchStep(index, { executor: e.target.value as ExecutionPlanStep['executor'] })}>
                         <option value="system" disabled={!["start_app", "global_action", "press_key", "audio_play", "capture_result"].includes(step.action)}>{t('系统 API / Package 执行', 'System API / Package')}</option>
                         <option value="deterministic">{t('UI 确定性自动执行（优先）', 'Deterministic UI automation (preferred)')}</option>
                         <option value="hybrid">{t('混合执行（必要时调用 AI）', 'Hybrid (AI fallback)')}</option>
