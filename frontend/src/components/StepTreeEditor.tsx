@@ -372,7 +372,6 @@ export default function StepTreeEditor({ suiteId, caseId, onRunNode, usage, onSh
   useEffect(() => { if (!caseId) qc.invalidateQueries({ queryKey: ['independent-step-trees'] }) }, [nodes.length, caseId, qc])
   const independentTree = !caseId
   const [addingRoot, setAddingRoot] = useState(false)
-  const [reusingRoot, setReusingRoot] = useState(false)
   const [dragId, setDragId] = useState<string | null>(null)
 
   // Collapse state (JSON-tree style), persisted per suite.
@@ -407,9 +406,6 @@ export default function StepTreeEditor({ suiteId, caseId, onRunNode, usage, onSh
                  onRunNode={onRunNode} collapsed={collapsed} onToggleCollapse={onToggleCollapse}
                  usage={usage} onShowUsage={onShowUsage} />
       ))}
-      {independentTree && reusingRoot && (
-        <ReusePicker suiteId={suiteId} caseId={caseId} parentId={null} indentPx={16} onDone={() => setReusingRoot(false)} />
-      )}
       {independentTree && (addingRoot
         ? <AddNodeForm suiteId={suiteId} caseId={caseId} parentId={null} indentPx={16} onDone={() => setAddingRoot(false)} />
         : (
