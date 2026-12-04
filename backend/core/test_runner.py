@@ -1292,10 +1292,21 @@ async def execute_run(
                     result_capture_config = json.loads(config_snapshot or "{}")
                 except (TypeError, json.JSONDecodeError):
                     result_capture_config = {}
+
+                # Result capture is an optional post-execution concern. A failed
+                # baseline read must never prevent the existing Agent from running.
                 if isinstance(result_capture_config, dict) and result_capture_config.get("enabled"):
-                    from core.result_capture_executor import capture_baseline
-                    result_capture_baseline = await capture_baseline(device)
-                    await emit("已记录结果采集基线")
+                    try:
+                        from core.result_capture_executor import capture_baseline
+                        result_capture_baseline = await capture_baseline(device)
+                        await emit("已记录结果采集基线")
+                    except Exception as baseline_error:
+                        logger.warning(
+                            "Could not capture result baseline for case %s: %s",
+                            case_row.id, baseline_error,
+                        )
+                        result_capture_baseline = None
+                        await emit(f"结果采集基线读取失败，将继续执行 Agent：{baseline_error}")
             except Exception as pre_error:
                 pre_actions_failed = True
                 case_result = CaseResult(status="error", reason=f"执行前处理失败：{pre_error}", steps=0)
