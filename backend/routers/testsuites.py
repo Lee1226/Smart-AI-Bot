@@ -332,6 +332,20 @@ async def update_suite(suite_id: str, body: SuitePatch, request: Request, db: As
     )
 
 
+@router.get("/independent-trees", response_model=List[IndependentTreeOut])
+async def list_independent_trees(request: Request, db: AsyncSession = Depends(get_db)):
+    stmt = select(TestSuite).where(TestSuite.source_format == INDEPENDENT_TREE_FORMAT)
+    if request.state.account_id:
+        stmt = stmt.where(TestSuite.account_id == request.state.account_id)
+    rows = (await db.execute(stmt.order_by(TestSuite.created_at.desc()))).scalars().all()
+    out = []
+    for tree in rows:
+        count = await db.scalar(select(func.count()).select_from(StepNode).where(
+            StepNode.suite_id == tree.id, StepNode.test_case_id.is_(None)
+        )) or 0
+        out.append(IndependentTreeOut(id=tree.id, name=tree.name, created_at=tree.created_at.isoformat(), node_count=count))
+    return out
+
 @router.get("/{suite_id}", response_model=SuiteOut)
 async def get_suite(suite_id: str, db: AsyncSession = Depends(get_db)):
     suite = await db.get(TestSuite, suite_id)
@@ -1036,21 +1050,6 @@ async def delete_case(suite_id: str, case_id: str, db: AsyncSession = Depends(ge
 
 
 # ── Independent step trees ─────────────────────────────────────────────────────
-
-@router.get("/independent-trees", response_model=List[IndependentTreeOut])
-async def list_independent_trees(request: Request, db: AsyncSession = Depends(get_db)):
-    stmt = select(TestSuite).where(TestSuite.source_format == INDEPENDENT_TREE_FORMAT)
-    if request.state.account_id:
-        stmt = stmt.where(TestSuite.account_id == request.state.account_id)
-    rows = (await db.execute(stmt.order_by(TestSuite.created_at.desc()))).scalars().all()
-    out = []
-    for tree in rows:
-        count = await db.scalar(select(func.count()).select_from(StepNode).where(
-            StepNode.suite_id == tree.id, StepNode.test_case_id.is_(None)
-        )) or 0
-        out.append(IndependentTreeOut(id=tree.id, name=tree.name, created_at=tree.created_at.isoformat(), node_count=count))
-    return out
-
 
 class IndependentTreeIn(BaseModel):
     name: str
