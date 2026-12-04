@@ -351,6 +351,7 @@ async def execute_execution_plan_run(
         await run_lifecycle_actions(device, lifecycle_pre_actions, "执行前处理", emit)
         action_history = []
         last_audio_transcript = ""
+        last_audio_expected = ""
         step_count = 0
         total_tokens = 0
         final_status = "pass"
@@ -442,6 +443,11 @@ async def execute_execution_plan_run(
                                 "type": "text", "content": input_content,
                                 "source": "audio_corpus_transcript" if last_audio_transcript and input_content == last_audio_transcript else "execution_plan_step",
                             }, ensure_ascii=False)
+                        if last_audio_expected:
+                            capture_persist_values["expected_output_snapshot_json"] = json.dumps({
+                                "type": "text", "content": last_audio_expected,
+                                "source": "audio_corpus_expected_result",
+                            }, ensure_ascii=False)
                         step_result = "业务结果采集成功，已保存本次任务实际输出"
                         await emit(step_result)
                     except Exception as capture_error:
@@ -483,6 +489,8 @@ async def execute_execution_plan_run(
                             if audio_transcript:
                                 last_audio_transcript = audio_transcript
                             audio_expected = audio_item.expected_result or ""
+                            if audio_expected:
+                                last_audio_expected = audio_expected
                         await emit(f"  音频第 {round_index + 1}/{len(turns)} 轮：开始播放 {audio_name}")
                         playback = await play_audio_file(audio_path, output_device, volume)
                         wait_ms = max(0, min(int(turn.get("wait_after_ms", 12000)), 120000))
