@@ -928,6 +928,29 @@ export const fetchAudioCorpusFile = (id: string) =>
   api.get<Blob>(`/audio-corpus/${id}/file`, { responseType: 'blob' }).then(r => r.data)
 export const deleteAudioCorpus = (id: string) => api.delete(`/audio-corpus/${id}`)
 
+export interface CorpusAssetRef {
+  source: string
+  asset_id: string
+  media_type: 'text' | 'image' | 'audio' | 'video' | 'file'
+  name: string
+  mime_type?: string
+  size_bytes?: number
+  duration_seconds?: number
+  transcript?: string
+  language?: string
+  category?: string
+  created_at?: string
+}
+
+export interface CorpusAssetList {
+  media_type: string
+  supported_media_types: string[]
+  items: CorpusAssetRef[]
+}
+
+export const fetchCorpusAssets = (params: { media_type?: string; q?: string; limit?: number } = {}) =>
+  api.get<CorpusAssetList>('/corpus/assets', { params }).then(r => r.data)
+
 export interface ExecutionPlanIntent {
   description: string
   expected_result: string
