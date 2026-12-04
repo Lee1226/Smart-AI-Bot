@@ -68,6 +68,11 @@ class CaptureConfigEnvelope(BaseModel):
     config: ResultCaptureConfig
 
 
+class CaptureFailureIn(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    capture_metadata: dict[str, Any] = Field(default_factory=dict)
+
+
 class ActualOutputIn(BaseModel):
     actual_output: dict[str, Any]
     source: Literal["ui_tree", "visual", "file", "manual"]
@@ -153,7 +158,9 @@ async def save_actual_output(
     )).first()
     if not row:
         raise HTTPException(status_code=404, detail="任务结果不存在")
-    result, _run = row
+    result, run = row
+    if run.status in {"pending", "queued", "preparing", "running"}:
+        raise HTTPException(status_code=409, detail="任务尚未结束，暂不能确认最终业务结果")
     if not body.actual_output:
         raise HTTPException(status_code=422, detail="实际业务结果不能为空")
     captured_at = body.captured_at or datetime.utcnow()
@@ -173,3 +180,25 @@ async def save_actual_output(
         "actual_output": body.actual_output,
         "capture_metadata": json.loads(result.result_capture_metadata_json),
     }
+
+@router.post("/results/{result_id}/capture-failure")
+async def save_capture_failure(
+    result_id: str, body: CaptureFailureIn, request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    account_id = require_account_id(request)
+    row = (await db.execute(
+        select(TestResult, TestRun)
+        .join(TestRun, TestRun.id == TestResult.run_id)
+        .where(TestResult.id == result_id, TestRun.account_id == account_id)
+    )).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="任务结果不存在")
+    result, run = row
+    if run.status in {"pending", "queued", "preparing", "running"}:
+        raise HTTPException(status_code=409, detail="任务尚未结束，暂不能确认结果采集状态")
+    result.result_capture_status = "failed"
+    result.result_capture_error = body.message.strip()
+    result.result_capture_metadata_json = _dump(body.capture_metadata)
+    await db.commit()
+    return {"result_id": result.id, "capture_status": "failed", "error": result.result_capture_error}
