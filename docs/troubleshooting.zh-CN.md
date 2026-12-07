@@ -1,6 +1,5 @@
 # 故障排查
 
-[English](troubleshooting.md) · **简体中文**
 
 ---
 
