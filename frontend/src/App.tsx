@@ -22,6 +22,7 @@ import RunCompare from './pages/RunCompare'
 import Library from './pages/Library'
 import Knowledge from './pages/Knowledge'
 import AudioCorpus from './pages/AudioCorpus'
+import CorpusLibrary from './pages/CorpusLibrary'
 import Login from './pages/Login'
 import Register from './pages/Register'
 import Account from './pages/Account'
@@ -43,12 +44,12 @@ const NAV_GROUPS: { label: { zh: string; en: string }; items: NavigationItem[] }
     { to: '/devices', label: { zh: '设备管理', en: 'Devices' }, icon: '▯', iconStyle: 'from-teal-400 to-cyan-600', paths: ['/devices'] },
     { to: '/debug', label: { zh: '调试控制台', en: 'Debug console' }, icon: '⌘', iconStyle: 'from-violet-500 to-indigo-600', paths: ['/debug'] },
     { to: '/quick', label: { zh: '任务执行', en: 'Execution' }, icon: 'ϟ', iconStyle: 'from-amber-400 to-orange-600', paths: ['/quick', '/regressions'] },
-    { to: '/audio-corpus', label: { zh: '语料库', en: 'Corpus library' }, icon: '▤', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/audio-corpus'], children: [
-      { to: '/corpus/text', label: { zh: '文字语料库', en: 'Text corpus' }, icon: '▤', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/corpus/text'], disabled: true },
-      { to: '/corpus/image', label: { zh: '图片语料库', en: 'Image corpus' }, icon: '▧', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/corpus/image'], disabled: true },
+    { to: '/audio-corpus', label: { zh: '语料库', en: 'Corpus library' }, icon: '▤', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/audio-corpus', '/corpus/text', '/corpus/image', '/corpus/video', '/corpus/file'], children: [
+      { to: '/corpus/text', label: { zh: '文字语料库', en: 'Text corpus' }, icon: '▤', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/corpus/text'] },
+      { to: '/corpus/image', label: { zh: '图片语料库', en: 'Image corpus' }, icon: '▧', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/corpus/image'] },
       { to: '/audio-corpus', label: { zh: '音频语料库', en: 'Audio corpus' }, icon: '♫', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/audio-corpus'] },
-      { to: '/corpus/video', label: { zh: '视频语料库', en: 'Video corpus' }, icon: '▣', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/corpus/video'], disabled: true },
-      { to: '/corpus/file', label: { zh: '文件语料库', en: 'File corpus' }, icon: '▧', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/corpus/file'], disabled: true },
+      { to: '/corpus/video', label: { zh: '视频语料库', en: 'Video corpus' }, icon: '▣', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/corpus/video'] },
+      { to: '/corpus/file', label: { zh: '文件语料库', en: 'File corpus' }, icon: '▧', iconStyle: 'from-cyan-500 to-blue-600', paths: ['/corpus/file'] },
     ] },
     { to: '/suites', label: { zh: '用例中心', en: 'Cases' }, icon: '⚗', iconStyle: 'from-fuchsia-500 to-purple-600', paths: ['/suites', '/case-rating-config', '/library', '/automation', '/recorder', '/knowledge', '/execution-plans', '/apps'] },
     { to: '/runs', label: { zh: '测试结果中心', en: 'Test results' }, icon: '▤', iconStyle: 'from-sky-400 to-blue-600', paths: ['/runs', '/recordings'], children: [
@@ -91,7 +92,11 @@ const PAGE_TABS = {
     { to: '/knowledge', zh: '知识库', en: 'Knowledge' },
   ],
   corpus: [
+    { to: '/corpus/text', zh: '文字语料库', en: 'Text corpus' },
+    { to: '/corpus/image', zh: '图片语料库', en: 'Image corpus' },
     { to: '/audio-corpus', zh: '音频语料库', en: 'Audio corpus' },
+    { to: '/corpus/video', zh: '视频语料库', en: 'Video corpus' },
+    { to: '/corpus/file', zh: '文件语料库', en: 'File corpus' },
   ],
   results: [
     { to: '/runs', zh: '任务管理', en: 'Task management' },
@@ -233,11 +238,11 @@ function AppLayout() {
   const activeItem = NAV_GROUPS.flatMap(group => group.items.flatMap(item => [item, ...(item.children ?? [])])).find(item => item.paths.some(path => matchesPath(pathname, path)))
   const pageLabel = activeItem ? t(activeItem.label.zh, activeItem.label.en) : t('工作台', 'Workbench')
   const [resultsExpanded, setResultsExpanded] = useState(['/runs', '/recordings'].some(path => matchesPath(pathname, path)))
-  const [corpusExpanded, setCorpusExpanded] = useState(['/audio-corpus'].some(path => matchesPath(pathname, path)))
+  const [corpusExpanded, setCorpusExpanded] = useState(['/audio-corpus', '/corpus/text', '/corpus/image', '/corpus/video', '/corpus/file'].some(path => matchesPath(pathname, path)))
   const [openPlatformExpanded, setOpenPlatformExpanded] = useState(['/open-platform'].some(path => matchesPath(pathname, path)))
   useEffect(() => {
     if (['/runs', '/recordings'].some(path => matchesPath(pathname, path))) setResultsExpanded(true)
-    if (matchesPath(pathname, '/audio-corpus')) setCorpusExpanded(true)
+    if (['/audio-corpus', '/corpus/text', '/corpus/image', '/corpus/video', '/corpus/file'].some(path => matchesPath(pathname, path))) setCorpusExpanded(true)
     if (matchesPath(pathname, '/open-platform')) setOpenPlatformExpanded(true)
   }, [pathname])
 
@@ -377,6 +382,10 @@ function AppLayout() {
               <Route path="/automation/:kind/:id" element={<PageTabs section="cases"><AutomationCatalog /></PageTabs>} />
               <Route path="/knowledge" element={<PageTabs section="cases"><Knowledge /></PageTabs>} />
               <Route path="/audio-corpus" element={<PageTabs section="corpus"><AudioCorpus /></PageTabs>} />
+              <Route path="/corpus/text" element={<PageTabs section="corpus"><CorpusLibrary mediaType="text" /></PageTabs>} />
+              <Route path="/corpus/image" element={<PageTabs section="corpus"><CorpusLibrary mediaType="image" /></PageTabs>} />
+              <Route path="/corpus/video" element={<PageTabs section="corpus"><CorpusLibrary mediaType="video" /></PageTabs>} />
+              <Route path="/corpus/file" element={<PageTabs section="corpus"><CorpusLibrary mediaType="file" /></PageTabs>} />
               <Route path="/regressions" element={<PageTabs section="execution"><Regressions /></PageTabs>} />
               <Route path="/runs" element={<Runs />} />
               <Route path="/recordings" element={<Recordings />} />
