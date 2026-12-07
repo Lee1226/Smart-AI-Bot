@@ -28,7 +28,6 @@ export default function AudioCorpusPicker({
 }) {
   const qc = useQueryClient()
   const [transcript, setTranscript] = useState('')
-  const [expectedResult, setExpectedResult] = useState('')
   const [keyword, setKeyword] = useState('')
   const [page, setPage] = useState(1)
   const [knownCorpus, setKnownCorpus] = useState<Record<string, AudioCorpusItem>>({})
@@ -39,14 +38,13 @@ export default function AudioCorpusPicker({
   })
   const devicesQuery = useQuery({ queryKey: ['audio-output-devices'], queryFn: fetchAudioOutputDevices })
   const uploadMutation = useMutation({
-    mutationFn: (file: File) => uploadAudioCorpus(file, { transcript, expected_result: expectedResult }),
+    mutationFn: (file: File) => uploadAudioCorpus(file, { transcript }),
     onSuccess: async item => {
       setKnownCorpus(current => ({ ...current, [item.id]: item }))
       setKeyword('')
       setPage(1)
       await qc.invalidateQueries({ queryKey: ['audio-corpus'] })
       setTranscript('')
-      setExpectedResult('')
       const next = [...turns, { corpus_id: item.id, wait_after_ms: 12000 }]
       onTurnsChange(mode === 'single' ? next.slice(0, 1) : next)
     },
@@ -118,7 +116,6 @@ export default function AudioCorpusPicker({
               {corpus.map(item => <option key={item.id} value={item.id}>{item.name} · {item.format.toUpperCase()} · {item.duration_seconds.toFixed(1)} 秒</option>)}
             </select>
             {selected?.transcript && <p className="mt-2 text-[11px] text-gray-500">语音文本：{selected.transcript}</p>}
-            {selected?.expected_result && <p className="mt-1 text-[11px] text-gray-500">预期结果：{selected.expected_result}</p>}
             <div className="mt-2">
               <label className="mb-1 block text-[11px] text-gray-500">本轮播放后响应等待（毫秒）</label>
               <input type="number" min="0" max="120000" className={fieldClass} value={turn.wait_after_ms} onChange={e => updateTurn(index, { wait_after_ms: Math.max(0, Math.min(120000, Number(e.target.value) || 0)) })} />
@@ -157,7 +154,6 @@ export default function AudioCorpusPicker({
       <div className="space-y-2 rounded-lg border border-dashed border-slate-200 bg-white p-3">
         <div className="text-[11px] font-semibold text-gray-700">上传素材时可补充语料信息（可选）</div>
         <textarea rows={2} className={fieldClass} value={transcript} onChange={e => setTranscript(e.target.value)} placeholder="音频语音文本，例如：明天东京天气怎么样？" />
-        <textarea rows={2} className={fieldClass} value={expectedResult} onChange={e => setExpectedResult(e.target.value)} placeholder="预期响应，例如：助手应返回明天的天气信息" />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-violet-100 pt-3">
         <span className="text-[10px] text-gray-500">{corpusQuery.isLoading ? '正在加载音频语料…' : `当前页 ${corpus.length} 条`}</span>
