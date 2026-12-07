@@ -892,7 +892,6 @@ export interface AudioCorpusItem {
   size_bytes: number
   duration_seconds: number
   transcript: string
-  expected_result: string
   category: string
   language: string
   created_at: string
@@ -923,12 +922,11 @@ export const fetchAudioCorpus = (params: { q?: string; category?: string; page?:
   api.get<AudioCorpusPage>('/audio-corpus', { params }).then(r => r.data)
 export const fetchAudioOutputDevices = () =>
   api.get<{ devices: AudioOutputDevice[] }>('/audio-corpus/output-devices').then(r => r.data.devices)
-export const uploadAudioCorpus = async (file: File, metadata: { name?: string; transcript?: string; expected_result?: string; category?: string; language?: string; tags?: string[] } = {}) => {
+export const uploadAudioCorpus = async (file: File, metadata: { name?: string; transcript?: string; category?: string; language?: string; tags?: string[] } = {}) => {
   const form = new FormData()
   form.append('file', file)
   form.append('name', metadata.name || '')
   form.append('transcript', metadata.transcript || '')
-  form.append('expected_result', metadata.expected_result || '')
   form.append('category', metadata.category || 'general')
   form.append('language', metadata.language || 'zh-CN')
   form.append('tags', JSON.stringify(metadata.tags || []))
