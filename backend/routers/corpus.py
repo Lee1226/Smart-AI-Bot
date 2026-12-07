@@ -5,6 +5,8 @@ a stable reference envelope for consumers such as test-case input selectors.
 """
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,6 +49,7 @@ async def list_corpus_assets(
             AudioCorpus.name.ilike(keyword)
             | AudioCorpus.original_filename.ilike(keyword)
             | AudioCorpus.transcript.ilike(keyword)
+            | AudioCorpus.tags_json.ilike(keyword)
         )
     rows = (await db.execute(
         statement.order_by(AudioCorpus.created_at.desc()).limit(limit)
@@ -67,6 +70,7 @@ async def list_corpus_assets(
                 "transcript": item.transcript or "",
                 "language": item.language or "zh-CN",
                 "category": item.category or "general",
+                "tags": json.loads(item.tags_json or "[]"),
                 "created_at": item.created_at.isoformat(),
             }
             for item in rows
