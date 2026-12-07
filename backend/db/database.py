@@ -26,6 +26,7 @@ async def init_db():
     from db import skill_models  # noqa: F401
     from db import skill_validation_models  # noqa: F401
     from db import audio_models  # noqa: F401
+    from db import corpus_models  # noqa: F401
     from db import rating_models  # noqa: F401
     async with engine.begin() as conn:
         # The rating rules are an empty, newly introduced subsystem. When its
