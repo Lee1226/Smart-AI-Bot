@@ -4,7 +4,6 @@
 
 > 同类工具：DroidRun、Midscene.js、AutoGLM。下面客观评估各自的技术路线和适用场景。
 
-[English](comparison.md) · **简体中文**
 
 ---
 
