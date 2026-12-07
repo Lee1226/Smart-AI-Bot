@@ -1102,6 +1102,8 @@ export const updateSuiteCase = (suiteId: string, caseId: string, data: {
 }) => api.put<SuiteCase>(`/suites/${suiteId}/cases/${caseId}`, data).then(r => r.data)
 export const renameSuiteCase = (suiteId: string, caseId: string, name: string) =>
   api.patch<SuiteCase>(`/suites/${suiteId}/cases/${caseId}/name`, { name }).then(r => r.data)
+export const deleteSuiteCase = (suiteId: string, caseId: string) =>
+  api.delete(`/suites/${suiteId}/cases/${caseId}`)
 export const fetchExecutionPlans = (caseId: string) =>
   api.get<ExecutionPlan[]>(`/execution-plans/cases/${caseId}`).then(r => r.data)
 export const createExecutionPlan = (caseId: string, platform: string) =>
