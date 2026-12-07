@@ -80,27 +80,46 @@ def _out(item: CorpusAsset, usage_count: int = 0) -> dict:
     }
 
 
-async def _usage_counts(db: AsyncSession, account_id: str, media_type: str, ids: set[str]) -> dict[str, int]:
+async def _reference_cases(
+    db: AsyncSession, account_id: str, media_type: str, ids: set[str]
+) -> dict[str, list[dict]]:
     if not ids:
         return {}
-    cases = (await db.execute(
-        select(TestCase.input_config_json)
+    rows = (await db.execute(
+        select(
+            TestCase.id, TestCase.name, TestCase.path,
+            TestSuite.id, TestSuite.name, TestCase.input_config_json,
+        )
         .outerjoin(TestSuite, TestSuite.id == TestCase.suite_id)
         .where((TestCase.account_id == account_id) | (TestSuite.account_id == account_id))
-    )).scalars().all()
-    counts: dict[str, int] = {}
+    )).all()
     expected_source = f"{media_type}_corpus"
-    for raw in cases:
+    references: dict[str, dict[str, dict]] = {asset_id: {} for asset_id in ids}
+    for case_id, case_name, case_path, suite_id, suite_name, raw in rows:
         for item in parse_input_config(raw)["items"]:
             if not isinstance(item, dict) or item.get("media_type") != media_type:
                 continue
-            source = str(item.get("source") or "")
+            source = str(item.get("source") or "").strip().lower()
             if source not in {expected_source, expected_source.replace("_", "-")}:
                 continue
             asset_id = str(item.get("asset_id") or "").strip()
-            if asset_id in ids:
-                counts[asset_id] = counts.get(asset_id, 0) + 1
-    return counts
+            if asset_id not in references:
+                continue
+            references[asset_id][case_id] = {
+                "test_case_id": case_id,
+                "test_case_name": (case_name or case_path or "未命名测试用例").strip(),
+                "suite_id": suite_id or "",
+                "suite_name": suite_name or "未命名套件",
+            }
+    return {
+        asset_id: sorted(items.values(), key=lambda item: (item["suite_name"], item["test_case_name"]))
+        for asset_id, items in references.items()
+    }
+
+
+async def _usage_counts(db: AsyncSession, account_id: str, media_type: str, ids: set[str]) -> dict[str, int]:
+    references = await _reference_cases(db, account_id, media_type, ids)
+    return {asset_id: len(items) for asset_id, items in references.items()}
 
 
 def _validate_type(media_type: str):
@@ -228,6 +247,22 @@ async def create_asset(
     return _out(item)
 
 
+@router.get("/{media_type}/{asset_id}/references")
+async def get_asset_references(
+    media_type: str, asset_id: str, request: Request, db: AsyncSession = Depends(get_db)
+):
+    kind = _validate_type(media_type)
+    account_id = require_account_id(request)
+    item = (await db.execute(select(CorpusAsset.id).where(
+        CorpusAsset.id == asset_id, CorpusAsset.account_id == account_id,
+        CorpusAsset.media_type == kind,
+    ))).scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="语料不存在")
+    references = await _reference_cases(db, account_id, kind, {asset_id})
+    return {"items": references.get(asset_id, [])}
+
+
 @router.get("/{media_type}/{asset_id}")
 async def get_asset(media_type: str, asset_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     kind = _validate_type(media_type)
@@ -343,7 +378,7 @@ async def delete_asset(media_type: str, asset_id: str, request: Request, db: Asy
         raise HTTPException(status_code=404, detail="语料不存在")
     usage = await _usage_counts(db, account_id, kind, {asset_id})
     if usage.get(asset_id, 0):
-        raise HTTPException(status_code=409, detail="该语料仍被测试用例输入配置引用，请先解除引用")
+        raise HTTPException(status_code=409, detail="该语料仍被测试用例引用，请先解除引用")
     path = _safe_path(item.storage_path) if item.storage_path else None
     await db.delete(item)
     await db.commit()
