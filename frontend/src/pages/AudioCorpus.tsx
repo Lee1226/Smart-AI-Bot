@@ -56,18 +56,19 @@ export default function AudioCorpus() {
         expected_result: uploadExpected,
         category: uploadCategory,
         language: uploadLanguage,
+        tags: uploadTags.split(/[，,]/).map(value => value.trim()).filter(Boolean),
       })
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['audio-corpus'] })
       setSelectedFile(null); setUploadName(''); setUploadTranscript(''); setUploadExpected('')
-      setUploadCategory('general'); setUploadLanguage('zh-CN')
+      setUploadCategory('general'); setUploadLanguage('zh-CN'); setUploadTags('')
       setUploading(false)
     },
     onError: (error: any) => alert(error?.response?.data?.detail || error?.message || '上传失败'),
   })
   const updateMutation = useMutation({
-    mutationFn: (body: Pick<AudioCorpusItem, 'name' | 'transcript' | 'expected_result' | 'category' | 'language'>) => {
+    mutationFn: (body: Pick<AudioCorpusItem, 'name' | 'transcript' | 'expected_result' | 'category' | 'language' | 'tags'>) => {
       if (!editing) throw new Error('未选择语料')
       return updateAudioCorpus(editing.id, body)
     },
@@ -76,6 +77,34 @@ export default function AudioCorpus() {
       setEditing(null)
     },
     onError: (error: any) => alert(error?.response?.data?.detail || error?.message || '保存失败'),
+  })
+  const batchUploadMutation = useMutation({
+    mutationFn: () => batchUploadAudioCorpus(batchFiles, uploadCategory, uploadLanguage),
+    onSuccess: async items => {
+      alert('成功批量上传 ' + items.length + ' 条音频语料')
+      setBatchFiles([])
+      await qc.invalidateQueries({ queryKey: ['audio-corpus'] })
+    },
+    onError: (error: any) => alert(error?.response?.data?.detail || error?.message || '批量上传失败'),
+  })
+  const batchDeleteMutation = useMutation({
+    mutationFn: batchDeleteAudioCorpus,
+    onSuccess: async () => {
+      setSelectedIds([])
+      setPageNumber(1)
+      await qc.invalidateQueries({ queryKey: ['audio-corpus'] })
+    },
+    onError: (error: any) => alert(error?.response?.data?.detail || error?.message || '批量删除失败'),
+  })
+  const replaceMutation = useMutation({
+    mutationFn: ({ id, file }: { id: string; file: File }) => replaceAudioCorpusFile(id, file),
+    onSuccess: async item => {
+      setEditing(item)
+      setReplacementFile(null)
+      stopPreview()
+      await qc.invalidateQueries({ queryKey: ['audio-corpus'] })
+    },
+    onError: (error: any) => alert(error?.response?.data?.detail || error?.message || '替换音频失败'),
   })
   const deleteMutation = useMutation({
     mutationFn: deleteAudioCorpus,
@@ -101,6 +130,13 @@ export default function AudioCorpus() {
     } catch (error: any) {
       alert(error?.response?.data?.detail || '音频预览加载失败')
     }
+  }
+  async function openDetail(id: string) {
+    try { setDetail(await fetchAudioCorpusById(id)) }
+    catch (error: any) { alert(error?.response?.data?.detail || '获取语料详情失败') }
+  }
+  function toggleSelected(id: string) {
+    setSelectedIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])
   }
   function onFileChange(file?: File) {
     if (!file) return
