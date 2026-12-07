@@ -55,7 +55,7 @@ export default function AudioCorpusPicker({
       alert(`音频上传失败：${message}`)
     },
   })
-  const corpus = corpusQuery.data?.items ?? []
+  const corpus: AudioCorpusItem[] = corpusQuery.data?.items ?? []
   const totalPages = corpusQuery.data?.total_pages ?? 1
   const missingSelectedIds = [...new Set(turns.map(turn => turn.corpus_id).filter(id => id && !corpus.some(item => item.id === id) && !knownCorpus[id]))]
   const selectedDetailsQueries = useQueries({
