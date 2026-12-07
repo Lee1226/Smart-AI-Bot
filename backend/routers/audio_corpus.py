@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -47,10 +48,31 @@ class AudioCorpusOut(BaseModel):
     language: str
     created_at: str
     usage_count: int = 0
+    tags: list[str] = []
+
+
+def _normalize_tags(values) -> list[str]:
+    if isinstance(values, str):
+        try:
+            values = json.loads(values)
+        except (TypeError, ValueError):
+            values = values.split(",")
+    if not isinstance(values, list):
+        return []
+    result = []
+    seen = set()
+    for value in values:
+        tag = str(value or "").strip()[:40]
+        key = tag.casefold()
+        if tag and key not in seen:
+            result.append(tag)
+            seen.add(key)
+        if len(result) >= 20:
+            break
+    return result
 
 
 def _out(item: AudioCorpus, usage_count: int = 0) -> AudioCorpusOut:
-    return AudioCorpusOut(
         id=item.id,
         name=item.name,
         original_filename=item.original_filename,
@@ -64,6 +86,7 @@ def _out(item: AudioCorpus, usage_count: int = 0) -> AudioCorpusOut:
         language=item.language or "zh-CN",
         created_at=item.created_at.isoformat(),
         usage_count=usage_count,
+        tags=_normalize_tags(item.tags_json or "[]"),
     )
 
 
@@ -102,6 +125,7 @@ async def list_audio_corpus(
             | AudioCorpus.original_filename.ilike(keyword)
             | AudioCorpus.transcript.ilike(keyword)
             | AudioCorpus.expected_result.ilike(keyword)
+            | AudioCorpus.tags_json.ilike(keyword)
         )
     category_text = category.strip()
     if category_text and category_text != "all":
@@ -197,6 +221,7 @@ async def upload_audio_corpus(
     expected_result: str = Form(""),
     category: str = Form("general"),
     language: str = Form("zh-CN"),
+    tags: str = Form("[]"),
     db: AsyncSession = Depends(get_db),
 ):
     account_id = require_account_id(request)
@@ -241,6 +266,7 @@ async def upload_audio_corpus(
         expected_result=expected_result.strip(),
         category=(category or "general").strip()[:80],
         language=(language or "zh-CN").strip()[:32],
+        tags_json=json.dumps(_normalize_tags(tags), ensure_ascii=False),
     )
     db.add(item)
     try:
@@ -259,6 +285,7 @@ class AudioCorpusUpdate(BaseModel):
     expected_result: str = ""
     category: str = "general"
     language: str = "zh-CN"
+    tags: list[str] = []
 
 
 @router.put("/{audio_id}", response_model=AudioCorpusOut)
@@ -279,6 +306,7 @@ async def update_audio_corpus(
     item.expected_result = body.expected_result.strip()
     item.category = (body.category or "general").strip()[:80]
     item.language = (body.language or "zh-CN").strip()[:32]
+    item.tags_json = json.dumps(_normalize_tags(body.tags), ensure_ascii=False)
     await db.commit()
     await db.refresh(item)
     return _out(item)
@@ -342,3 +370,220 @@ async def delete_audio_corpus(audio_id: str, request: Request, db: AsyncSession 
     await db.delete(item)
     await db.commit()
     path.unlink(missing_ok=True)
+
+
+class AudioCorpusBatchDelete(BaseModel):
+    ids: list[str]
+
+
+class AudioCorpusCategoryRename(BaseModel):
+    new_name: str
+
+
+def _safe_audio_path(raw_path: str) -> Path:
+    path = Path(raw_path).resolve()
+    if not path.is_relative_to(AUDIO_ROOT.resolve()):
+        raise HTTPException(status_code=500, detail="音频文件存储路径异常，已阻止文件操作")
+    return path
+
+
+async def _assert_audio_not_referenced(db: AsyncSession, account_id: str, audio_ids: set[str]):
+    if not audio_ids:
+        return
+    plans = (await db.execute(select(ExecutionPlan.steps_json).where(
+        ExecutionPlan.account_id == account_id
+    ))).scalars().all()
+    for raw_steps in plans:
+        try:
+            steps = json.loads(raw_steps or "[]")
+        except (TypeError, ValueError):
+            continue
+        for step in steps if isinstance(steps, list) else []:
+            args = step.get("args") if isinstance(step, dict) else None
+            turns = args.get("turns") if isinstance(args, dict) else None
+            if isinstance(turns, list) and any(
+                isinstance(turn, dict) and str(turn.get("corpus_id") or "") in audio_ids
+                for turn in turns
+            ):
+                raise HTTPException(status_code=409, detail="所选音频语料仍被执行计划引用，请先解除引用")
+
+    case_configs = (await db.execute(
+        select(TestCase.input_config_json)
+        .outerjoin(TestSuite, TestSuite.id == TestCase.suite_id)
+        .where((TestCase.account_id == account_id) | (TestSuite.account_id == account_id))
+    )).scalars().all()
+    for raw_config in case_configs:
+        if audio_ids.intersection(audio_corpus_ids(raw_config)):
+            raise HTTPException(status_code=409, detail="所选音频语料仍被测试用例输入配置引用，请先解除引用")
+
+
+def _inspect_audio_file(path: Path) -> float:
+    import soundfile as sf
+    info = sf.info(str(path))
+    duration = float(info.duration)
+    if duration <= 0:
+        raise ValueError("音频时长无效")
+    return duration
+
+
+@router.put("/categories/{category_name}")
+async def rename_audio_corpus_category(
+    category_name: str, body: AudioCorpusCategoryRename, request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    account_id = require_account_id(request)
+    old_name = category_name.strip()
+    new_name = body.new_name.strip()
+    if not old_name or not new_name or len(new_name) > 80:
+        raise HTTPException(status_code=422, detail="分类名称不能为空且不能超过 80 个字符")
+    if old_name == new_name:
+        return {"updated": 0, "category": new_name}
+    rows = (await db.execute(select(AudioCorpus).where(
+        AudioCorpus.account_id == account_id, AudioCorpus.category == old_name
+    ))).scalars().all()
+    for row in rows:
+        row.category = new_name
+    await db.commit()
+    return {"updated": len(rows), "category": new_name}
+
+
+@router.post("/batch", response_model=list[AudioCorpusOut], status_code=201)
+async def batch_upload_audio_corpus(
+    request: Request,
+    files: list[UploadFile] = File(...),
+    category: str = Form("general"),
+    language: str = Form("zh-CN"),
+    db: AsyncSession = Depends(get_db),
+):
+    account_id = require_account_id(request)
+    if not files or len(files) > 20:
+        raise HTTPException(status_code=422, detail="一次最多上传 20 个音频文件")
+    staged_paths: list[Path] = []
+    items: list[AudioCorpus] = []
+    total_bytes = 0
+    try:
+        for upload in files:
+            filename = Path(upload.filename or "audio").name
+            extension = Path(filename).suffix.lower()
+            if extension not in ALLOWED_EXTENSIONS:
+                raise HTTPException(status_code=415, detail=f"{filename}：仅支持 WAV、MP3、FLAC、OGG")
+            content = await upload.read(MAX_AUDIO_BYTES + 1)
+            if not content:
+                raise HTTPException(status_code=400, detail=f"{filename}：音频文件为空")
+            if len(content) > MAX_AUDIO_BYTES:
+                raise HTTPException(status_code=413, detail=f"{filename}：单个文件不能超过 50 MB")
+            total_bytes += len(content)
+            if total_bytes > 200 * 1024 * 1024:
+                raise HTTPException(status_code=413, detail="单次批量上传总大小不能超过 200 MB")
+            item_id = uuid.uuid4().hex
+            directory = _account_storage_dir(account_id)
+            directory.mkdir(parents=True, exist_ok=True)
+            target = directory / f"{item_id}{extension}"
+            target.write_bytes(content)
+            staged_paths.append(target)
+            try:
+                duration = await asyncio.to_thread(_inspect_audio_file, target)
+            except Exception as exc:
+                raise HTTPException(status_code=415, detail=f"{filename}：音频格式无法解码或文件已损坏") from exc
+            items.append(AudioCorpus(
+                id=item_id, account_id=account_id,
+                name=filename.rsplit(".", 1)[0][:200],
+                original_filename=filename[:255], storage_path=str(target),
+                format=extension.lstrip("."), mime_type=upload.content_type or "application/octet-stream",
+                size_bytes=len(content), duration_seconds=round(duration, 3),
+                transcript="", expected_result="", category=(category or "general").strip()[:80],
+                language=(language or "zh-CN").strip()[:32], tags_json="[]",
+            ))
+        db.add_all(items)
+        await db.commit()
+        for item in items:
+            await db.refresh(item)
+        return [_out(item) for item in items]
+    except Exception:
+        await db.rollback()
+        for path in staged_paths:
+            path.unlink(missing_ok=True)
+        raise
+
+
+@router.post("/batch-delete", status_code=204)
+async def batch_delete_audio_corpus(
+    body: AudioCorpusBatchDelete, request: Request, db: AsyncSession = Depends(get_db)
+):
+    account_id = require_account_id(request)
+    ids = {str(value).strip() for value in body.ids if str(value).strip()}
+    if not ids:
+        raise HTTPException(status_code=422, detail="请至少选择一条音频语料")
+    if len(ids) > 100:
+        raise HTTPException(status_code=422, detail="单次最多删除 100 条音频语料")
+    rows = (await db.execute(select(AudioCorpus).where(
+        AudioCorpus.account_id == account_id, AudioCorpus.id.in_(ids)
+    ))).scalars().all()
+    if len(rows) != len(ids):
+        raise HTTPException(status_code=404, detail="部分音频语料不存在或无权访问")
+    await _assert_audio_not_referenced(db, account_id, ids)
+    paths = [_safe_audio_path(row.storage_path) for row in rows]
+    for row in rows:
+        await db.delete(row)
+    await db.commit()
+    for path in paths:
+        path.unlink(missing_ok=True)
+
+
+@router.get("/{audio_id}", response_model=AudioCorpusOut)
+async def get_audio_corpus(audio_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    account_id = require_account_id(request)
+    item = (await db.execute(select(AudioCorpus).where(
+        AudioCorpus.id == audio_id, AudioCorpus.account_id == account_id
+    ))).scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="音频语料不存在")
+    return _out(item)
+
+
+@router.put("/{audio_id}/file", response_model=AudioCorpusOut)
+async def replace_audio_corpus_file(
+    audio_id: str, request: Request, file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+):
+    account_id = require_account_id(request)
+    item = (await db.execute(select(AudioCorpus).where(
+        AudioCorpus.id == audio_id, AudioCorpus.account_id == account_id
+    ))).scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="音频语料不存在")
+    filename = Path(file.filename or "audio").name
+    extension = Path(filename).suffix.lower()
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=415, detail="仅支持 WAV、MP3、FLAC、OGG 音频文件")
+    content = await file.read(MAX_AUDIO_BYTES + 1)
+    if not content:
+        raise HTTPException(status_code=400, detail="音频文件为空")
+    if len(content) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="音频文件不能超过 50 MB")
+    directory = _account_storage_dir(account_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / f"{uuid.uuid4().hex}{extension}"
+    target.write_bytes(content)
+    try:
+        duration = await asyncio.to_thread(_inspect_audio_file, target)
+    except Exception as exc:
+        target.unlink(missing_ok=True)
+        raise HTTPException(status_code=415, detail="音频格式无法解码或文件已损坏") from exc
+    old_path = _safe_audio_path(item.storage_path)
+    item.storage_path = str(target)
+    item.original_filename = filename[:255]
+    item.format = extension.lstrip(".")
+    item.mime_type = file.content_type or "application/octet-stream"
+    item.size_bytes = len(content)
+    item.duration_seconds = round(duration, 3)
+    try:
+        await db.commit()
+        await db.refresh(item)
+    except Exception:
+        await db.rollback()
+        target.unlink(missing_ok=True)
+        raise
+    if old_path != target:
+        old_path.unlink(missing_ok=True)
+    return _out(item)
