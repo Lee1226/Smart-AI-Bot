@@ -93,6 +93,65 @@ def _account_storage_dir(account_id: str) -> Path:
     return AUDIO_ROOT / account_key
 
 
+async def _audio_reference_cases(
+    db: AsyncSession, account_id: str, audio_ids: set[str]
+) -> dict[str, list[dict]]:
+    if not audio_ids:
+        return {}
+    case_rows = (await db.execute(
+        select(
+            TestCase.id, TestCase.name, TestCase.path,
+            TestSuite.id, TestSuite.name, TestCase.input_config_json,
+        )
+        .outerjoin(TestSuite, TestSuite.id == TestCase.suite_id)
+        .where((TestCase.account_id == account_id) | (TestSuite.account_id == account_id))
+    )).all()
+    case_info = {
+        case_id: {
+            "test_case_id": case_id,
+            "test_case_name": (name or path or "未命名测试用例").strip(),
+            "suite_id": suite_id or "",
+            "suite_name": suite_name or "未命名套件",
+        }
+        for case_id, name, path, suite_id, suite_name, _ in case_rows
+    }
+    references: dict[str, dict[str, dict]] = {audio_id: {} for audio_id in audio_ids}
+
+    # Input assets and execution-flow audio steps are both owned by a test case.
+    for case_id, _, _, _, _, raw_config in case_rows:
+        for audio_id in audio_corpus_ids(raw_config):
+            if audio_id in references:
+                references[audio_id][case_id] = case_info[case_id]
+
+    plans = (await db.execute(
+        select(ExecutionPlan.test_case_id, ExecutionPlan.steps_json)
+        .where(ExecutionPlan.account_id == account_id)
+    )).all()
+    for case_id, raw_steps in plans:
+        if not case_id or case_id not in case_info:
+            continue
+        try:
+            steps = json.loads(raw_steps or "[]")
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if not isinstance(steps, list):
+            continue
+        for step in steps:
+            args = step.get("args") if isinstance(step, dict) else None
+            turns = args.get("turns") if isinstance(args, dict) else None
+            if not isinstance(turns, list):
+                continue
+            for turn in turns:
+                audio_id = str(turn.get("corpus_id") or "").strip() if isinstance(turn, dict) else ""
+                if audio_id in references:
+                    references[audio_id][case_id] = case_info[case_id]
+
+    return {
+        audio_id: sorted(items.values(), key=lambda item: (item["suite_name"], item["test_case_name"]))
+        for audio_id, items in references.items()
+    }
+
+
 class AudioCorpusPage(BaseModel):
     items: list[AudioCorpusOut]
     total: int
@@ -144,49 +203,17 @@ async def list_audio_corpus(
         .limit(page_size)
     )).scalars().all()
 
-    # Count references across plans and test-case input configurations. The
-    # count is a reference count, not merely the number of plans containing it.
-    plans = (await db.execute(select(ExecutionPlan.steps_json).where(
-        ExecutionPlan.account_id == account_id
-    ))).scalars().all()
-    usage: dict[str, int] = {}
-    for raw_steps in plans:
-        try:
-            steps = json.loads(raw_steps or "[]")
-        except (TypeError, json.JSONDecodeError):
-            continue
-        if not isinstance(steps, list):
-            continue
-        for step in steps:
-            args = step.get("args") if isinstance(step, dict) else None
-            turns = args.get("turns") if isinstance(args, dict) else None
-            if isinstance(turns, list):
-                for turn in turns:
-                    corpus_id = str(turn.get("corpus_id") or "") if isinstance(turn, dict) else ""
-                    if corpus_id:
-                        usage[corpus_id] = usage.get(corpus_id, 0) + 1
-
-    cases = (await db.execute(
-        select(TestCase.input_config_json)
-        .outerjoin(TestSuite, TestSuite.id == TestCase.suite_id)
-        .where((TestCase.account_id == account_id) | (TestSuite.account_id == account_id))
-    )).scalars().all()
-    for raw_config in cases:
-        for corpus_id in audio_corpus_ids(raw_config):
-            usage[corpus_id] = usage.get(corpus_id, 0) + 1
+    all_audio_ids = set((await db.execute(
+        select(AudioCorpus.id).where(AudioCorpus.account_id == account_id)
+    )).scalars().all())
+    references = await _audio_reference_cases(db, account_id, all_audio_ids)
+    usage = {audio_id: len(items) for audio_id, items in references.items()}
 
     total_duration = float((await db.execute(
         select(func.coalesce(func.sum(AudioCorpus.duration_seconds), 0.0))
         .where(AudioCorpus.account_id == account_id)
     )).scalar_one())
-    referenced_count = 0
-    if usage:
-        referenced_count = int((await db.execute(
-            select(func.count()).select_from(AudioCorpus).where(
-                AudioCorpus.account_id == account_id,
-                AudioCorpus.id.in_(list(usage.keys())),
-            )
-        )).scalar_one())
+    referenced_count = sum(1 for count in usage.values() if count > 0)
 
     return AudioCorpusPage(
         items=[_out(row, usage.get(row.id, 0)) for row in rows],
@@ -493,6 +520,20 @@ async def batch_delete_audio_corpus(
     await db.commit()
     for path in paths:
         path.unlink(missing_ok=True)
+
+
+@router.get("/{audio_id}/references")
+async def get_audio_corpus_references(
+    audio_id: str, request: Request, db: AsyncSession = Depends(get_db)
+):
+    account_id = require_account_id(request)
+    item = (await db.execute(select(AudioCorpus.id).where(
+        AudioCorpus.id == audio_id, AudioCorpus.account_id == account_id
+    ))).scalar_one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="音频语料不存在")
+    references = await _audio_reference_cases(db, account_id, {audio_id})
+    return {"items": references.get(audio_id, [])}
 
 
 @router.get("/{audio_id}", response_model=AudioCorpusOut)
