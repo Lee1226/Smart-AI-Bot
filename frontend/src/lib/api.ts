@@ -918,6 +918,15 @@ export interface AudioCorpusPage {
   total_duration_seconds: number
   referenced_count: number
 }
+
+export interface CorpusReferenceCase {
+  test_case_id: string
+  test_case_name: string
+  suite_id: string
+  suite_name: string
+}
+export const fetchAudioCorpusReferences = (id: string) =>
+  api.get<{ items: CorpusReferenceCase[] }>(`/audio-corpus/${id}/references`).then(r => r.data.items)
 export const fetchAudioCorpus = (params: { q?: string; category?: string; page?: number; page_size?: number } = {}) =>
   api.get<AudioCorpusPage>('/audio-corpus', { params }).then(r => r.data)
 export const fetchAudioOutputDevices = () =>
@@ -982,6 +991,8 @@ export interface ManagedCorpusPage {
 }
 export const fetchManagedCorpus = (type: ManagedCorpusType, params: { q?: string; category?: string; page?: number; page_size?: number } = {}) =>
   api.get<ManagedCorpusPage>(`/corpus-library/${type}`, { params }).then(r => r.data)
+export const fetchManagedCorpusReferences = (type: ManagedCorpusType, id: string) =>
+  api.get<{ items: CorpusReferenceCase[] }>(`/corpus-library/${type}/${id}/references`).then(r => r.data.items)
 export const createManagedCorpus = (type: ManagedCorpusType, data: { name: string; content?: string; category: string; tags: string[]; file?: File }) => {
   const form = new FormData()
   form.append('name', data.name)
