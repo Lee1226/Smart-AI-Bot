@@ -969,6 +969,7 @@ export interface CorpusAssetRef {
   transcript?: string
   language?: string
   category?: string
+  tags?: string[]
   created_at?: string
 }
 
