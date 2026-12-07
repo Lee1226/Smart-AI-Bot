@@ -897,6 +897,7 @@ export interface AudioCorpusItem {
   language: string
   created_at: string
   usage_count: number
+  tags: string[]
 }
 export interface AudioPlaybackTurn {
   corpus_id: string
@@ -922,7 +923,7 @@ export const fetchAudioCorpus = (params: { q?: string; category?: string; page?:
   api.get<AudioCorpusPage>('/audio-corpus', { params }).then(r => r.data)
 export const fetchAudioOutputDevices = () =>
   api.get<{ devices: AudioOutputDevice[] }>('/audio-corpus/output-devices').then(r => r.data.devices)
-export const uploadAudioCorpus = async (file: File, metadata: { name?: string; transcript?: string; expected_result?: string; category?: string; language?: string } = {}) => {
+export const uploadAudioCorpus = async (file: File, metadata: { name?: string; transcript?: string; expected_result?: string; category?: string; language?: string; tags?: string[] } = {}) => {
   const form = new FormData()
   form.append('file', file)
   form.append('name', metadata.name || '')
@@ -930,9 +931,28 @@ export const uploadAudioCorpus = async (file: File, metadata: { name?: string; t
   form.append('expected_result', metadata.expected_result || '')
   form.append('category', metadata.category || 'general')
   form.append('language', metadata.language || 'zh-CN')
+  form.append('tags', JSON.stringify(metadata.tags || []))
   return api.post<AudioCorpusItem>('/audio-corpus', form).then(r => r.data)
 }
-export const updateAudioCorpus = (id: string, body: Pick<AudioCorpusItem, 'name' | 'transcript' | 'expected_result' | 'category' | 'language'>) =>
+export const batchUploadAudioCorpus = (files: File[], category = 'general', language = 'zh-CN') => {
+  const form = new FormData()
+  files.forEach(file => form.append('files', file))
+  form.append('category', category)
+  form.append('language', language)
+  return api.post<AudioCorpusItem[]>('/audio-corpus/batch', form).then(r => r.data)
+}
+export const batchDeleteAudioCorpus = (ids: string[]) =>
+  api.post('/audio-corpus/batch-delete', { ids })
+export const fetchAudioCorpusById = (id: string) =>
+  api.get<AudioCorpusItem>('/audio-corpus/' + id).then(r => r.data)
+export const replaceAudioCorpusFile = (id: string, file: File) => {
+  const form = new FormData()
+  form.append('file', file)
+  return api.put<AudioCorpusItem>('/audio-corpus/' + id + '/file', form).then(r => r.data)
+}
+export const renameAudioCorpusCategory = (category: string, new_name: string) =>
+  api.put<{ updated: number; category: string }>('/audio-corpus/categories/' + encodeURIComponent(category), { new_name }).then(r => r.data)
+export const updateAudioCorpus = (id: string, body: Pick<AudioCorpusItem, 'name' | 'transcript' | 'expected_result' | 'category' | 'language' | 'tags'>) =>
   api.put<AudioCorpusItem>(`/audio-corpus/${id}`, body).then(r => r.data)
 export const fetchAudioCorpusFile = (id: string) =>
   api.get<Blob>(`/audio-corpus/${id}/file`, { responseType: 'blob' }).then(r => r.data)
