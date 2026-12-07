@@ -2,7 +2,6 @@
 
 本文介绍如何在 Windows 本地启动翼矩AI终端测试系统，并开始配置测试环境。
 
-[English](getting-started.md) · **简体中文**
 
 ## 1. 准备环境
 
