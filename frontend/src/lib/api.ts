@@ -997,6 +997,8 @@ export const updateManagedCorpus = (type: ManagedCorpusType, id: string, data: {
   api.put<ManagedCorpusItem>(`/corpus-library/${type}/${id}`, data).then(r => r.data)
 export const deleteManagedCorpus = (type: ManagedCorpusType, id: string) =>
   api.delete(`/corpus-library/${type}/${id}`)
+export const batchDeleteManagedCorpus = (type: ManagedCorpusType, ids: string[]) =>
+  api.post(`/corpus-library/${type}/batch-delete`, { ids })
 export const replaceManagedCorpusFile = (type: ManagedCorpusType, id: string, file: File) => {
   const form = new FormData()
   form.append('file', file)
