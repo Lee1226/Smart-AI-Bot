@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   fetchSuite, fetchDevices, fetchTrends, runTree, runNode, startRun,
   TrendPoint, fetchRuns, deleteRun, Run, setSuiteAppPackage, fetchProjects, setSuiteProject,
-  fetchSuiteCases, createSuiteCase, renameSuiteCase, updateSuiteCase, SuiteCase,
+  fetchSuiteCases, createSuiteCase, renameSuiteCase, deleteSuiteCase, updateSuiteCase, SuiteCase,
 } from '../lib/api'
 import TestAccountSelect from '../components/TestAccountSelect'
 import StepTreeEditor from '../components/StepTreeEditor'
@@ -333,14 +333,15 @@ export default function SuiteDetail() {
                   }}>{t('+ 新增测试用例', '+ Add test case')}</button>
               </div>
               {cases.length === 0 ? <p className="py-4 text-center text-sm text-slate-400">{t('该套件还没有测试用例，请先新增一个。', 'This suite has no test cases yet. Add one to begin.')}</p> : (
-                <div className="flex flex-wrap gap-2">
-                  {cases.map((item: SuiteCase) => <div key={item.id}
-                    className={`group flex items-stretch overflow-hidden rounded-lg border text-xs ${selectedCaseId === item.id ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-slate-200 text-slate-600'}`}>
-                    <button onClick={() => setSelectedCaseId(item.id)} className="min-w-0 px-3 py-2 text-left hover:bg-slate-50/70">
-                      <span className="block font-medium">{item.name || item.path || t('未命名用例', 'Untitled case')}</span>
+                <div className="flex max-h-[360px] flex-col gap-1.5 overflow-y-auto pr-1">
+                  {cases.map((item: SuiteCase, index: number) => <div key={item.id}
+                    className={`group flex items-center justify-between gap-2 overflow-hidden rounded-lg border text-xs ${selectedCaseId === item.id ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                    <button onClick={() => setSelectedCaseId(item.id)} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left">
+                      <span className="w-5 shrink-0 text-center text-[11px] text-slate-400">{index + 1}</span>
+                      <span className="min-w-0 truncate font-medium">{item.name || item.path || t('未命名用例', 'Untitled case')}</span>
                     </button>
                     <button type="button" title={t('修改用例名称', 'Rename test case')}
-                      className="border-l border-slate-200 px-2 text-slate-400 opacity-60 transition hover:bg-white hover:text-blue-700 group-hover:opacity-100"
+                      className="border-l border-slate-200 px-2.5 py-2 text-slate-400 transition hover:bg-white hover:text-blue-700"
                       onClick={async () => {
                         const nextName = window.prompt(t('修改测试用例名称', 'Rename test case'), item.name)
                         if (nextName === null || !nextName.trim() || nextName.trim() === item.name) return
@@ -355,6 +356,27 @@ export default function SuiteDetail() {
                           alert(message)
                         }
                       }}>✎</button>
+                    <button type="button" title={t('删除测试用例', 'Delete test case')}
+                      className="border-l border-slate-200 px-2.5 py-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                      onClick={async () => {
+                        const caseName = item.name || item.path || t('未命名用例', 'Untitled case')
+                        if (!window.confirm(t(`确定删除测试用例“${caseName}”吗？步骤树、执行流程和评分配置将一并删除，但历史任务及评分记录会保留。`, `Delete test case “${caseName}”? Its step tree, execution flow and rating bindings will be deleted, while historical runs and rating records are retained.`))) return
+                        try {
+                          await deleteSuiteCase(suiteId!, item.id)
+                          if (selectedCaseId === item.id) {
+                            const remaining = cases.filter((entry: SuiteCase) => entry.id !== item.id)
+                            setSelectedCaseId(remaining[0]?.id || '')
+                          }
+                          await Promise.all([
+                            queryClient.invalidateQueries({ queryKey: ['suite-cases', suiteId] }),
+                            queryClient.invalidateQueries({ queryKey: ['case-rating-config-list'] }),
+                            queryClient.invalidateQueries({ queryKey: ['trends', suiteId] }),
+                          ])
+                        } catch (error) {
+                          const message = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(error)
+                          alert(message)
+                        }
+                      }}>×</button>
                   </div>)}
                 </div>
               )}
