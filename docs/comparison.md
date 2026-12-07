@@ -1,4 +1,6 @@
-# Comparison with Similar Tools
+# Historical Technical Comparison (Reference)
+
+> This document records an earlier technical comparison of Android agent automation tools. It is not the current product positioning, competitive assessment, or feature-support commitment for YiJu AI Test. Feature counts, third-party project status, and comparison conclusions may be outdated and should not be used as current selection guidance.
 
 > Honest assessment of how Smart-AI-Bot compares to DroidRun, Midscene.js, and AutoGLM.
 
