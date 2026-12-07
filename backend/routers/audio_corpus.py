@@ -7,7 +7,6 @@ import json
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
@@ -43,7 +42,6 @@ class AudioCorpusOut(BaseModel):
     size_bytes: int
     duration_seconds: float
     transcript: str
-    expected_result: str
     category: str
     language: str
     created_at: str
@@ -82,7 +80,6 @@ def _out(item: AudioCorpus, usage_count: int = 0) -> AudioCorpusOut:
         size_bytes=item.size_bytes,
         duration_seconds=item.duration_seconds,
         transcript=item.transcript or "",
-        expected_result=item.expected_result or "",
         category=item.category or "general",
         language=item.language or "zh-CN",
         created_at=item.created_at.isoformat(),
@@ -125,7 +122,6 @@ async def list_audio_corpus(
             AudioCorpus.name.ilike(keyword)
             | AudioCorpus.original_filename.ilike(keyword)
             | AudioCorpus.transcript.ilike(keyword)
-            | AudioCorpus.expected_result.ilike(keyword)
             | AudioCorpus.tags_json.ilike(keyword)
         )
     category_text = category.strip()
@@ -219,7 +215,6 @@ async def upload_audio_corpus(
     file: UploadFile = File(...),
     name: str = Form(""),
     transcript: str = Form(""),
-    expected_result: str = Form(""),
     category: str = Form("general"),
     language: str = Form("zh-CN"),
     tags: str = Form("[]"),
@@ -264,7 +259,6 @@ async def upload_audio_corpus(
         size_bytes=len(content),
         duration_seconds=round(duration, 3),
         transcript=transcript.strip(),
-        expected_result=expected_result.strip(),
         category=(category or "general").strip()[:80],
         language=(language or "zh-CN").strip()[:32],
         tags_json=json.dumps(_normalize_tags(tags), ensure_ascii=False),
@@ -283,8 +277,6 @@ async def upload_audio_corpus(
 class AudioCorpusUpdate(BaseModel):
     name: str
     transcript: str = ""
-    # 保留历史字段兼容；编辑表单不再维护预期响应。
-    expected_result: Optional[str] = None
     category: str = "general"
     language: str = "zh-CN"
     tags: list[str] = []
@@ -305,8 +297,6 @@ async def update_audio_corpus(
         raise HTTPException(status_code=422, detail="音频名称不能为空")
     item.name = name[:200]
     item.transcript = body.transcript.strip()
-    if body.expected_result is not None:
-        item.expected_result = body.expected_result.strip()
     item.category = (body.category or "general").strip()[:80]
     item.language = (body.language or "zh-CN").strip()[:32]
     item.tags_json = json.dumps(_normalize_tags(body.tags), ensure_ascii=False)
@@ -464,7 +454,7 @@ async def batch_upload_audio_corpus(
                 original_filename=filename[:255], storage_path=str(target),
                 format=extension.lstrip("."), mime_type=upload.content_type or "application/octet-stream",
                 size_bytes=len(content), duration_seconds=round(duration, 3),
-                transcript="", expected_result="", category=(category or "general").strip()[:80],
+                transcript="", category=(category or "general").strip()[:80],
                 language=(language or "zh-CN").strip()[:32], tags_json="[]",
             ))
         db.add_all(items)
