@@ -952,7 +952,7 @@ export const replaceAudioCorpusFile = (id: string, file: File) => {
 }
 export const renameAudioCorpusCategory = (old_name: string, new_name: string) =>
   api.put<{ updated: number; category: string }>('/audio-corpus/categories/rename', { old_name, new_name }).then(r => r.data)
-export const updateAudioCorpus = (id: string, body: Pick<AudioCorpusItem, 'name' | 'transcript' | 'expected_result' | 'category' | 'language' | 'tags'>) =>
+export const updateAudioCorpus = (id: string, body: Pick<AudioCorpusItem, 'name' | 'transcript' | 'category' | 'language' | 'tags'>) =>
   api.put<AudioCorpusItem>(`/audio-corpus/${id}`, body).then(r => r.data)
 export const fetchAudioCorpusFile = (id: string) =>
   api.get<Blob>(`/audio-corpus/${id}/file`, { responseType: 'blob' }).then(r => r.data)
