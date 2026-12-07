@@ -117,6 +117,10 @@ async def init_db():
             "subgoal_desc": "TEXT DEFAULT ''",
         })
 
+        await _ensure_columns("audio_corpus", {
+            "tags_json": "TEXT DEFAULT '[]'",
+        })
+
         await _ensure_columns("test_cases", {
             "name": "VARCHAR DEFAULT ''",
             "parameters": "TEXT DEFAULT ''",
