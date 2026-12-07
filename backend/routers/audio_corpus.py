@@ -533,6 +533,7 @@ async def replace_audio_corpus_file(
         raise HTTPException(status_code=400, detail="音频文件为空")
     if len(content) > MAX_AUDIO_BYTES:
         raise HTTPException(status_code=413, detail="音频文件不能超过 50 MB")
+    old_path = _safe_audio_path(item.storage_path)
     directory = _account_storage_dir(account_id)
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / f"{uuid.uuid4().hex}{extension}"
@@ -542,7 +543,6 @@ async def replace_audio_corpus_file(
     except Exception as exc:
         target.unlink(missing_ok=True)
         raise HTTPException(status_code=415, detail="音频格式无法解码或文件已损坏") from exc
-    old_path = _safe_audio_path(item.storage_path)
     item.storage_path = str(target)
     item.original_filename = filename[:255]
     item.format = extension.lstrip(".")
