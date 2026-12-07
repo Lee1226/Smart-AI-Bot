@@ -73,6 +73,7 @@ def _normalize_tags(values) -> list[str]:
 
 
 def _out(item: AudioCorpus, usage_count: int = 0) -> AudioCorpusOut:
+    return AudioCorpusOut(
         id=item.id,
         name=item.name,
         original_filename=item.original_filename,
