@@ -122,6 +122,14 @@ async def init_db():
             "tags_json": "TEXT DEFAULT '[]'",
         })
 
+        # Audio corpus no longer stores an expected-response field. Drop it
+        # from existing SQLite databases as well as omitting it from the ORM.
+        audio_columns = {
+            row[1] for row in (await conn.execute(text("PRAGMA table_info(audio_corpus)"))).fetchall()
+        }
+        if "expected_result" in audio_columns:
+            await conn.exec_driver_sql("ALTER TABLE audio_corpus DROP COLUMN expected_result")
+
         await _ensure_columns("test_cases", {
             "name": "VARCHAR DEFAULT ''",
             "parameters": "TEXT DEFAULT ''",
