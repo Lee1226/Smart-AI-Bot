@@ -958,6 +958,55 @@ export const fetchAudioCorpusFile = (id: string) =>
   api.get<Blob>(`/audio-corpus/${id}/file`, { responseType: 'blob' }).then(r => r.data)
 export const deleteAudioCorpus = (id: string) => api.delete(`/audio-corpus/${id}`)
 
+
+export type ManagedCorpusType = 'text' | 'image' | 'video' | 'file'
+export interface ManagedCorpusItem {
+  id: string
+  media_type: ManagedCorpusType
+  name: string
+  content: string
+  original_filename: string
+  mime_type: string
+  size_bytes: number
+  category: string
+  tags: string[]
+  created_at: string
+  usage_count: number
+}
+export interface ManagedCorpusPage {
+  items: ManagedCorpusItem[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+  categories: string[]
+  referenced_count: number
+}
+export const fetchManagedCorpus = (type: ManagedCorpusType, params: { q?: string; category?: string; page?: number; page_size?: number } = {}) =>
+  api.get<ManagedCorpusPage>(`/corpus-library/${type}`, { params }).then(r => r.data)
+export const createManagedCorpus = (type: ManagedCorpusType, data: { name: string; content?: string; category: string; tags: string[]; file?: File }) => {
+  const form = new FormData()
+  form.append('name', data.name)
+  form.append('content', data.content || '')
+  form.append('category', data.category || 'general')
+  form.append('tags', JSON.stringify(data.tags || []))
+  if (data.file) form.append('file', data.file)
+  return api.post<ManagedCorpusItem>(`/corpus-library/${type}`, form).then(r => r.data)
+}
+export const updateManagedCorpus = (type: ManagedCorpusType, id: string, data: { name: string; content?: string; category: string; tags: string[] }) =>
+  api.put<ManagedCorpusItem>(`/corpus-library/${type}/${id}`, data).then(r => r.data)
+export const deleteManagedCorpus = (type: ManagedCorpusType, id: string) =>
+  api.delete(`/corpus-library/${type}/${id}`)
+export const replaceManagedCorpusFile = (type: ManagedCorpusType, id: string, file: File) => {
+  const form = new FormData()
+  form.append('file', file)
+  return api.put<ManagedCorpusItem>(`/corpus-library/${type}/${id}/file`, form).then(r => r.data)
+}
+export const fetchManagedCorpusFile = (type: ManagedCorpusType, id: string) =>
+  api.get<Blob>(`/corpus-library/${type}/${id}/file`, { responseType: 'blob' }).then(r => r.data)
+export const renameManagedCorpusCategory = (type: ManagedCorpusType, old_name: string, new_name: string) =>
+  api.put<{ updated: number; category: string }>(`/corpus-library/categories/${type}/rename`, { old_name, new_name }).then(r => r.data)
+
 export interface CorpusAssetRef {
   source: string
   asset_id: string
