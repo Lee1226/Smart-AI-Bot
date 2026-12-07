@@ -37,14 +37,6 @@ export default function AudioCorpusPicker({
     queryKey: ['audio-corpus', 'picker', keyword, page],
     queryFn: () => fetchAudioCorpus({ q: keyword.trim(), page, page_size: pageSize }),
   })
-  const missingSelectedIds = [...new Set(turns.map(turn => turn.corpus_id).filter(id => id && !corpus.some(item => item.id === id) && !knownCorpus[id]))]
-  const selectedDetailsQueries = useQueries({
-    queries: missingSelectedIds.map(id => ({
-      queryKey: ['audio-corpus', 'detail', id],
-      queryFn: () => fetchAudioCorpusById(id),
-    })),
-  })
-  const selectedDetails = Object.fromEntries(selectedDetailsQueries.flatMap(query => query.data ? [[query.data.id, query.data]] : []))
   const devicesQuery = useQuery({ queryKey: ['audio-output-devices'], queryFn: fetchAudioOutputDevices })
   const uploadMutation = useMutation({
     mutationFn: (file: File) => uploadAudioCorpus(file, { transcript, expected_result: expectedResult }),
@@ -65,6 +57,14 @@ export default function AudioCorpusPicker({
   })
   const corpus = corpusQuery.data?.items ?? []
   const totalPages = corpusQuery.data?.total_pages ?? 1
+  const missingSelectedIds = [...new Set(turns.map(turn => turn.corpus_id).filter(id => id && !corpus.some(item => item.id === id) && !knownCorpus[id]))]
+  const selectedDetailsQueries = useQueries({
+    queries: missingSelectedIds.map(id => ({
+      queryKey: ['audio-corpus', 'detail', id],
+      queryFn: () => fetchAudioCorpusById(id),
+    })),
+  })
+  const selectedDetails = Object.fromEntries(selectedDetailsQueries.flatMap(query => query.data ? [[query.data.id, query.data]] : []))
   const devices = devicesQuery.data || []
 
   useEffect(() => {
