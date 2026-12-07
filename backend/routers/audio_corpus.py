@@ -536,8 +536,8 @@ async def replace_audio_corpus_file(
     directory = _account_storage_dir(account_id)
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / f"{uuid.uuid4().hex}{extension}"
-    target.write_bytes(content)
     try:
+        target.write_bytes(content)
         duration = await asyncio.to_thread(_inspect_audio_file, target)
     except Exception as exc:
         target.unlink(missing_ok=True)
@@ -551,11 +551,11 @@ async def replace_audio_corpus_file(
     item.duration_seconds = round(duration, 3)
     try:
         await db.commit()
-        await db.refresh(item)
     except Exception:
         await db.rollback()
         target.unlink(missing_ok=True)
         raise
+    await db.refresh(item)
     if old_path != target:
         old_path.unlink(missing_ok=True)
     return _out(item)
