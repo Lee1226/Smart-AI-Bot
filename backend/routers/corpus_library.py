@@ -121,6 +121,9 @@ class CategoryRename(BaseModel):
     old_name: str
     new_name: str
 
+class AssetBatchDelete(BaseModel):
+    ids: list[str] = Field(default_factory=list)
+
 
 @router.get("/{media_type}")
 async def list_assets(
@@ -345,6 +348,48 @@ async def delete_asset(media_type: str, asset_id: str, request: Request, db: Asy
     await db.delete(item)
     await db.commit()
     if path:
+        path.unlink(missing_ok=True)
+
+
+@router.post("/{media_type}/batch-delete", status_code=204)
+async def batch_delete_assets(
+    media_type: str, body: AssetBatchDelete, request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    kind = _validate_type(media_type)
+    account_id = require_account_id(request)
+    ids = {str(value).strip() for value in body.ids if str(value).strip()}
+    if not ids:
+        raise HTTPException(status_code=422, detail="请至少选择一条语料")
+    if len(ids) > 100:
+        raise HTTPException(status_code=422, detail="单次最多删除 100 条语料")
+
+    rows = (await db.execute(select(CorpusAsset).where(
+        CorpusAsset.account_id == account_id,
+        CorpusAsset.media_type == kind,
+        CorpusAsset.id.in_(ids),
+    ))).scalars().all()
+    if len(rows) != len(ids):
+        raise HTTPException(status_code=404, detail="部分语料不存在或无权访问")
+
+    usage = await _usage_counts(db, account_id, kind, ids)
+    referenced = [row for row in rows if usage.get(row.id, 0) > 0]
+    if referenced:
+        details = "、".join(
+            f"{row.name}（引用 {usage[row.id]} 次）" for row in referenced[:8]
+        )
+        if len(referenced) > 8:
+            details += f"等另外 {len(referenced) - 8} 条"
+        raise HTTPException(
+            status_code=409,
+            detail=f"以下语料仍被测试用例引用，本次批量删除已取消：{details}",
+        )
+
+    paths = [_safe_path(row.storage_path) for row in rows if row.storage_path]
+    for row in rows:
+        await db.delete(row)
+    await db.commit()
+    for path in paths:
         path.unlink(missing_ok=True)
 
 
