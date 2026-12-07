@@ -23,7 +23,6 @@ class AudioCorpus(Base):
     size_bytes: Mapped[int] = mapped_column(Integer, default=0)
     duration_seconds: Mapped[float] = mapped_column(Float, default=0.0)
     transcript: Mapped[str] = mapped_column(Text, default="")
-    expected_result: Mapped[str] = mapped_column(Text, default="")
     category: Mapped[str] = mapped_column(String, default="general")
     language: Mapped[str] = mapped_column(String, default="zh-CN")
     tags_json: Mapped[str] = mapped_column(Text, default="[]")
