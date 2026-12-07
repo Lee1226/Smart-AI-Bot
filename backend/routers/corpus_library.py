@@ -152,12 +152,16 @@ async def list_assets(
         CorpusAsset.created_at.desc(), CorpusAsset.id.desc()
     ).offset((page - 1) * page_size).limit(page_size))).scalars().all()
     usage = await _usage_counts(db, account_id, kind, {row.id for row in rows})
+    all_ids = set((await db.execute(select(CorpusAsset.id).where(
+        CorpusAsset.account_id == account_id, CorpusAsset.media_type == kind
+    ))).scalars().all())
+    all_usage = await _usage_counts(db, account_id, kind, all_ids)
     return {
         "items": [_out(row, usage.get(row.id, 0)) for row in rows],
         "total": total, "page": page, "page_size": page_size,
         "total_pages": max(1, (total + page_size - 1) // page_size),
         "categories": sorted({value or "general" for value in categories}),
-        "referenced_count": sum(1 for value in usage.values() if value > 0),
+        "referenced_count": sum(1 for value in all_usage.values() if value > 0),
     }
 
 
