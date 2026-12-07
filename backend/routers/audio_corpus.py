@@ -430,6 +430,7 @@ async def batch_upload_audio_corpus(
     staged_paths: list[Path] = []
     items: list[AudioCorpus] = []
     total_bytes = 0
+    committed = False
     try:
         for upload in files:
             filename = Path(upload.filename or "audio").name
@@ -448,8 +449,8 @@ async def batch_upload_audio_corpus(
             directory = _account_storage_dir(account_id)
             directory.mkdir(parents=True, exist_ok=True)
             target = directory / f"{item_id}{extension}"
-            target.write_bytes(content)
             staged_paths.append(target)
+            target.write_bytes(content)
             try:
                 duration = await asyncio.to_thread(_inspect_audio_file, target)
             except Exception as exc:
@@ -465,13 +466,15 @@ async def batch_upload_audio_corpus(
             ))
         db.add_all(items)
         await db.commit()
+        committed = True
         for item in items:
             await db.refresh(item)
         return [_out(item) for item in items]
     except Exception:
-        await db.rollback()
-        for path in staged_paths:
-            path.unlink(missing_ok=True)
+        if not committed:
+            await db.rollback()
+            for path in staged_paths:
+                path.unlink(missing_ok=True)
         raise
 
 
