@@ -1,295 +1,148 @@
-# Smart-AI-Bot
+# YiJu AI Test
 
-[![Stars](https://img.shields.io/github/stars/rejigtian/Smart-AI-Bot?style=flat&logo=github)](https://github.com/rejigtian/Smart-AI-Bot/stargazers)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Last commit](https://img.shields.io/github/last-commit/rejigtian/Smart-AI-Bot)](https://github.com/rejigtian/Smart-AI-Bot/commits)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](#contributing)
-![Python](https://img.shields.io/badge/Python-3.9+-blue?logo=python&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-React-3178C6?logo=typescript&logoColor=white)
-![Android](https://img.shields.io/badge/Android-Kotlin-3DDC84?logo=android&logoColor=white)
-
-> AI-powered Android UI test automation platform — write test cases in plain English (or import from xmind / Markdown), have an AI agent run them on real devices, and get visual replay reports. Doubles as a general phone-automation tool with self-learning replay.
+**YiJu AI Test** is an intelligent testing platform for the development, testing, and evaluation of AI-powered terminal devices. It brings device management, test cases, task execution, test corpora, and AI evaluation configuration into one workflow, helping teams validate AI interaction and task performance across different scenarios.
 
 **English** · [简体中文](README.zh-CN.md)
 
 ---
 
-For a phone connected to your computer, try [browser USB local mode](docs/browser-usb-local-mode.md): no helper APK, with live H.264 preview in desktop Chrome/Edge on HTTPS or localhost.
+## Project Overview
 
-## Demo
+Testing an AI terminal involves more than checking whether an application launches or a button responds. It also requires validating whether the device understands user instructions, processes the supplied content, and produces an expected result.
 
-<video src="https://github.com/user-attachments/assets/f5869888-be0e-4166-9d7a-806d05afe24d" controls width="100%"></video>
+YiJu AI Test organizes this work into connected but independent areas:
 
-A test run in progress (2× speed) — the **wide-screen run page**: case results on the left, the live agent log (thoughts + JSON-RPC calls like `tap_element` / `screenshot`) in the middle, and the device screen mirrored **live** on the right (hardware H.264 decoded frame-by-frame via WebCodecs) — all updating as the AI agent drives the device end-to-end from a single plain-language test case.
+- **Test execution** — run device tasks based on test cases and execution plans.
+- **Execution records** — retain operation traces, screenshots, videos, and run information.
+- **AI evaluation** — assess task performance using the task input, actual output, and configured evaluation criteria.
+- **Test corpus management** — organize text, images, audio, video, and file-based test materials.
 
-<p><img src="https://cdn.jsdelivr.net/gh/rejigtian/Smart-AI-Bot@main/assets/demo-run-live.gif" alt="Run page with live device screen" width="70%" /></p>
+Execution and AI evaluation are separate stages. Execution completes the task and produces results; evaluation analyzes those results against configured criteria.
 
-> **No USB cable, any network.** The phone talks to the server over the Portal App's reverse WebSocket — the laptop and the phone don't even need to be on the same network. Run your devices anywhere (4G / 5G / corporate WiFi).
+## Key Capabilities
 
----
+### 1. Device and Connection Management
 
-## Table of Contents
+- Manage test devices and their connection status.
+- Run tests through the connection methods supported by each device.
+- Provide device integration and adaptation for Android, HarmonyOS, and related terminal environments.
+- Available capabilities depend on the device and its connection implementation.
 
-- [Why Smart-AI-Bot](#why-smart-ai-bot)
-- [Features](#features)
-- [Quick Start](#quick-start)
-- [Architecture](#architecture)
-- [More Docs](#more-docs)
-- [Acknowledgments](#acknowledgments)
-- [License](#license)
+### 2. Test Cases and Execution Orchestration
 
----
+- Organize test cases into test suites.
+- Describe AI-oriented tasks with natural-language step trees.
+- Use execution plans to orchestrate deterministic actions, such as launching applications, navigating interfaces, and playing audio.
+- Combine AI-driven steps with deterministic operations in one test workflow.
+- Retain task execution records for review and analysis.
 
-## Why Smart-AI-Bot
+### 3. Test Corpus Management
 
-You write:
+Manage reusable materials used by test tasks:
 
-```
-Open Settings, find About Phone, capture the version number.
-Expected: System version is shown, no error dialog.
-```
+| Corpus type | Typical use |
+| --- | --- |
+| Text | Instructions, question-and-answer content, knowledge tests |
+| Image | Image understanding, recognition, visual question answering |
+| Audio | Voice instructions, translation materials, audio understanding |
+| Video | Video understanding and related test materials |
+| File | Document understanding and file processing |
 
-The AI agent finds the path, taps, verifies — every step has a screenshot and a thought trace. Failed cases automatically extract a "lesson learned"; the next time the same task runs, the agent avoids the same mistake.
+Corpus items can be selected and referenced in test configuration. Audio transcript text can be displayed or used in evaluation workflows; automatic speech recognition is not a required prerequisite.
 
-Android needs no XPath, Appium or recorded scripts. iOS USB support requires a separately signed WebDriverAgent.
+### 4. AI Evaluation Configuration
 
-Additional transports include multi-device ADB, Harmony HDC and the [iOS USB / unified Mac helper](docs/ios-bridge.zh-CN.md). iOS currently uses screenshot refresh, without video or IPA installation. See the [public synchronization scope](docs/open-source-sync.zh-CN.md) for boundaries and limitations.
+- Organize evaluation configurations by scenarios such as AI Learning, AI Office, AI Life, AI Imaging, and AI Social.
+- Select evaluation rule sets by function and level.
+- Configure scoring dimensions, score ranges, and evaluation criteria.
+- Associate evaluation configurations with test cases to support result assessment.
 
-### How it's different
+### 5. Run History and Result Traceability
 
-Most AI phone tools stop at *"control a device with an LLM."* Smart-AI-Bot is the **test platform around that agent** — the parts QA teams need to actually run tests every day:
+- Review task execution history and run status.
+- Analyze task behavior using screenshots, videos, and execution information.
+- Keep test input, expected result, and actual output conceptually separate.
+- Provide a data foundation for AI evaluation and issue analysis.
 
-| | Smart-AI-Bot | AI agent libs<br/>(droidrun, Mobile-Agent, AutoGLM) | Scripted frameworks<br/>(Appium, Maestro) |
-|---|:---:|:---:|:---:|
-| Plain-language test cases | ✅ | ✅ | ❌ scripts / YAML |
-| Real devices over **any network, no ADB cable** | ✅ reverse-WebSocket Portal | ⚠️ usually ADB / USB | ❌ local / USB |
-| Test-management UI (suites, run history, run compare, pass-rate trend) | ✅ | ❌ library only | ⚠️ partial (paid cloud) |
-| Learns from its own failures (guardrails re-injected) | ✅ | ❌ | ❌ |
-| Self-contained shareable HTML reports | ✅ | ❌ | ⚠️ |
-| Import from xmind / Excel / Markdown | ✅ | ❌ | ❌ |
+### 6. Model Configuration
 
-Support differs by transport: Android has the broadest feature set; Harmony HDC and iOS WDA bridges do not implement every Android capability. Web-app automation is not supported, and pure-vision Canvas/game interaction remains limited. Full breakdown → [Comparison](docs/comparison.md).
-
----
-
-## Features
-
-- **Plain-language test cases** — write in Chinese or English; import from YAML / Excel / xmind / Markdown
-- **Dual perception** — screenshot (vision) + a11y tree (semantic), fused decision
-- **Multi-LLM** — OpenAI, Anthropic, Gemini, Zhipu GLM, Groq, Ollama
-- **Any-network device** — Portal App opens a reverse WebSocket; runs over 4G / 5G / corporate WiFi without ADB
-- **Test management UI** — suites, cases, run history, step replay, run comparison, pass-rate trend
-- **Self-contained HTML reports** — single-file export with screenshots, thoughts, actions, verdicts
-- **Planner + Subagent** — complex tasks decomposed into subgoals, each with isolated context
-- **Page-aware reasoning** — current Activity class + recent-pages trail injected, so the agent recognizes "wrong screen" instead of blindly tapping
-- **Two-shot verifier** — at-action frame (catches transient toasts) + settled frame, both used for pass/fail judgment
-- **Learn from mistakes** — `LessonLearned` auto-extracted from past runs and re-injected as guardrails
-- **Auto-recovery** — 4-level escalation when stuck (warn → back → restart → fail)
-- **Observability** — token usage, perception/LLM/action timing per step, pass-rate trend chart
-- **CI/CD** — CLI runner, webhook notifications (Feishu / DingTalk / Slack)
-
-Full comparison and roadmap: [Comparison](docs/comparison.md) · [Roadmap](docs/roadmap.md)
+- Manage models through a model repository.
+- Connect models through OpenAI-compatible APIs.
+- Configure cloud-hosted or local model services according to the deployment environment.
 
 ---
 
-## Screenshots
+## Technology Stack
 
-<table>
-<tr>
-<td width="50%"><img src="https://cdn.jsdelivr.net/gh/rejigtian/Smart-AI-Bot@main/assets/devices-live.png" alt="Devices page with live device screen" /></td>
-<td width="50%"><img src="https://cdn.jsdelivr.net/gh/rejigtian/Smart-AI-Bot@main/assets/run-page.png" alt="Run page with recording replay" /></td>
-</tr>
-<tr>
-<td><b>Devices &amp; live screen</b> — pair by QR or token, then watch the device mirrored <b>live</b> (ADB H.264 decoded via WebCodecs)</td>
-<td><b>Run page</b> — case results, the live agent log, and the device screen / recording replay alongside the run</td>
-</tr>
-<tr>
-<td><img src="https://cdn.jsdelivr.net/gh/rejigtian/Smart-AI-Bot@main/assets/test-report.png" alt="Test Report" /></td>
-<td><img src="https://cdn.jsdelivr.net/gh/rejigtian/Smart-AI-Bot@main/assets/step-replay.png" alt="Step Replay" /></td>
-</tr>
-<tr>
-<td><b>Test Report</b> — pass/fail counts, pass rate, token usage, run time, and per-case verdict with verifier reasoning</td>
-<td><b>Step Replay</b> — every action with screenshot, agent reasoning, and tool call (e.g. <code>tap_element({"index": 5})</code>)</td>
-</tr>
-</table>
+| Layer | Technology |
+| --- | --- |
+| Frontend | React, TypeScript, Vite |
+| Backend | Python, FastAPI |
+| Data storage | SQLite, SQLAlchemy |
+| Device communication | Device-specific connection and communication methods |
+| AI models | Models connected through the model configuration layer |
 
-The exported HTML report is fully self-contained, and its step replay can **auto-play** (2× speed):
+The project uses a separated frontend/backend architecture. The frontend provides test management and result visualization; the backend handles business APIs, task orchestration, persistence, and device communication.
 
-<video src="https://github.com/user-attachments/assets/f8a09287-e6b2-4f3a-ab86-a22a77a42e45" controls width="100%"></video>
+## Local Development
 
-<p><img src="https://cdn.jsdelivr.net/gh/rejigtian/Smart-AI-Bot@main/assets/demo-report-replay.gif" alt="HTML report step replay" width="70%" /></p>
+The current development workflow runs locally and does not require Docker.
 
----
+### Prerequisites
 
-## Quick Start
+- Windows 10/11
+- Python 3.10+ or a version compatible with the project dependencies
+- Node.js 18+
+- npm
+- Device-specific drivers, debugging tools, and connection setup as required by the target device
 
-> **New here?** The [**Getting Started** guide](docs/getting-started.md) walks you from zero to your first test run with screenshots. The steps below are the condensed version.
+### Start the backend
 
-### Option 1 — Docker (recommended for deployment)
+From the project root, open PowerShell:
 
-Requires Docker 20+ with Compose v2. No Python / Node install needed on the host.
-
-```bash
-git clone https://github.com/rejigtian/Smart-AI-Bot.git
-cd Smart-AI-Bot
-docker compose up -d
-```
-
-Open http://localhost:5173 and drop your LLM API keys into Settings.
-
-The SQLite database is persisted in a Docker volume (`backend-data`). To override ports:
-
-```bash
-BACKEND_PORT=18000 FRONTEND_PORT=15173 docker compose up -d
-```
-
-### Option 2 — Run from source
-
-Prerequisites: Python 3.9+, Node.js 18+, an Android device (real or emulator).
-
-```bash
-git clone https://github.com/rejigtian/Smart-AI-Bot.git
-cd Smart-AI-Bot
-
-# Backend
+```powershell
 cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
+```
 
-# Frontend (new terminal)
+If you use a dedicated Conda environment, activate it before starting the backend.
+
+### Start the frontend
+
+Open another PowerShell window:
+
+```powershell
 cd frontend
 npm install
 npm run dev
 ```
 
-Or one command:
+Default development URLs:
 
-```bash
-./start.sh
+- Frontend: http://localhost:5173
+- Backend: http://localhost:8000
+
+> Actual ports and URLs depend on local configuration. For access from a physical device, use the computer's LAN IP address and ensure the network and firewall permit the connection.
+
+## Repository Layout
+
+```text
+YiJu-AI-Test/
+├── backend/       # FastAPI backend, device integration, and business APIs
+├── frontend/      # React + TypeScript frontend
+├── android/       # Android-related project
+├── docs/          # Project documentation
+└── README.zh-CN.md
 ```
 
-Open http://localhost:5173 and drop your LLM API keys into Settings.
+## Design Principles
 
-### Install the Portal App
+- **Separate execution from evaluation** — task execution and AI evaluation are independent stages connected by task results.
+- **Separate instructions from content** — distinguish the task instruction from the material being processed.
+- **Combine deterministic operations with AI** — use explicit execution steps for deterministic actions and AI for semantic understanding and complex interaction.
+- **Make results traceable** — retain task processes and result data for reproduction, analysis, and evaluation.
+- **Expand terminal support incrementally** — add device support according to real connection capabilities.
 
-**Option A — scan to install (easiest)**
+## Project Status
 
-With the backend running, open the Web UI's **Devices** page in a phone browser, tap
-**📱 Download App**, and scan the QR to download and install the latest
-`SmartAgent-<version>.apk`. Allow "install from unknown sources" when prompted.
-
-**Option B — build from source**
-
-```bash
-cd android
-./gradlew assembleDebug   # also archived as backend/data/apk/SmartAgent-<version>.apk
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-### First launch — pair the device
-
-**Easiest — scan to connect.** In the Devices page, generate a token and tap **Show QR**.
-In the Portal app tap **扫码连接 (Scan QR)** and scan it — the server URL + token are
-filled in and it connects in one tap.
-
-**Manual.** Set the **Server WebSocket URL** and **Device Token** by hand, then tap
-**Connect**.
-
-Finally: System Settings → Accessibility → enable **AgentAccessibilityService**. The
-persistent foreground notification means you're online.
-
-> **Which address?** A real phone **can't reach `localhost`** — that only works for an
-> emulator running on the same computer. On the **same LAN**, open the Web UI by the
-> machine's **internal IP** (e.g. `http://192.168.1.10:5173`); the QR and pairing address
-> then default to that internal address automatically. To use a **public address or
-> domain**, configure it manually — see [Deployment](docs/deployment.md).
-
-### Write a test case
-
-In the **Test Suites** page, create a suite and add a case:
-
-```
-Path: Open Settings, navigate to About Phone, capture the version number
-Expected: System version info is shown, no error dialog
-```
-
-Pick a device + model, hit **Run**.
-
-### CLI (CI/CD integration)
-
-```bash
-cd backend
-python cli.py run --suite <id> --device <id> --json
-```
-
-Exit code: `0` = all passed, `1` = at least one failed.
-
----
-
-## Architecture
-
-```
-Browser (management UI)
-  │ REST + SSE
-FastAPI server
-  ├── Planner (decomposes complex tasks)
-  │     └── SubAgent #1..N (isolated context per subgoal)
-  ├── TestCaseAgent (6-layer + VLM fallback)
-  │     perception → decision → action → memory → verification → replay
-  └── SQLite + webhook + CLI
-        Device / Suite / Case / Run / Result / StepLog
-  │
-  │ WebSocket JSON-RPC
-Android device (Portal App)
-  tap / swipe / input / screenshot / get_ui_state
-```
-
-Detailed design: [`docs/agent-architecture.md`](docs/agent-architecture.md).
-
----
-
-## More Docs
-
-| Doc | What it covers |
-|-----|----------------|
-| [Getting Started](docs/getting-started.md) | Zero-to-first-test walkthrough — connect a device, write & run a case |
-| [Deployment](docs/deployment.md) | Docker, public-server (HTTPS/WSS) setup, backups |
-| [Agent Architecture](docs/agent-architecture.md) | 6-layer agent + Planner / Subagent design |
-| [Android Portal](docs/android-optimization.md) | Portal App performance & connection stability |
-| [Test KB](test_knowledge/README.md) | Building the test knowledge base for your own app |
-| [Roadmap](docs/roadmap.md) | Done features + priorities |
-| [Comparison](docs/comparison.md) | DroidRun / Midscene / AutoGLM technical comparison |
-| [Troubleshooting](docs/troubleshooting.md) | Common issues — connection / screenshot / recognition |
-| [Changelog](CHANGELOG.md) | Release history — what changed in each version |
-
----
-
-## Acknowledgments
-
-This project is inspired by:
-
-- **[droidrun / droidrun-portal](https://github.com/droidrun/droidrun-portal)** — the Portal App's reverse WebSocket and connection-stability patterns (library-level ping/pong, reconnect budget, terminal-error detection) are directly inspired by droidrun-portal.
-- **[Midscene.js](https://github.com/web-infra-dev/midscene)** — the Set-of-Marks visual annotation idea inspired our a11y element overlay. We ended up using magenta crosshairs instead of numbered bubbles to avoid confusion with in-game content.
-- **[AutoGLM](https://github.com/THUDM/AutoGLM)** — the Planner / Grounder split influenced our dual-perception fusion architecture.
-
----
-
-## Contributing
-
-PRs and issues welcome. Common contribution paths:
-
-- New LLM provider — add a branch in `agent/base.py`
-- New Portal App action — define the tool in `agent/tools.py` + implement it in `ws_device.py`
-- New test case format parser — `core/test_parser.py`
-- Documentation / i18n
-
----
-
-## License
-
-MIT — see [LICENSE](LICENSE).
-
-## Projects and multi-platform regression
-
-Harmony HDC, project-scoped encrypted test accounts, device scheduling and regression/CI support. Create the first workspace account in the browser after startup; public registration is then disabled by default. See [setup notes](docs/open-source-sync.zh-CN.md), [projects](docs/projects.zh-CN.md), [Harmony](docs/hdc-bridge.zh-CN.md) and [regression](docs/regression.zh-CN.md).
+This repository is under active development. Supported device types, connection methods, and test capabilities may differ. Refer to the current implementation and validation on actual devices for the latest support status.
