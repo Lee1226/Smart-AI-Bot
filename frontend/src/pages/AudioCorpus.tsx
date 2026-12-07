@@ -99,7 +99,7 @@ export default function AudioCorpus() {
   const replaceMutation = useMutation({
     mutationFn: ({ id, file }: { id: string; file: File }) => replaceAudioCorpusFile(id, file),
     onSuccess: async item => {
-      setEditing(item)
+      setEditing(current => current?.id === item.id ? item : current)
       setReplacementFile(null)
       stopPreview()
       await qc.invalidateQueries({ queryKey: ['audio-corpus'] })
@@ -110,6 +110,7 @@ export default function AudioCorpus() {
     mutationFn: deleteAudioCorpus,
     onSuccess: async () => {
       setPageNumber(1)
+      setSelectedIds(current => current.filter(id => id !== deleteMutation.variables))
       await qc.invalidateQueries({ queryKey: ['audio-corpus'] })
       if (previewId) stopPreview()
     },
@@ -156,7 +157,7 @@ export default function AudioCorpus() {
             <h1 className="text-xl font-bold tracking-tight">音频语料库</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-blue-50/90">统一管理语音测试素材，维护语音文本与预期响应，并在执行计划中重复引用。</p>
           </div>
-          <div className="flex flex-wrap gap-2"><label className="cursor-pointer rounded-xl border border-white/30 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/20">批量上传<input type="file" multiple accept=".wav,.mp3,.flac,.ogg,audio/*" className="hidden" onChange={e => { setBatchFiles(Array.from(e.target.files || [])); e.currentTarget.value = '' }} /></label><button onClick={() => setUploading(value => !value)} className="rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 shadow-sm hover:bg-blue-50">{uploading ? '收起上传' : '＋ 上传音频语料'}</button></div>
+          <div className="flex flex-wrap gap-2"><label className="cursor-pointer rounded-xl border border-white/30 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/20">批量上传<input type="file" multiple accept=".wav,.mp3,.flac,.ogg,audio/*" className="hidden" onChange={e => { const files = Array.from(e.target.files || []); if (files.length > 20) alert('一次最多选择 20 个音频文件'); else setBatchFiles(files); e.currentTarget.value = '' }} /></label><button onClick={() => setUploading(value => !value)} className="rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 shadow-sm hover:bg-blue-50">{uploading ? '收起上传' : '＋ 上传音频语料'}</button></div>
         </div>
       </div>
 
@@ -185,7 +186,7 @@ export default function AudioCorpus() {
           <select className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700" value={category} onChange={e => { setCategory(e.target.value); setPageNumber(1) }}><option value="all">全部分类</option>{categories.map(value => <option key={value} value={value}>{value}</option>)}</select>
           {category !== 'all' && <button onClick={() => { const next = window.prompt('请输入新的分类名称', category)?.trim(); if (next && next !== category) renameAudioCorpusCategory(category, next).then(() => { setCategory('all'); qc.invalidateQueries({ queryKey: ['audio-corpus'] }) }).catch((error: any) => alert(error?.response?.data?.detail || '分类重命名失败')) }} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-600">重命名当前分类</button>}<button onClick={() => qc.invalidateQueries({ queryKey: ['audio-corpus'] })} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-600 hover:bg-slate-50">刷新</button>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-xs text-slate-500">已选择 {selectedIds.length} 条</div><div className="flex gap-2">{category !== 'all' && <button onClick={() => { const next = window.prompt('请输入新的分类名称', category)?.trim(); if (next && next !== category) renameAudioCorpusCategory(category, next).then(() => { setCategory('all'); qc.invalidateQueries({ queryKey: ['audio-corpus'] }) }).catch((error: any) => alert(error?.response?.data?.detail || '分类重命名失败')) }} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">重命名当前分类</button>}<button disabled={!selectedIds.length || batchDeleteMutation.isPending} onClick={() => { if (window.confirm('确定删除选中的 ' + selectedIds.length + ' 条音频语料吗？被引用的语料将阻止本次批量删除。')) batchDeleteMutation.mutate(selectedIds) }} className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs text-rose-600 disabled:opacity-40">批量删除</button></div></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-xs text-slate-500">已选择 {selectedIds.length} 条</div><div className="flex gap-2"><button disabled={!selectedIds.length || batchDeleteMutation.isPending} onClick={() => { if (window.confirm('确定删除选中的 ' + selectedIds.length + ' 条音频语料吗？被引用的语料将阻止本次批量删除。')) batchDeleteMutation.mutate(selectedIds) }} className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs text-rose-600 disabled:opacity-40">批量删除</button></div></div>
         <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_8px_28px_rgba(31,75,135,0.04)]">
           <div className="hidden grid-cols-[minmax(180px,1.2fr)_minmax(150px,1fr)_100px_90px_90px_150px] gap-3 border-b border-slate-100 bg-slate-50/80 px-4 py-3 text-[11px] font-semibold text-slate-500 lg:grid"><span><input type="checkbox" aria-label="选择当前页全部语料" checked={corpus.length > 0 && corpus.every(item => selectedIds.includes(item.id))} onChange={e => setSelectedIds(current => e.target.checked ? Array.from(new Set([...current, ...corpus.map(item => item.id)])) : current.filter(id => !corpus.some(item => item.id === id)))} />　语料信息</span><span>语音文本 / 预期响应</span><span>分类</span><span>时长 / 大小</span><span>引用次数</span><span className="text-right">操作</span></div>
           {isLoading && <div className="p-8 text-center text-sm text-slate-400">正在加载音频语料…</div>}
