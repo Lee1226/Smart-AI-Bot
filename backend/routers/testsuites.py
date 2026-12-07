@@ -14,6 +14,7 @@ from core.test_parser import Step, TestCaseData, parse_file
 from core.suite_organizer import ImportDraft, organize_suite, source_cases, validate_coverage
 from db.database import AsyncSessionLocal
 from db.audio_models import AudioCorpus
+from db.rating_models import TestCaseRatingBinding, AIQualityEvaluation
 from core.corpus_refs import parse_input_config
 from db.models import (
     QUICK_SUITE_FORMAT,
@@ -1162,22 +1163,44 @@ async def rename_case(
 
 
 @router.delete("/{suite_id}/cases/{case_id}", status_code=204)
-async def delete_case(suite_id: str, case_id: str, db: AsyncSession = Depends(get_db)):
-    case = await db.get(TestCase, case_id)
-    if not case or case.suite_id != suite_id:
+async def delete_case(
+    suite_id: str, case_id: str, request: Request, db: AsyncSession = Depends(get_db)
+):
+    account_id = require_account_id(request)
+    case = (await db.execute(
+        select(TestCase)
+        .join(TestSuite, TestSuite.id == TestCase.suite_id)
+        .where(TestCase.id == case_id, TestCase.suite_id == suite_id, TestSuite.account_id == account_id)
+    )).scalar_one_or_none()
+    if not case:
         raise HTTPException(status_code=404, detail="Case not found")
-    # Step-tree nodes and execution plans are explicitly owned by this case.
+
+    # Remove case-owned execution assets, while retaining immutable historical snapshots.
     node_ids = select(StepNode.id).where(StepNode.test_case_id == case.id)
-    await db.execute(update(TestResult).where(TestResult.node_id.in_(node_ids)).values(node_id=None))
+    owned_node_ids = list((await db.execute(node_ids)).scalars().all())
+    if owned_node_ids:
+        # Remove live links to deleted nodes; snapshot copies remain usable.
+        await db.execute(delete(StepNode).where(StepNode.ref_id.in_(owned_node_ids)))
+        await db.execute(update(StepNode).where(StepNode.source_id.in_(owned_node_ids)).values(source_id=None))
+        await db.execute(update(TestResult).where(TestResult.node_id.in_(owned_node_ids)).values(node_id=None))
+
     await db.execute(delete(StepNode).where(StepNode.test_case_id == case.id))
     await db.execute(delete(ExecutionPlan).where(ExecutionPlan.test_case_id == case.id))
-    # Keep historical task/result snapshots intact but detach their optional
-    # case/node pointers so deleting an asset does not erase execution history.
+
+    # Remove rating bindings but keep completed evaluation snapshots.
+    binding_ids = select(TestCaseRatingBinding.id).where(
+        TestCaseRatingBinding.test_case_id == case.id, TestCaseRatingBinding.account_id == account_id
+    )
+    await db.execute(update(AIQualityEvaluation).where(AIQualityEvaluation.binding_id.in_(binding_ids)).values(binding_id=None))
+    await db.execute(delete(TestCaseRatingBinding).where(
+        TestCaseRatingBinding.test_case_id == case.id, TestCaseRatingBinding.account_id == account_id
+    ))
+
+    # Preserve historical runs/results and detach their optional asset pointers.
     await db.execute(update(TestRun).where(TestRun.test_case_id == case.id).values(test_case_id=None))
     await db.execute(update(TestResult).where(TestResult.case_id == case.id).values(case_id=None))
     await db.delete(case)
     await db.commit()
-
 
 # ── Independent step trees ─────────────────────────────────────────────────────
 
