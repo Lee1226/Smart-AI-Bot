@@ -283,7 +283,8 @@ async def upload_audio_corpus(
 class AudioCorpusUpdate(BaseModel):
     name: str
     transcript: str = ""
-    expected_result: str = ""
+    # 保留历史字段兼容；编辑表单不再维护预期响应。
+    expected_result: Optional[str] = None
     category: str = "general"
     language: str = "zh-CN"
     tags: list[str] = []
@@ -304,7 +305,8 @@ async def update_audio_corpus(
         raise HTTPException(status_code=422, detail="音频名称不能为空")
     item.name = name[:200]
     item.transcript = body.transcript.strip()
-    item.expected_result = body.expected_result.strip()
+    if body.expected_result is not None:
+        item.expected_result = body.expected_result.strip()
     item.category = (body.category or "general").strip()[:80]
     item.language = (body.language or "zh-CN").strip()[:32]
     item.tags_json = json.dumps(_normalize_tags(body.tags), ensure_ascii=False)
