@@ -14,6 +14,30 @@ const labels: Record<ManagedCorpusType, { title: string; description: string; up
   file: { title: '文件语料库', description: '管理 PDF、Office 文档、文本和结构化文件等测试素材。', upload: '上传文件', placeholder: '', accept: '.pdf,.txt,.md,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.json' },
 }
 
+
+function ImageThumbnail({ item, onClick }: { item: ManagedCorpusItem; onClick: () => void }) {
+  const [src, setSrc] = useState('')
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let active = true
+    let objectUrl = ''
+    fetchManagedCorpusFile('image', item.id).then(blob => {
+      if (!active) return
+      objectUrl = URL.createObjectURL(blob)
+      setSrc(objectUrl)
+    }).catch(() => { if (active) setFailed(true) })
+    return () => {
+      active = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [item.id])
+  return (
+    <button type="button" onClick={onClick} title="点击查看大图" className="flex h-14 w-16 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 hover:border-blue-400 hover:ring-2 hover:ring-blue-100">
+      {src && !failed ? <img src={src} alt={item.name} className="h-full w-full object-contain" onError={() => setFailed(true)} /> : <span className="px-1 text-center text-[10px] text-slate-400">{failed ? '加载失败' : '加载中…'}</span>}
+    </button>
+  )
+}
+
 function sizeText(size: number) {
   if (size < 1024) return size + ' B'
   if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB'
@@ -132,12 +156,13 @@ export default function CorpusLibrary({ mediaType }: { mediaType: ManagedCorpusT
       <section className="space-y-3">
         <div className="flex flex-wrap items-center gap-3"><input className="min-w-[220px] flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-blue-400" value={keyword} onChange={e => { setKeyword(e.target.value); setPage(1) }} placeholder="搜索名称、内容、文件名或标签…" /><select className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700" value={category} onChange={e => { setCategory(e.target.value); setPage(1) }}><option value="all">全部分类</option>{categories.map(value => <option key={value} value={value}>{value}</option>)}</select>{category !== 'all' && <button onClick={renameCategory} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-600">重命名分类</button>}<button onClick={() => qc.invalidateQueries({ queryKey: ['managed-corpus', mediaType] })} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-600">刷新</button></div>
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="hidden grid-cols-[minmax(220px,1.4fr)_minmax(160px,1fr)_120px_100px_150px] gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3 text-[11px] font-semibold text-slate-500 lg:grid"><span>语料信息</span><span>{mediaType === 'text' ? '内容摘要' : '文件信息'}</span><span>分类</span><span>引用次数</span><span className="text-right">操作</span></div>
+          <div className={`hidden gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3 text-[11px] font-semibold text-slate-500 lg:grid ${mediaType === 'image' ? 'grid-cols-[minmax(200px,1.3fr)_100px_minmax(130px,1fr)_110px_90px_150px]' : 'grid-cols-[minmax(220px,1.4fr)_minmax(160px,1fr)_120px_100px_150px]'}`}><span>语料信息</span>{mediaType === 'image' && <span>预览图</span>}<span>{mediaType === 'text' ? '内容摘要' : '文件信息'}</span><span>分类</span><span>引用次数</span><span className="text-right">操作</span></div>
           {query.isLoading && <div className="p-8 text-center text-sm text-slate-400">正在加载语料…</div>}
           {query.isError && <div className="p-8 text-center text-sm text-rose-600">加载失败，请刷新重试。</div>}
           {!query.isLoading && rows.length === 0 && <div className="p-10 text-center text-sm text-slate-500">{query.data?.total ? '没有匹配的语料' : '语料库还是空的，添加第一条素材吧'}</div>}
-          {rows.map(item => <div key={item.id} className="grid gap-3 border-b border-slate-100 px-4 py-4 last:border-0 lg:grid-cols-[minmax(220px,1.4fr)_minmax(160px,1fr)_120px_100px_150px] lg:items-center">
+          {rows.map(item => <div key={item.id} className={`grid gap-3 border-b border-slate-100 px-4 py-4 last:border-0 lg:items-center ${mediaType === 'image' ? 'lg:grid-cols-[minmax(200px,1.3fr)_100px_minmax(130px,1fr)_110px_90px_150px]' : 'lg:grid-cols-[minmax(220px,1.4fr)_minmax(160px,1fr)_120px_100px_150px]'}`}>
             <div className="min-w-0"><button onClick={() => showPreview(item)} className="block max-w-full truncate text-left text-sm font-semibold text-blue-700 hover:underline">{item.name}</button><div className="mt-1 truncate text-[11px] text-slate-400">{item.original_filename || '文字内容'} · {new Date(item.created_at).toLocaleString()}</div><div className="mt-1 flex flex-wrap gap-1">{item.tags.map(tag => <span key={tag} className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] text-blue-700">{tag}</span>)}</div></div>
+            {mediaType === 'image' && <div className="flex items-center"><ImageThumbnail item={item} onClick={() => showPreview(item)} /></div>}
             <div className="min-w-0 text-xs text-slate-500">{mediaType === 'text' ? <span className="line-clamp-2 whitespace-pre-wrap">{item.content}</span> : <span>{item.mime_type} · {sizeText(item.size_bytes)}</span>}</div>
             <div className="text-xs text-slate-600">{item.category}</div><div className="text-xs text-slate-600">{item.usage_count ? item.usage_count + ' 次' : '未引用'}</div>
             <div className="flex flex-wrap justify-start gap-2 lg:justify-end"><button onClick={() => beginEdit(item)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50">编辑</button>{mediaType === 'file' && <button onClick={() => downloadFile(item)} className="rounded-lg border border-blue-200 px-2.5 py-1.5 text-xs text-blue-700">下载</button>}<button disabled={item.usage_count > 0 || deleteMutation.isPending} title={item.usage_count ? '该语料仍被测试用例引用，请先解除引用' : '删除语料'} onClick={() => { if (window.confirm('确定删除这条语料吗？')) deleteMutation.mutate(item.id) }} className="rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs text-rose-600 disabled:cursor-not-allowed disabled:opacity-40">{item.usage_count ? '已引用' : '删除'}</button></div>
