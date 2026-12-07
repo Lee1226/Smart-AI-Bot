@@ -55,7 +55,7 @@ export default function CorpusLibrary({ mediaType }: { mediaType: ManagedCorpusT
       if (!editing) throw new Error('未选择语料')
       return updateManagedCorpus(mediaType, editing.id, { name, content, category: categoryValue, tags: tags.split(/[，,]/).map(x => x.trim()).filter(Boolean) })
     },
-    onSuccess: async item => { setEditing(item); setDetail(item); setEditing(null); await qc.invalidateQueries({ queryKey: ['managed-corpus', mediaType] }) },
+    onSuccess: async () => { setEditing(null); await qc.invalidateQueries({ queryKey: ['managed-corpus', mediaType] }) },
     onError: (error: any) => alert(error?.response?.data?.detail || error?.message || '保存失败'),
   })
   const replaceMutation = useMutation({
