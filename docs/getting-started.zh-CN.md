@@ -1,124 +1,91 @@
-# 快速上手 —— 从零跑通第一个测试
+# 快速上手
 
-> 完整走一遍：启动服务 → 连上手机 → 用自然语言写一条用例 → 运行 → 看报告。
+本文介绍如何在 Windows 本地启动翼矩AI终端测试系统，并开始配置测试环境。
 
 [English](getting-started.md) · **简体中文**
 
-走完这篇，你就能让 AI Agent 在一台真机上执行一条你用大白话写的测试用例，每一步都带截图和思考过程。
+## 1. 准备环境
 
----
+- Windows 10/11
+- Python 环境（建议使用独立 Conda 环境）
+- Node.js 18+ 和 npm
+- 可连接的测试终端设备
+- 可用的模型服务及其 API 凭据
 
-## 1. 准备
+当前项目的日常开发采用本地启动方式，不要求使用 Docker。
 
-- 一台 **Android 设备**（真机或模拟器）。
-- 至少一个 **大模型 API Key**（OpenAI / Anthropic / Gemini / 智谱 GLM / Groq，或本地 Ollama）。
-- 跑服务需要：**Docker**（最省事）*或* Python 3.9+ 和 Node.js 18+。
+## 2. 启动后端
 
----
+打开 PowerShell，进入项目后端目录：
 
-## 2. 启动服务
-
-**Docker（推荐）：**
-
-```bash
-git clone https://github.com/rejigtian/Smart-AI-Bot.git
-cd Smart-AI-Bot
-docker compose up -d
+```powershell
+cd E:\gitdev\YiJu-AI-Test\backend
 ```
 
-**源码启动：**
+如果使用 Conda 环境，先激活项目对应的环境，然后启动：
 
-```bash
-git clone https://github.com/rejigtian/Smart-AI-Bot.git
-cd Smart-AI-Bot
-./start.sh        # 同时起后端 (:8000) 和前端 (:5173)
+```powershell
+python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-然后打开后台页面：
+后端默认监听端口为 8000。
 
-- 在**同一台电脑**上：<http://localhost:5173>
-- 用**同一 WiFi 下的手机**访问：用电脑的**内网 IP** 打开，例如 `http://192.168.1.10:5173`
-  —— 真机访问不到 `localhost`。
+## 3. 启动前端
 
-> 公网部署 / HTTPS / WSS → 见 [部署文档](deployment.zh-CN.md)。
+另开一个 PowerShell 窗口：
 
----
-
-## 3. 填大模型 API Key
-
-打开后台的 **Settings（设置）**，粘贴任意一个你有的 provider 的 Key。Agent 靠它思考。每次运行时还能单独切换模型。
-
----
-
-## 4. 连接手机
-
-下面这些步骤在 **Devices 页也有一个可折叠的引导**，不用记。
-
-**4a. 安装 Portal App。** 在 **Devices** 页点 **📱 安装 App**，用手机浏览器扫码下载并安装 `SmartAgent-<version>.apk`，安装时允许「未知来源」。
-
-**4b. 开启无障碍。** 在手机上：**系统设置 → 无障碍 → 开启 `AgentAccessibilityService`**。出现一个常驻通知，就说明 Portal 在运行了。
-
-**4c. 配对设备。** 回到后台，点 **+ Generate Token** 生成一台设备，再点它的 **Show QR**。在 Portal app 里点 **扫码连接** 扫一下 —— 服务器地址和 token 自动填好，一键连上。
-
-当圆点变绿、状态显示 **online**，右侧就能看到手机屏幕的实时镜像：
-
-![Devices 页与设备实时画面](../assets/devices-live.png)
-
-> 连不上？Devices 页有 **「连不上 / 扫码无法访问？点此排查」** 折叠区，另有完整的 [排错文档](troubleshooting.zh-CN.md)。最常见的原因是 VPN / 虚拟网卡让自动探测选了手机访问不到的 IP —— 改用真实内网 IP 打开本页即可。
-
----
-
-## 5. 写第一条用例
-
-进 **Test Suites**，新建一个套件，加一条用例。用例就是大白话 —— 做什么、期望什么：
-
-```
-Path: 打开设置，进入关于手机，读取版本号
-Expected: 显示系统版本信息，无报错弹窗
+```powershell
+cd E:\gitdev\YiJu-AI-Test\frontend
+npm install
+npm run dev
 ```
 
-不需要 XPath、不需要元素 ID、不需要录制脚本。也可以从 YAML / Excel / xmind / Markdown **导入**用例。
+前端开发服务默认地址：
+
+- Web 管理界面：http://localhost:5173
+- 后端接口：http://localhost:8000
+
+如果项目目录不在上述位置，请将命令中的路径替换为实际目录。
+
+## 4. 配置模型
+
+进入系统设置中的模型配置区域，按实际模型服务填写连接信息，并选择任务执行所使用的模型。
+
+模型名称、接口地址、认证信息和模型能力取决于你接入的服务。请勿将真实 API Key 提交到 Git 仓库。
+
+## 5. 准备设备
+
+进入设备管理页面，按照设备类型和连接方式完成接入。
+
+不同设备类型、系统版本和连接方式支持的操作可能不同。请以当前设备页面提供的连接入口和状态提示为准；不要将 Android 的连接步骤直接套用到 AI 眼镜或其他终端。
+
+## 6. 建立测试任务
+
+建议按照以下顺序熟悉系统：
+
+1. 在用例中心创建测试套件和测试用例。
+2. 根据测试任务选择步骤树或执行计划，组织 AI 任务与确定性操作。
+3. 在对应语料库中维护测试所需的文本、图片、音频、视频或文件素材。
+4. 在测试配置中选择任务指令和需要处理的内容素材。
+5. 选择测试设备及模型，启动任务执行。
+6. 在任务记录中查看执行过程、截图、视频和结果信息。
+
+## 7. 配置 AI 评分
+
+任务执行和 AI 评分是两个独立环节。
+
+任务执行用于完成预设测试任务并产生结果；AI 评分则根据关联任务的输入、实际输出和所选评分规则进行评价。
+
+可以在 AI 评分配置中按业务场景、功能和等级配置评分规则，并将配置关联到对应测试用例。评分结果以当前系统实际提供的维度和数据为准。
+
+## 8. 常见访问问题
+
+- 本机访问前端使用 `http://localhost:5173`。
+- 手机或其他设备访问电脑上的服务时，通常需要使用电脑的局域网 IP，而不是 `localhost`。
+- 如果无法访问，请检查服务是否启动、监听地址、防火墙和设备网络是否可达。
 
 ---
 
-## 6. 运行
+## 文档说明
 
-选一台 **设备** 和一个 **模型**，点 **Run**。实时看 Agent 干活 —— 它的思考、每一次工具调用（`tap_element`、`screenshot`……）、以及手机实时画面，并排展示：
-
-![运行页：实时 Agent 日志与设备画面](../assets/run-page.png)
-
----
-
-## 7. 看报告
-
-跑完会给出通过/失败、通过率、token 消耗、运行时长，以及每条用例的判定结果和验证器的推理：
-
-![测试报告](../assets/test-report.png)
-
-每一步都能回放 —— 截图、Agent 的推理、以及它实际调用的工具：
-
-![步骤回放](../assets/step-replay.png)
-
-可以导出**自包含的 HTML 报告**（单文件、截图内嵌）分享给团队。失败用例会自动总结一条「教训」，下次自动回注，让 Agent 不再重蹈覆辙。
-
----
-
-## 8. 接入 CI（可选）
-
-```bash
-cd backend
-python cli.py run --suite <id> --device <id> --json
-```
-
-退出码 `0` = 全部通过，`1` = 至少一条失败。接进 CI，再通过 webhook 把结果发到飞书 / 钉钉 / Slack。
-
----
-
-## 接下来看什么
-
-| 想做的事 | 看这里 |
-|----------|--------|
-| 部署到公网服务器（HTTPS/WSS） | [部署文档](deployment.zh-CN.md) |
-| 理解 Agent 怎么决策 | [Agent 架构](agent-architecture.md) |
-| 给 Agent 喂 App 专属知识 | [Test KB](../test_knowledge/README.md) |
-| 解决连接 / 识别问题 | [排错文档](troubleshooting.zh-CN.md) |
+本指南描述的是当前项目的本地开发和基本使用流程。设备接入能力、任务执行方式、语料快照和 AI 评分能力仍在持续完善，具体支持范围以当前代码和实际设备验证为准。
