@@ -108,9 +108,9 @@ export default function AudioCorpus() {
   })
   const deleteMutation = useMutation({
     mutationFn: deleteAudioCorpus,
-    onSuccess: async () => {
+    onSuccess: async (_data, deletedId) => {
       setPageNumber(1)
-      setSelectedIds(current => current.filter(id => id !== deleteMutation.variables))
+      setSelectedIds(current => current.filter(id => id !== deletedId))
       await qc.invalidateQueries({ queryKey: ['audio-corpus'] })
       if (previewId) stopPreview()
     },
