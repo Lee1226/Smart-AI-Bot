@@ -75,7 +75,7 @@ class CaseOut(BaseModel):
 
 
 async def validate_case_input_config(raw: str, account_id: str, db: AsyncSession) -> str:
-    """Validate all referenced corpus assets before persisting a test-case config."""
+    """Validate account-owned references for every supported corpus media type."""
     try:
         parsed = json.loads(raw or '{"version":1,"items":[]}')
     except (TypeError, ValueError):
@@ -104,35 +104,51 @@ async def validate_case_input_config(raw: str, account_id: str, db: AsyncSession
             raise HTTPException(status_code=422, detail="语音指令模式只能选择一条音频语料")
     config["instruction_mode"] = instruction_mode
     config["instruction_text"] = instruction_text if instruction_mode == "text" else ""
-    ids = set()
+
+    ids_by_type: dict[str, set[str]] = {}
+    supported_types = {"text", "image", "audio", "video", "file"}
     for index, item in enumerate(config["items"]):
         if not isinstance(item, dict):
             raise HTTPException(status_code=422, detail=f"第 {index + 1} 个输入素材格式不正确")
         media_type = str(item.get("media_type") or "").strip().lower()
         source = str(item.get("source") or "").strip().lower()
         role = str(item.get("role") or "").strip().lower()
-        if media_type != "audio" or source not in {"audio_corpus", "audio-corpus"}:
-            raise HTTPException(status_code=422, detail=f"第 {index + 1} 个输入素材引用类型暂不支持")
+        if media_type not in supported_types:
+            raise HTTPException(status_code=422, detail=f"第 {index + 1} 个输入素材类型不受支持")
+        expected_source = f"{media_type}_corpus"
+        if source not in {expected_source, expected_source.replace("_", "-")}:
+            raise HTTPException(status_code=422, detail=f"第 {index + 1} 个输入素材来源无效")
         if role not in {"task_instruction", "processing_content"}:
             raise HTTPException(status_code=422, detail=f"第 {index + 1} 个输入素材用途无效")
+        if role == "task_instruction" and media_type != "audio":
+            raise HTTPException(status_code=422, detail="只有音频语料可以作为语音指令")
         asset_id = str(item.get("asset_id") or item.get("corpus_id") or "").strip()
         if not asset_id:
             raise HTTPException(status_code=422, detail=f"第 {index + 1} 个输入素材缺少语料 ID")
-        item["media_type"] = "audio"
-        item["source"] = "audio_corpus"
+        item["media_type"] = media_type
+        item["source"] = expected_source
         item["asset_id"] = asset_id
         item.pop("corpus_id", None)
         item["role"] = role
-        ids.add(asset_id)
-    if ids:
-        owned_ids = set((await db.execute(
-            select(AudioCorpus.id).where(
-                AudioCorpus.account_id == account_id,
-                AudioCorpus.id.in_(ids),
+        ids_by_type.setdefault(media_type, set()).add(asset_id)
+
+    for media_type, ids in ids_by_type.items():
+        if media_type == "audio":
+            from_model = AudioCorpus
+            statement = select(from_model.id).where(
+                from_model.account_id == account_id, from_model.id.in_(ids)
             )
-        )).scalars().all())
+        else:
+            from db.corpus_models import CorpusAsset
+            statement = select(CorpusAsset.id).where(
+                CorpusAsset.account_id == account_id,
+                CorpusAsset.media_type == media_type,
+                CorpusAsset.id.in_(ids),
+            )
+        owned_ids = set((await db.execute(statement)).scalars().all())
         if owned_ids != ids:
-            raise HTTPException(status_code=422, detail="部分音频语料不存在或不属于当前账户，请重新选择")
+            label = {"text": "文字", "image": "图片", "audio": "音频", "video": "视频", "file": "文件"}[media_type]
+            raise HTTPException(status_code=422, detail=f"部分{label}语料不存在或不属于当前账户，请重新选择")
     return json.dumps(config, ensure_ascii=False)
 
 
