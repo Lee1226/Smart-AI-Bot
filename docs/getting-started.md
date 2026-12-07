@@ -1,148 +1,91 @@
-# Getting Started — from zero to your first test
+# Getting Started
 
-> A complete walkthrough: start the server, connect a phone, write a
-> plain-language test case, run it, and read the report.
+This guide explains how to start YiJu AI Test locally on Windows and prepare an initial test workflow.
 
 **English** · [简体中文](getting-started.zh-CN.md)
 
-By the end you'll have an AI agent running a test you wrote in plain English on
-a real Android device, with a screenshot + reasoning trace for every step.
-
----
-
 ## 1. Prerequisites
 
-- An **Android device** (real phone or emulator).
-- An **LLM API key** for at least one provider (OpenAI / Anthropic / Gemini /
-  Zhipu GLM / Groq, or a local Ollama).
-- To run the server: **Docker** (easiest) *or* Python 3.9+ & Node.js 18+.
+- Windows 10/11
+- A Python environment (a dedicated Conda environment is recommended)
+- Node.js 18+ and npm
+- A supported test terminal device
+- Access to a model service and its API credentials
 
----
+The current day-to-day development workflow runs locally and does not require Docker.
 
-## 2. Start the server
+## 2. Start the backend
 
-**Docker (recommended):**
+Open PowerShell and enter the backend directory:
 
-```bash
-git clone https://github.com/rejigtian/Smart-AI-Bot.git
-cd Smart-AI-Bot
-docker compose up -d
+```powershell
+cd E:\gitdev\YiJu-AI-Test\backend
 ```
 
-**From source:**
+If you use Conda, activate the environment configured for this project, then start the server:
 
-```bash
-git clone https://github.com/rejigtian/Smart-AI-Bot.git
-cd Smart-AI-Bot
-./start.sh        # starts backend (:8000) + frontend (:5173)
+```powershell
+python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Then open the web UI:
+The backend listens on port 8000 by default.
 
-- On the **same machine**: <http://localhost:5173>
-- From a **phone on the same WiFi**: open the UI by the machine's **LAN IP**,
-  e.g. `http://192.168.1.10:5173` — a real phone can't reach `localhost`.
+## 3. Start the frontend
 
-> Public server / HTTPS / WSS setup → [Deployment](deployment.md).
+Open another PowerShell window:
 
----
-
-## 3. Add your LLM API key
-
-Open **Settings** in the web UI and paste a key for any provider you have.
-This is what the agent uses to think. You can switch model per run later.
-
----
-
-## 4. Connect your phone
-
-Everything below also lives as a **collapsible guide on the Devices page** — you
-don't have to memorize it.
-
-**4a. Install the Portal app.** On the **Devices** page, click **📱 Install App**,
-then scan the QR with the phone's browser to download and install
-`SmartAgent-<version>.apk`. Allow *"install from unknown sources"* when asked.
-
-**4b. Enable accessibility.** On the phone: **System Settings → Accessibility →
-enable `AgentAccessibilityService`**. A persistent notification appears — that
-means the Portal is running.
-
-**4c. Pair the device.** Back in the web UI, click **+ Generate Token** to create
-a device, then click **Show QR** on it. In the Portal app tap **Scan QR** and
-scan it — the server URL + token fill in and it connects in one tap.
-
-When the dot turns green and status reads **online**, you'll see the phone screen
-mirrored live on the right:
-
-![Devices page with the live device screen](../assets/devices-live.png)
-
-> Can't connect? The Devices page has a **"Can't connect / QR unreachable?"**
-> troubleshooter, and there's a full [Troubleshooting](troubleshooting.md) doc.
-> The usual culprit is a VPN/virtual adapter making auto-detection pick an IP
-> the phone can't reach — open the UI by the real LAN IP.
-
----
-
-## 5. Write your first test case
-
-Go to **Test Suites**, create a suite, and add a case. A case is just plain
-language — what to do and what you expect:
-
-```
-Path: Open Settings, navigate to About Phone, capture the version number
-Expected: System version info is shown, no error dialog
+```powershell
+cd E:\gitdev\YiJu-AI-Test\frontend
+npm install
+npm run dev
 ```
 
-No XPath, no element IDs, no recorded script. You can also **import** cases from
-YAML / Excel / xmind / Markdown.
+Default development URLs:
+
+- Web interface: http://localhost:5173
+- Backend API: http://localhost:8000
+
+If your project is stored elsewhere, replace the paths in these commands with your actual directory.
+
+## 4. Configure a model
+
+Open the model configuration area under System Settings. Enter the connection details for your model service and select the model used for task execution.
+
+Model names, endpoint URLs, credentials, and supported capabilities depend on the service you connect. Never commit real API keys to the Git repository.
+
+## 5. Prepare a device
+
+Open Device Management and follow the connection flow for the relevant device type.
+
+Supported operations may vary by device type, operating-system version, and connection method. Follow the connection options and status messages shown in the current interface. Do not assume that Android connection instructions also apply to AI glasses or other terminals.
+
+## 6. Create and run a test
+
+A recommended first workflow:
+
+1. Create a test suite and test case in the test case center.
+2. Choose a step tree or execution plan to organize AI tasks and deterministic operations.
+3. Maintain the required text, image, audio, video, or file materials in the corresponding corpus library.
+4. Configure the task instruction and any content materials to be processed.
+5. Select a test device and model, then start execution.
+6. Review execution details, screenshots, videos, and result information in the task history.
+
+## 7. Configure AI evaluation
+
+Task execution and AI evaluation are separate stages.
+
+Execution performs the configured test and produces task results. AI evaluation analyzes the associated task's input and actual output against the selected evaluation rules.
+
+Evaluation rules can be organized by business scenario, function, and level, then associated with the relevant test case. The available dimensions and result data depend on the current implementation.
+
+## 8. Common access issues
+
+- Use `http://localhost:5173` to access the frontend on the development computer.
+- When another device accesses a service running on your computer, use the computer's LAN IP address rather than `localhost`.
+- If access fails, check that the services are running and that the listen address, firewall, and device network allow the connection.
 
 ---
 
-## 6. Run it
+## Documentation note
 
-Pick a **device** and a **model**, then hit **Run**. Watch the agent work in real
-time — its thoughts, each tool call (`tap_element`, `screenshot`, …), and the
-live device screen, all side by side:
-
-![Run page with the live agent log and device screen](../assets/run-page.png)
-
----
-
-## 7. Read the report
-
-When the run finishes you get pass/fail, pass rate, token usage, run time, and a
-per-case verdict with the verifier's reasoning:
-
-![Test report](../assets/test-report.png)
-
-Every step is replayable — the screenshot, the agent's reasoning, and the exact
-tool call it made:
-
-![Step replay](../assets/step-replay.png)
-
-Export a **self-contained HTML report** (single file, screenshots embedded) to
-share with your team. Failed cases auto-extract a *"lesson learned"* that's
-re-injected next time so the agent avoids the same mistake.
-
----
-
-## 8. Run from CI (optional)
-
-```bash
-cd backend
-python cli.py run --suite <id> --device <id> --json
-```
-
-Exit code `0` = all passed, `1` = at least one failed. Wire it into CI and send
-results to Feishu / DingTalk / Slack via webhooks.
-
----
-
-## Where to go next
-
-| Want to… | See |
-|----------|-----|
-| Deploy on a public server (HTTPS/WSS) | [Deployment](deployment.md) |
-| Understand how the agent decides | [Agent Architecture](agent-architecture.md) |
-| Feed the agent app-specific knowledge | [Test KB](../test_knowledge/README.md) |
-| Fix a connection / recognition issue | [Troubleshooting](troubleshooting.md) |
+This guide describes the current local development and basic usage workflow. Device integration, task execution, corpus snapshots, and AI evaluation are being developed continuously. Refer to the current code and validation on actual devices for the supported scope.
