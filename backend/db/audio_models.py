@@ -26,4 +26,5 @@ class AudioCorpus(Base):
     expected_result: Mapped[str] = mapped_column(Text, default="")
     category: Mapped[str] = mapped_column(String, default="general")
     language: Mapped[str] = mapped_column(String, default="zh-CN")
+    tags_json: Mapped[str] = mapped_column(Text, default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
