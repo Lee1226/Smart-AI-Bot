@@ -197,6 +197,58 @@ function SuiteRuns({ suiteId }: { suiteId: string }) {
             </button>
           </div>
         ))}
+      {caseNameDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 px-4 py-6"
+          onMouseDown={event => { if (event.target === event.currentTarget && !caseNameSaving) setCaseNameDialog(null) }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="case-name-dialog-title"
+            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl">
+            <div className="mb-4">
+              <h2 id="case-name-dialog-title" className="text-base font-semibold text-slate-900">
+                {caseNameDialog === 'create' ? t('新增测试用例', 'Add test case') : t('修改测试用例名称', 'Rename test case')}
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">{t('为测试用例设置一个清晰、易识别的名称。', 'Choose a clear, recognizable name for this test case.')}</p>
+            </div>
+            <label htmlFor="suite-case-name" className="mb-1.5 block text-sm font-medium text-slate-700">{t('测试用例名称', 'Test case name')}</label>
+            <input id="suite-case-name" autoFocus maxLength={100} value={caseNameDraft}
+              onChange={event => setCaseNameDraft(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Enter' && !caseNameSaving) { event.preventDefault(); document.getElementById('suite-case-name-submit')?.click() } if (event.key === 'Escape' && !caseNameSaving) setCaseNameDialog(null) }}
+              placeholder={t('请输入测试用例名称', 'Enter test case name')}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" disabled={caseNameSaving} onClick={() => setCaseNameDialog(null)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50">{t('取消', 'Cancel')}</button>
+              <button id="suite-case-name-submit" type="button" disabled={caseNameSaving || !caseNameDraft.trim()}
+                onClick={async () => {
+                  const name = caseNameDraft.trim()
+                  if (!name) return
+                  setCaseNameSaving(true)
+                  try {
+                    if (caseNameDialog === 'create') {
+                      const created = await createSuiteCase(suiteId!, name)
+                      await queryClient.invalidateQueries({ queryKey: ['suite-cases', suiteId] })
+                      setSelectedCaseId(created.id)
+                    } else {
+                      await renameSuiteCase(suiteId!, editingCaseId, name)
+                      await Promise.all([
+                        queryClient.invalidateQueries({ queryKey: ['suite-cases', suiteId] }),
+                        queryClient.invalidateQueries({ queryKey: ['case-rating-config-list'] }),
+                      ])
+                    }
+                    setCaseNameDialog(null)
+                  } catch (error) {
+                    const message = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(error)
+                    alert(message)
+                  } finally {
+                    setCaseNameSaving(false)
+                  }
+                }}
+                className="rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
+                {caseNameSaving ? t('保存中…', 'Saving…') : t('保存', 'Save')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       </div>
     </div>
   )
@@ -217,6 +269,10 @@ export default function SuiteDetail() {
   const [mode, setMode] = useState<'ai' | 'replay'>('ai')
   const [configView, setConfigView] = useState<'overview' | 'tree' | 'flow' | 'inputs'>('overview')
   const [selectedCaseId, setSelectedCaseId] = useState('')
+  const [caseNameDialog, setCaseNameDialog] = useState<'create' | 'rename' | null>(null)
+  const [caseNameDraft, setCaseNameDraft] = useState('')
+  const [editingCaseId, setEditingCaseId] = useState('')
+  const [caseNameSaving, setCaseNameSaving] = useState(false)
   const { data: suite } = useQuery({ queryKey: ['suite', suiteId], queryFn: () => fetchSuite(suiteId!) })
   const { data: cases = [] } = useQuery({
     queryKey: ['suite-cases', suiteId],
@@ -320,17 +376,10 @@ export default function SuiteDetail() {
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-800">{t('测试用例', 'Test cases')} · {cases.length}</h2>
                 <button className="rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50"
-                  onClick={async () => {
-                    const name = window.prompt(t('请输入测试用例名称', 'Enter test case name'))
-                    if (!name?.trim()) return
-                    try {
-                      const created = await createSuiteCase(suiteId!, name.trim())
-                      await queryClient.invalidateQueries({ queryKey: ['suite-cases', suiteId] })
-                      setSelectedCaseId(created.id)
-                    } catch (error) {
-                      const message = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(error)
-                      alert(message)
-                    }
+                  onClick={() => {
+                    setCaseNameDraft('')
+                    setEditingCaseId('')
+                    setCaseNameDialog('create')
                   }}>{t('+ 新增测试用例', '+ Add test case')}</button>
               </div>
               {cases.length === 0 ? <p className="py-4 text-center text-sm text-slate-400">{t('该套件还没有测试用例，请先新增一个。', 'This suite has no test cases yet. Add one to begin.')}</p> : (
@@ -343,19 +392,10 @@ export default function SuiteDetail() {
                     </button>
                     <button type="button" title={t('修改用例名称', 'Rename test case')}
                       className="border-l border-slate-200 px-2.5 py-2 text-slate-400 transition hover:bg-white hover:text-blue-700"
-                      onClick={async () => {
-                        const nextName = window.prompt(t('修改测试用例名称', 'Rename test case'), item.name)
-                        if (nextName === null || !nextName.trim() || nextName.trim() === item.name) return
-                        try {
-                          await renameSuiteCase(suiteId!, item.id, nextName.trim())
-                          await Promise.all([
-                            queryClient.invalidateQueries({ queryKey: ['suite-cases', suiteId] }),
-                            queryClient.invalidateQueries({ queryKey: ['case-rating-config-list'] }),
-                          ])
-                        } catch (error) {
-                          const message = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(error)
-                          alert(message)
-                        }
+                      onClick={() => {
+                        setCaseNameDraft(item.name || item.path || '')
+                        setEditingCaseId(item.id)
+                        setCaseNameDialog('rename')
                       }}>✎</button>
                     <button type="button" title={t('删除测试用例', 'Delete test case')}
                       className="border-l border-slate-200 px-2.5 py-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
