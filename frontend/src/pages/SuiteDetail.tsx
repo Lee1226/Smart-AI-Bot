@@ -314,8 +314,9 @@ export default function SuiteDetail() {
 
           {suite?.source_format === 'ai_organized' && <SuiteOrganizationInfo suiteId={suiteId!} />}
 
+          <div className="grid items-start gap-5 xl:grid-cols-[260px_minmax(0,1fr)]">
           {
-            <section className="rounded-xl border border-slate-200 bg-white p-4">
+            <section className="rounded-xl border border-slate-200 bg-white p-3 xl:sticky xl:top-4">
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-800">{t('测试用例', 'Test cases')} · {cases.length}</h2>
                 <button className="rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50"
@@ -444,6 +445,7 @@ export default function SuiteDetail() {
               )}
             </div>
           ))}
+          </div>
 
           {/* Pass rate trend chart */}
           {trends.length >= 2 && (
