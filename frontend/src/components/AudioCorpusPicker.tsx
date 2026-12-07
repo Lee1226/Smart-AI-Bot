@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  fetchAudioCorpus, fetchAudioOutputDevices, uploadAudioCorpus,
+  fetchAudioCorpus, fetchAudioCorpusById, fetchAudioOutputDevices, uploadAudioCorpus,
   type AudioCorpusItem, type AudioPlaybackTurn,
 } from '../lib/api'
 
@@ -37,6 +37,14 @@ export default function AudioCorpusPicker({
     queryKey: ['audio-corpus', 'picker', keyword, page],
     queryFn: () => fetchAudioCorpus({ q: keyword.trim(), page, page_size: pageSize }),
   })
+  const missingSelectedIds = [...new Set(turns.map(turn => turn.corpus_id).filter(id => id && !corpus.some(item => item.id === id) && !knownCorpus[id]))]
+  const selectedDetailsQueries = useQueries({
+    queries: missingSelectedIds.map(id => ({
+      queryKey: ['audio-corpus', 'detail', id],
+      queryFn: () => fetchAudioCorpusById(id),
+    })),
+  })
+  const selectedDetails = Object.fromEntries(selectedDetailsQueries.flatMap(query => query.data ? [[query.data.id, query.data]] : []))
   const devicesQuery = useQuery({ queryKey: ['audio-output-devices'], queryFn: fetchAudioOutputDevices })
   const uploadMutation = useMutation({
     mutationFn: (file: File) => uploadAudioCorpus(file, { transcript, expected_result: expectedResult }),
@@ -95,7 +103,7 @@ export default function AudioCorpusPicker({
       </div>
 
       {visibleTurns.map((turn, index) => {
-        const selected = corpus.find(item => item.id === turn.corpus_id) ?? knownCorpus[turn.corpus_id]
+        const selected = corpus.find(item => item.id === turn.corpus_id) ?? knownCorpus[turn.corpus_id] ?? selectedDetails[turn.corpus_id]
         return (
           <div key={index} className="rounded-lg border border-slate-200 bg-white p-3">
             <div className="mb-2 flex items-center justify-between">
@@ -105,7 +113,7 @@ export default function AudioCorpusPicker({
             <select className={fieldClass} value={turn.corpus_id} onChange={e => updateTurn(index, { corpus_id: e.target.value })}>
               <option value="">选择音频语料…</option>
               {turn.corpus_id && !corpus.some(item => item.id === turn.corpus_id) && (
-                <option value={turn.corpus_id}>{knownCorpus[turn.corpus_id]?.name || '已选音频语料'}</option>
+                <option value={turn.corpus_id}>{(knownCorpus[turn.corpus_id] ?? selectedDetails[turn.corpus_id])?.name || '已选音频语料'}</option>
               )}
               {corpus.map(item => <option key={item.id} value={item.id}>{item.name} · {item.format.toUpperCase()} · {item.duration_seconds.toFixed(1)} 秒</option>)}
             </select>
