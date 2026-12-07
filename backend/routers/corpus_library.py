@@ -255,7 +255,14 @@ async def update_asset(
     if not body.name.strip():
         raise HTTPException(status_code=422, detail="语料名称不能为空")
     item.name = body.name.strip()
-    item.content = body.content if kind == "text" else ""
+    if kind == "text":
+        if not body.content.strip():
+            raise HTTPException(status_code=422, detail="文字内容不能为空")
+        content_size = len(body.content.encode("utf-8"))
+        if content_size > 2 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="单条文字语料不能超过 2 MB")
+        item.content = body.content
+        item.size_bytes = content_size
     item.category = (body.category or "general").strip()[:80]
     item.tags_json = json.dumps(_tags(body.tags), ensure_ascii=False)
     await db.commit()
@@ -283,6 +290,7 @@ async def replace_asset_file(
     extension = Path(filename).suffix.lower()
     if extension not in ALLOWED[kind]:
         raise HTTPException(status_code=415, detail="文件格式不受支持")
+    old_path = _safe_path(item.storage_path)
     payload = await file.read(MAX_FILE_BYTES + 1)
     if not payload or len(payload) > MAX_FILE_BYTES:
         raise HTTPException(status_code=413, detail="文件为空或超过 200 MB")
@@ -290,7 +298,6 @@ async def replace_asset_file(
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / f"{uuid.uuid4().hex}{extension}"
     target.write_bytes(payload)
-    old_path = _safe_path(item.storage_path)
     item.original_filename, item.mime_type = filename[:255], file.content_type or "application/octet-stream"
     item.size_bytes, item.storage_path = len(payload), str(target)
     try:
