@@ -1016,6 +1016,7 @@ export interface CorpusAssetRef {
   size_bytes?: number
   duration_seconds?: number
   transcript?: string
+  content?: string
   language?: string
   category?: string
   tags?: string[]
