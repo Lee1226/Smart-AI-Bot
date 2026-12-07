@@ -395,7 +395,7 @@ async def _assert_audio_not_referenced(db: AsyncSession, account_id: str, audio_
                 isinstance(turn, dict) and str(turn.get("corpus_id") or "") in audio_ids
                 for turn in turns
             ):
-                raise HTTPException(status_code=409, detail="所选音频语料仍被执行计划引用，请先解除引用")
+                raise HTTPException(status_code=409, detail="所选音频语料仍被测试用例的执行流程引用，请先解除引用")
 
     case_configs = (await db.execute(
         select(TestCase.input_config_json)
@@ -404,7 +404,7 @@ async def _assert_audio_not_referenced(db: AsyncSession, account_id: str, audio_
     )).scalars().all()
     for raw_config in case_configs:
         if audio_ids.intersection(audio_corpus_ids(raw_config)):
-            raise HTTPException(status_code=409, detail="所选音频语料仍被测试用例输入配置引用，请先解除引用")
+            raise HTTPException(status_code=409, detail="所选音频语料仍被测试用例输入素材引用，请先解除引用")
 
 
 def _inspect_audio_file(path: Path) -> float:
