@@ -285,7 +285,6 @@ async def replace_asset_file(
     target = directory / f"{uuid.uuid4().hex}{extension}"
     target.write_bytes(payload)
     old_path = _safe_path(item.storage_path)
-    old_name, old_mime, old_size, old_storage = item.original_filename, item.mime_type, item.size_bytes, item.storage_path
     item.original_filename, item.mime_type = filename[:255], file.content_type or "application/octet-stream"
     item.size_bytes, item.storage_path = len(payload), str(target)
     try:
@@ -336,9 +335,9 @@ async def delete_asset(media_type: str, asset_id: str, request: Request, db: Asy
         path.unlink(missing_ok=True)
 
 
-@router.put("/categories/rename")
+@router.put("/categories/{media_type}/rename")
 async def rename_category(
-    body: CategoryRename, request: Request, media_type: str = Query(...),
+    media_type: str, body: CategoryRename, request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     kind = _validate_type(media_type)
