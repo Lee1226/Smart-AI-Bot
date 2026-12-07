@@ -1,115 +1,115 @@
-# YiJu AI Test
+# 翼矩AI终端测试系统
 
-**YiJu AI Test** is an intelligent testing platform for the development, testing, and evaluation of AI-powered terminal devices. It brings device management, test cases, task execution, test corpora, and AI evaluation configuration into one workflow, helping teams validate AI interaction and task performance across different scenarios.
+**YiJu AI Test** 是面向 AI 终端产品研发、测试与评估的智能化测试平台。平台围绕测试设备、测试用例、任务执行、测试语料和 AI 评分配置建立统一工作流，帮助团队验证 AI 终端在不同场景下的交互能力与任务表现。
 
-**English** · [简体中文](README.zh-CN.md)
-
----
-
-## Project Overview
-
-Testing an AI terminal involves more than checking whether an application launches or a button responds. It also requires validating whether the device understands user instructions, processes the supplied content, and produces an expected result.
-
-YiJu AI Test organizes this work into connected but independent areas:
-
-- **Test execution** — run device tasks based on test cases and execution plans.
-- **Execution records** — retain operation traces, screenshots, videos, and run information.
-- **AI evaluation** — assess task performance using the task input, actual output, and configured evaluation criteria.
-- **Test corpus management** — organize text, images, audio, video, and file-based test materials.
-
-Execution and AI evaluation are separate stages. Execution completes the task and produces results; evaluation analyzes those results against configured criteria.
-
-## Key Capabilities
-
-### 1. Device and Connection Management
-
-- Manage test devices and their connection status.
-- Run tests through the connection methods supported by each device.
-- Provide device integration and adaptation for Android, HarmonyOS, and related terminal environments.
-- Available capabilities depend on the device and its connection implementation.
-
-### 2. Test Cases and Execution Orchestration
-
-- Organize test cases into test suites.
-- Describe AI-oriented tasks with natural-language step trees.
-- Use execution plans to orchestrate deterministic actions, such as launching applications, navigating interfaces, and playing audio.
-- Combine AI-driven steps with deterministic operations in one test workflow.
-- Retain task execution records for review and analysis.
-
-### 3. Test Corpus Management
-
-Manage reusable materials used by test tasks:
-
-| Corpus type | Typical use |
-| --- | --- |
-| Text | Instructions, question-and-answer content, knowledge tests |
-| Image | Image understanding, recognition, visual question answering |
-| Audio | Voice instructions, translation materials, audio understanding |
-| Video | Video understanding and related test materials |
-| File | Document understanding and file processing |
-
-Corpus items can be selected and referenced in test configuration. Audio transcript text can be displayed or used in evaluation workflows; automatic speech recognition is not a required prerequisite.
-
-### 4. AI Evaluation Configuration
-
-- Organize evaluation configurations by scenarios such as AI Learning, AI Office, AI Life, AI Imaging, and AI Social.
-- Select evaluation rule sets by function and level.
-- Configure scoring dimensions, score ranges, and evaluation criteria.
-- Associate evaluation configurations with test cases to support result assessment.
-
-### 5. Run History and Result Traceability
-
-- Review task execution history and run status.
-- Analyze task behavior using screenshots, videos, and execution information.
-- Keep test input, expected result, and actual output conceptually separate.
-- Provide a data foundation for AI evaluation and issue analysis.
-
-### 6. Model Configuration
-
-- Manage models through a model repository.
-- Connect models through OpenAI-compatible APIs.
-- Configure cloud-hosted or local model services according to the deployment environment.
+**中文文档**
 
 ---
 
-## Technology Stack
+## 项目定位
 
-| Layer | Technology |
+AI 终端的测试不只是验证应用能否打开、按钮能否点击，还需要验证设备能否正确理解用户指令、处理输入内容，并给出符合预期的结果。
+
+翼矩AI终端测试系统将测试过程拆分为几个相互协作、职责独立的部分：
+
+- **测试执行**：按照测试用例和执行计划驱动设备完成任务。
+- **过程记录**：保留任务执行过程中的操作、截图、视频及运行记录。
+- **结果评估**：基于任务输入、实际输出和配置的评分规则，对 AI 能力进行评价。
+- **测试素材管理**：统一管理文本、图片、音频、视频和文件等测试语料。
+
+测试执行与 AI 评分相互独立：执行负责完成测试任务并形成可供评估的结果，评分负责依据评价规则分析任务表现。
+
+## 核心功能
+
+### 1. 设备与连接管理
+
+- 统一管理测试设备及其连接状态。
+- 支持基于设备连接能力开展测试。
+- 面向 Android、HarmonyOS 等终端环境进行测试接入与适配。
+- 不同连接方式的可用能力以实际设备和连接实现为准。
+
+### 2. 测试用例与执行编排
+
+- 通过测试套件组织测试用例。
+- 使用步骤树描述 AI 理解和执行的自然语言任务。
+- 使用执行计划编排确定性操作，例如打开应用、页面操作和音频播放。
+- 支持将 AI 驱动步骤与确定性操作组合为完整测试流程。
+- 保留任务执行记录，便于回看和分析。
+
+### 3. 测试语料库
+
+统一管理测试任务使用的素材：
+
+| 语料类型 | 典型用途 |
 | --- | --- |
-| Frontend | React, TypeScript, Vite |
-| Backend | Python, FastAPI |
-| Data storage | SQLite, SQLAlchemy |
-| Device communication | Device-specific connection and communication methods |
-| AI models | Models connected through the model configuration layer |
+| 文本 | 指令、问答内容、知识测试文本 |
+| 图片 | 图像理解、识别与视觉问答 |
+| 音频 | 语音指令、翻译素材、听觉理解 |
+| 视频 | 视频理解及相关测试素材 |
+| 文件 | 文档理解和文件内容处理 |
 
-The project uses a separated frontend/backend architecture. The frontend provides test management and result visualization; the backend handles business APIs, task orchestration, persistence, and device communication.
+语料可在测试配置中选择和引用。音频语料的文字内容可用于展示或后续评估，不依赖自动语音转写作为必需前提。
 
-## Local Development
+### 4. AI 评分配置
 
-The current development workflow runs locally and does not require Docker.
+- 按 AI 学习、AI 办公、AI 生活、AI 影像、AI 社交等场景组织评分配置。
+- 按功能和等级选择对应的评分规则集。
+- 支持配置评分维度、分值范围及评价标准。
+- 将评分配置与测试用例关联，为任务结果评估提供依据。
 
-### Prerequisites
+### 5. 任务记录与结果追溯
+
+- 查看任务执行历史和运行状态。
+- 结合截图、视频及执行信息分析任务过程。
+- 区分测试输入、预期结果和实际输出。
+- 为后续 AI 评分和问题定位提供数据基础。
+
+### 6. 模型配置
+
+- 通过模型仓库管理任务使用的模型。
+- 支持 OpenAI 兼容接口形式的模型接入。
+- 可根据部署环境配置云端或本地模型服务。
+
+---
+
+## 技术架构
+
+| 层次 | 技术 |
+| --- | --- |
+| 前端 | React、TypeScript、Vite |
+| 后端 | Python、FastAPI |
+| 数据存储 | SQLite、SQLAlchemy |
+| 设备通信 | 根据设备类型使用相应连接与通信方式 |
+| AI 模型 | 通过模型配置接入兼容接口 |
+
+项目采用前后端分离架构。前端负责测试管理和结果展示，后端负责业务接口、任务调度、数据持久化及设备通信。
+
+## 本地开发环境
+
+当前项目以本地开发方式运行，不要求使用 Docker。
+
+### 环境要求
 
 - Windows 10/11
-- Python 3.10+ or a version compatible with the project dependencies
+- Python 3.10 或项目依赖要求的兼容版本
 - Node.js 18+
 - npm
-- Device-specific drivers, debugging tools, and connection setup as required by the target device
+- 按实际测试设备准备相应驱动、调试工具和连接环境
 
-### Start the backend
+### 启动后端
 
-From the project root, open PowerShell:
+在项目根目录打开 PowerShell：
 
 ```powershell
 cd backend
 python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-If you use a dedicated Conda environment, activate it before starting the backend.
+如果使用独立 Conda 环境，请先激活对应环境，再启动后端。
 
-### Start the frontend
+### 启动前端
 
-Open another PowerShell window:
+另开一个 PowerShell 窗口：
 
 ```powershell
 cd frontend
@@ -117,32 +117,33 @@ npm install
 npm run dev
 ```
 
-Default development URLs:
+开发环境默认访问地址：
 
-- Frontend: http://localhost:5173
-- Backend: http://localhost:8000
+- 前端：http://localhost:5173
+- 后端：http://localhost:8000
 
-> Actual ports and URLs depend on local configuration. For access from a physical device, use the computer's LAN IP address and ensure the network and firewall permit the connection.
+> 实际端口和访问地址以本地配置为准。真机访问开发服务时，需要使用电脑在局域网中的 IP 地址，并确保网络和防火墙允许访问。
 
-## Repository Layout
+## 项目目录
 
 ```text
 YiJu-AI-Test/
-├── backend/       # FastAPI backend, device integration, and business APIs
-├── frontend/      # React + TypeScript frontend
-├── android/       # Android-related project
-├── docs/          # Project documentation
-└── README.zh-CN.md
+├── backend/       # FastAPI 后端、设备接入与业务接口
+├── frontend/      # React + TypeScript 前端
+├── android/       # Android 端相关工程
+├── docs/          # 项目文档
+└── README.md      # 项目说明
 ```
 
-## Design Principles
+## 设计原则
 
-- **Separate execution from evaluation** — task execution and AI evaluation are independent stages connected by task results.
-- **Separate instructions from content** — distinguish the task instruction from the material being processed.
-- **Combine deterministic operations with AI** — use explicit execution steps for deterministic actions and AI for semantic understanding and complex interaction.
-- **Make results traceable** — retain task processes and result data for reproduction, analysis, and evaluation.
-- **Expand terminal support incrementally** — add device support according to real connection capabilities.
+- **执行与评估分离**：任务执行和 AI 评分是两个独立环节，通过任务结果衔接。
+- **素材与指令分离**：明确区分任务指令和任务处理内容，避免把待处理素材误当作操作指令。
+- **确定性与 AI 能力结合**：确定性操作交给明确的执行步骤，语义理解和复杂交互由 AI 能力完成。
+- **结果可追溯**：保留任务过程和结果数据，为复现、分析和评价提供依据。
+- **逐步扩展终端类型**：根据设备实际连接能力扩展不同终端的测试支持。
 
-## Project Status
+## 说明
 
-This repository is under active development. Supported device types, connection methods, and test capabilities may differ. Refer to the current implementation and validation on actual devices for the latest support status.
+本仓库处于持续开发阶段。不同设备类型、连接方式和测试能力的支持范围可能存在差异，请以当前代码实现和实际设备验证结果为准。
+
