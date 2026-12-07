@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   fetchAudioCorpus, uploadAudioCorpus, updateAudioCorpus, deleteAudioCorpus,
-  fetchAudioCorpusFile, type AudioCorpusItem,
+  batchUploadAudioCorpus, batchDeleteAudioCorpus, replaceAudioCorpusFile,
+  fetchAudioCorpusById, renameAudioCorpusCategory, fetchAudioCorpusFile, type AudioCorpusItem,
 } from '../lib/api'
 
 const inputClass = 'w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-500/10'
@@ -30,6 +31,11 @@ export default function AudioCorpus() {
   const [uploadCategory, setUploadCategory] = useState('general')
   const [uploadLanguage, setUploadLanguage] = useState('zh-CN')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [batchFiles, setBatchFiles] = useState<File[]>([])
+  const [detail, setDetail] = useState<AudioCorpusItem | null>(null)
+  const [replacementFile, setReplacementFile] = useState<File | null>(null)
+  const [uploadTags, setUploadTags] = useState('')
 
   const { data: corpusPage, isLoading, isError } = useQuery({
     queryKey: ['audio-corpus', keyword, category, pageNumber],
