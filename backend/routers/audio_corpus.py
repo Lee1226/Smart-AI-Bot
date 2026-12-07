@@ -334,39 +334,8 @@ async def delete_audio_corpus(audio_id: str, request: Request, db: AsyncSession 
     ))).scalar_one_or_none()
     if not item:
         raise HTTPException(status_code=404, detail="音频语料不存在")
-    plans = (await db.execute(select(ExecutionPlan.steps_json).where(
-        ExecutionPlan.account_id == account_id
-    ))).scalars().all()
-    for raw_steps in plans:
-        try:
-            steps = json.loads(raw_steps or "[]")
-        except (TypeError, json.JSONDecodeError):
-            continue
-        for step in steps if isinstance(steps, list) else []:
-            args = step.get("args") if isinstance(step, dict) else None
-            turns = args.get("turns") if isinstance(args, dict) else None
-            if isinstance(turns, list) and any(
-                isinstance(turn, dict) and str(turn.get("corpus_id") or "") == audio_id
-                for turn in turns
-            ):
-                raise HTTPException(status_code=409, detail="该音频语料仍被执行计划引用，请先从相关执行计划中移除后再删除")
-
-    # Prevent deleting assets selected as test-case inputs. Keep this check
-    # account-scoped and independent of execution-plan audio_play references.
-    case_configs = (await db.execute(
-        select(TestCase.input_config_json)
-        .outerjoin(TestSuite, TestSuite.id == TestCase.suite_id)
-        .where((TestCase.account_id == account_id) | (TestSuite.account_id == account_id))
-    )).scalars().all()
-    if any(audio_id in audio_corpus_ids(raw_config) for raw_config in case_configs):
-        raise HTTPException(
-            status_code=409,
-            detail="该音频语料仍被测试用例输入配置引用，请先从相关测试用例中移除后再删除",
-        )
-
-    path = Path(item.storage_path).resolve()
-    if not path.is_relative_to(AUDIO_ROOT.resolve()):
-        raise HTTPException(status_code=500, detail="音频文件存储路径异常，已阻止删除")
+    await _assert_audio_not_referenced(db, account_id, {audio_id})
+    path = _safe_audio_path(item.storage_path)
     await db.delete(item)
     await db.commit()
     path.unlink(missing_ok=True)
@@ -377,6 +346,7 @@ class AudioCorpusBatchDelete(BaseModel):
 
 
 class AudioCorpusCategoryRename(BaseModel):
+    old_name: str
     new_name: str
 
 
@@ -426,13 +396,12 @@ def _inspect_audio_file(path: Path) -> float:
     return duration
 
 
-@router.put("/categories/{category_name}")
+@router.put("/categories/rename")
 async def rename_audio_corpus_category(
-    category_name: str, body: AudioCorpusCategoryRename, request: Request,
-    db: AsyncSession = Depends(get_db),
+    body: AudioCorpusCategoryRename, request: Request, db: AsyncSession = Depends(get_db),
 ):
     account_id = require_account_id(request)
-    old_name = category_name.strip()
+    old_name = body.old_name.strip()
     new_name = body.new_name.strip()
     if not old_name or not new_name or len(new_name) > 80:
         raise HTTPException(status_code=422, detail="分类名称不能为空且不能超过 80 个字符")
