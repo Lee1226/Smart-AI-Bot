@@ -252,6 +252,8 @@ async def update_asset(
     ))).scalar_one_or_none()
     if item is None:
         raise HTTPException(status_code=404, detail="语料不存在")
+    if not body.name.strip():
+        raise HTTPException(status_code=422, detail="语料名称不能为空")
     item.name = body.name.strip()
     item.content = body.content if kind == "text" else ""
     item.category = (body.category or "general").strip()[:80]
