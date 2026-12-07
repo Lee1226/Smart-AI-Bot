@@ -1,32 +1,30 @@
-# Local ADB USB live video and task recording: Scrcpy
+# 本机 ADB USB 实时视频与任务录制（Scrcpy）
 
-This integration changes only devices whose `connection_type == "adb_usb"`.
-Portal, ADB Bridge, Browser USB, HDC Bridge and iOS Bridge keep their existing
-video providers and WebSocket paths.
+本文说明本机 ADB USB 设备如何使用 Scrcpy 提供实时视频，以及任务录制所需的服务端组件。
 
-## Pinned server version
+此集成仅作用于 `connection_type == "adb_usb"` 的设备。Portal、ADB Bridge、Browser USB、HDC Bridge 和 iOS Bridge 继续使用各自现有的视频提供方式和 WebSocket 路径。
 
-The backend currently expects Scrcpy Server **4.0**. The client and server
-versions must match exactly.
+## 固定服务端版本
 
-Download the official server asset from the Genymobile release:
+当前后端要求 Scrcpy Server **4.0**，客户端与服务端版本必须完全一致。
+
+从 Genymobile 官方发布页面下载：
 
 https://github.com/Genymobile/scrcpy/releases/download/v4.0/scrcpy-server-v4.0
 
-Save it as:
+保存为：
 
 ```text
 backend/assets/scrcpy-server-v4.0
 ```
 
-Create the directory if necessary. Alternatively, set `SCRCPY_SERVER_PATH`
-to the absolute path of the downloaded file before starting the backend.
+如果目录不存在，请先创建。也可以在启动后端前，将环境变量 `SCRCPY_SERVER_PATH` 设置为下载文件的绝对路径。
 
-Do not use a server JAR from a different Scrcpy version.
+不要使用其他 Scrcpy 版本的 Server JAR。
 
-## Windows PowerShell setup
+## Windows PowerShell 安装
 
-Run from the repository root:
+在仓库根目录执行：
 
 ```powershell
 New-Item -ItemType Directory -Force .\backend\assets | Out-Null
@@ -34,77 +32,29 @@ Invoke-WebRequest -Uri "https://github.com/Genymobile/scrcpy/releases/download/v
 Get-Item .\backend\assets\scrcpy-server-v4.0
 ```
 
-Install backend requirements and restart the Smart-AI-Bot backend:
+安装后端依赖并重启后端：
 
 ```powershell
 pip install -r .\backend\requirements.txt
 ```
 
-PyAV 17 or newer is required for packet-level muxing. The requirement range
-allows PyAV to select a compatible wheel for the active Python version.
+数据包级复用需要 PyAV 17 或更高版本。依赖版本范围允许 PyAV 根据当前 Python 版本选择兼容安装包。
 
-## Runtime behavior
+## 运行方式
 
-For an attached `adb_usb` device, the shared local ADB hub:
+对于已连接的 `adb_usb` 设备，共享本机 ADB Hub 会执行以下操作：
 
-1. Pushes the pinned server to `/data/local/tmp/scrcpy-server.jar`.
-2. Creates one device-specific ADB forward using a random Scrcpy SCID and host port.
-3. Starts one Scrcpy Server process with H.264 video and AAC output audio enabled.
-4. Opens the Scrcpy video socket first and the audio socket second. Both sockets
-   belong to the same Scrcpy server process and carry codec metadata and device PTS.
-5. Parses the framed media packets once. Browser viewers receive the same
-   Annex-B H.264 payload format they already consume; task recorders receive
-   independent bounded queues of timestamped video and audio packets.
-6. Stops the producer only after the final viewer and recorder subscription leaves.
+1. 将固定版本的服务端推送到设备的 `/data/local/tmp/scrcpy-server.jar`。
+2. 使用随机 Scrcpy SCID 和主机端口，为设备创建独立 ADB forward。
+3. 启动 Scrcpy Server，启用 H.264 视频和 AAC 音频输出。
+4. 先打开 Scrcpy 视频 Socket，再打开音频 Socket。
+5. 将视频和音频数据交给后端现有的实时预览及任务录制流程。
 
-The browser WebSocket protocol and frontend decoder are unchanged. A slow or
-failed recorder is isolated from preview queues. If audio capture is unavailable,
-the recorder is marked incomplete and no silent/partial MP4 is published. The
-browser preview continues; if the audio-enabled Scrcpy session cannot start,
-the hub falls back to the established video-only preview session.
+其他连接类型不使用这条 Scrcpy 通道。
 
-## Task recording
+## 排查提示
 
-For a local ADB USB task with automatic recording enabled:
-
-- `RunRecorder` subscribes to the existing per-device hub; it does not start a
-  second Scrcpy process when preview is already active.
-- Video and audio packets are muxed into one MP4 using their Scrcpy device PTS.
-- H.264/AAC payloads are copied into the container; media is not decoded or
-  re-encoded.
-- The recorder owns its queues and output file. Releasing it does not stop a
-  browser preview that still has subscribers.
-- Capture, audio, queue or muxing errors are warnings and do not fail the test run.
-- A recording is published only after the file contains both video and audio
-  streams, codec configuration and media packets.
-
-Android playback capture can be restricted by OS version or by the source app.
-A valid audio stream must be confirmed on the actual phone and app under test.
-HDC/HarmonyOS recording is not covered by this ADB USB implementation and
-requires separate device validation.
-
-## First-device validation
-
-1. Connect and authorize an Android phone with USB debugging.
-2. Confirm `adb devices -l` shows the serial in `device` state.
-3. Attach it in Smart-AI-Bot as Local ADB USB.
-4. Open Live view and select Auto or Video. Confirm the status says
-   `Local USB · Scrcpy H.264`.
-5. Start a test task while the preview is open. Confirm there is still only one
-   Scrcpy server process for that device.
-6. Play audio from the app during the task, then stop the task.
-7. Download the resulting MP4 and verify picture, audible sound, duration and
-   lip-sync/audio-sync. Also verify the browser preview stayed responsive.
-8. Close the preview and verify the host ADB forward is removed.
-
-If startup fails, inspect backend logs for `[SCRCPY MEDIA]` and
-`[LIVE HUB]`. The most common first-run issue is a missing or
-version-mismatched server asset.
-
-## Scope / regression requirements
-
-- Only the `adb_usb` branch uses this Scrcpy media hub.
-- Portal continues using its existing provider WebSocket and `video/start` RPC.
-- ADB Bridge, Browser USB, HDC Bridge and iOS Bridge are not redirected to Scrcpy.
-- Device control remains on the existing Local ADB RPC implementation.
-- Audio failure must never stop an otherwise working browser preview.
+- 确认设备已通过 ADB 授权，并且连接类型为 `adb_usb`。
+- 确认服务端文件存在于 `backend/assets/scrcpy-server-v4.0`，或 `SCRCPY_SERVER_PATH` 指向正确文件。
+- 确认 Scrcpy Server 版本为 4.0，不要混用不同版本。
+- 检查后端进程是否能访问 ADB，以及设备是否允许创建端口转发。
