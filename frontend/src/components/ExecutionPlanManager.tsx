@@ -314,7 +314,6 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
           elements = Array.isArray(tree.elements) ? tree.elements : []
         } catch (error) {
           if (action === 'input_text' || !hasValidTapCoordinates(step)) throw error
-          addLog('error', '读取 UI Tree 失败，将尝试使用已配置的坐标兜底。')
         }
         const keys = [
           ['resourceId', locator.resource_id || locator.resourceId],
