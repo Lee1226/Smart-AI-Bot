@@ -77,6 +77,9 @@ def legacy_replay_to_plan(replay_steps: str) -> Tuple[List[Dict[str, Any]], List
         if raw.get("className") or raw.get("class_name"):
             locator["class_name"] = raw.get("className") or raw.get("class_name")
 
+        if action == "long_press":
+            locator = {}
+
         coordinates = {key: raw[key] for key in ("x", "y") if raw.get(key) is not None}
         coordinate_space = raw.get("coordinate_space") or raw.get("coordinateSpace")
         fallback = None
