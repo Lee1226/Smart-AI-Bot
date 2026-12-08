@@ -249,7 +249,7 @@ class SnapshotResponse(BaseModel):
 
 class ActionRequest(BaseModel):
     device_id: str
-    action: str          # tap_element / input_text / scroll / global_action / start_app / press_key
+    action: str          # tap / long_press / swipe / tap_element / input_text / scroll / global_action / start_app / press_key
     args: Dict[str, Any] = {}
 
 
@@ -727,7 +727,7 @@ async def _execute_action(req: ActionRequest):
     if target_element:
         target_label = target_element.get("text") or target_element.get("contentDescription") or target_element.get("resourceId")
         if target_label:
-            description = f'点击「{target_label}」'
+            description = f'{"长按" if action == "long_press" else "点击"}「{target_label}」'
             event_payload["description"] = description
         event_payload.update({
             "text": target_element.get("text", ""),
