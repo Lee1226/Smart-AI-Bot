@@ -39,15 +39,15 @@ function asNumber(value: unknown): string {
 
 function hasValidTapCoordinates(step: ExecutionPlanStep): boolean {
   const fallbackCoordinates = (step.fallback?.coordinates || {}) as Record<string, unknown>
-  const x = step.args?.x ?? fallbackCoordinates.x
-  const y = step.args?.y ?? fallbackCoordinates.y
+  const x = fallbackCoordinates.x !== undefined && fallbackCoordinates.x !== null && fallbackCoordinates.x !== '' ? fallbackCoordinates.x : step.args?.x
+  const y = fallbackCoordinates.y !== undefined && fallbackCoordinates.y !== null && fallbackCoordinates.y !== '' ? fallbackCoordinates.y : step.args?.y
   return [x, y].every(value => value !== undefined && value !== null && value !== '' && Number.isFinite(Number(value)))
 }
 
 function hasAnyTapCoordinate(step: ExecutionPlanStep): boolean {
   const fallbackCoordinates = (step.fallback?.coordinates || {}) as Record<string, unknown>
-  const x = step.args?.x ?? fallbackCoordinates.x
-  const y = step.args?.y ?? fallbackCoordinates.y
+  const x = fallbackCoordinates.x !== undefined && fallbackCoordinates.x !== null && fallbackCoordinates.x !== '' ? fallbackCoordinates.x : step.args?.x
+  const y = fallbackCoordinates.y !== undefined && fallbackCoordinates.y !== null && fallbackCoordinates.y !== '' ? fallbackCoordinates.y : step.args?.y
   return [x, y].some(value => value !== undefined && value !== null && value !== '')
 }
 
@@ -294,8 +294,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       }
       if ((action === 'tap' || action === 'tap_element') && step.force_coordinate) {
         const coordinates = (step.fallback?.coordinates || {}) as Record<string, unknown>
-        const x = coordinates.x ?? args.x
-        const y = coordinates.y ?? args.y
+        const x = coordinates.x !== undefined && coordinates.x !== null && coordinates.x !== '' ? coordinates.x : args.x
+        const y = coordinates.y !== undefined && coordinates.y !== null && coordinates.y !== '' ? coordinates.y : args.y
         if (x === undefined || y === undefined || x === null || y === null || x === '' || y === '') {
           throw new Error('已启用强制坐标点击，但该步骤没有有效的 X/Y 坐标。')
         }
@@ -346,8 +346,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
           return
         }
         const coordinates = (step.fallback?.coordinates || {}) as Record<string, unknown>
-        const x = coordinates.x ?? args.x
-        const y = coordinates.y ?? args.y
+        const x = coordinates.x !== undefined && coordinates.x !== null && coordinates.x !== '' ? coordinates.x : args.x
+        const y = coordinates.y !== undefined && coordinates.y !== null && coordinates.y !== '' ? coordinates.y : args.y
         if (x !== undefined && y !== undefined && x !== null && y !== null && x !== '' && y !== '') {
           const coordinateSpace = String(step.fallback?.coordinate_space || args.coordinate_space || 'device_px')
           const { data } = await api.post('/recorder/gesture', {
@@ -688,8 +688,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                                 draftSteps.map((step, index) => { if (index !== targetStepIndex) return null;
               const fallback = (step.fallback || {}) as Record<string, unknown>
               const coords = (fallback.coordinates || {}) as Record<string, unknown>
-              const coordinateX = step.args?.x ?? coords.x
-              const coordinateY = step.args?.y ?? coords.y
+              const coordinateX = coords.x !== undefined && coords.x !== null && coords.x !== '' ? coords.x : step.args?.x
+              const coordinateY = coords.y !== undefined && coords.y !== null && coords.y !== '' ? coords.y : step.args?.y
               const swipeCoordinates = {
                 x1: step.args?.x1 ?? coords.x1,
                 y1: step.args?.y1 ?? coords.y1,
