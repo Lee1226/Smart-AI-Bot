@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, type Device } from '../lib/api'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -64,11 +64,24 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
   const [editError, setEditError] = useState('')
   const [targetStepIndex, setTargetStepIndex] = useState(0)
   const [draggingStepIndex, setDraggingStepIndex] = useState<number | null>(null)
+  const [dropIndicator, setDropIndicator] = useState<{ index: number; position: 'before' | 'after' } | null>(null)
   const [executingStep, setExecutingStep] = useState<number | null>(null)
   const [executionLogs, setExecutionLogs] = useState<Array<{ id: string; time: string; step: number; status: 'success' | 'error'; message: string }>>([])
   const [modelId, setModelId] = useState('')
   const { models } = useExecutionModels()
   const selectedModel = models.find(item => item.id === modelId)
+
+  useEffect(() => {
+    if (draggingStepIndex === null) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDraggingStepIndex(null)
+        setDropIndicator(null)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [draggingStepIndex])
 
   const { data: plans = [], isLoading: plansLoading } = useQuery({
     queryKey: ['case-execution-plans', caseId],
@@ -529,14 +542,25 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                       return (
                         <div
                           key={step.step_id || index}
-                          onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }}
+                          onDragOver={event => {
+                            event.preventDefault()
+                            event.dataTransfer.dropEffect = 'move'
+                            const bounds = event.currentTarget.getBoundingClientRect()
+                            setDropIndicator({ index, position: event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after' })
+                          }}
                           onDrop={event => {
                             event.preventDefault()
-                            if (draggingStepIndex !== null) reorderStep(draggingStepIndex, index)
+                            if (draggingStepIndex !== null && dropIndicator) {
+                              const insertionIndex = dropIndicator.index + (dropIndicator.position === 'after' ? 1 : 0)
+                              const finalIndex = insertionIndex > draggingStepIndex ? insertionIndex - 1 : insertionIndex
+                              reorderStep(draggingStepIndex, finalIndex)
+                            }
                             setDraggingStepIndex(null)
+                            setDropIndicator(null)
                           }}
-                          className={(selected ? 'rounded-lg border border-blue-500 bg-blue-50/60 shadow-sm' : 'rounded-lg border border-slate-200 bg-white hover:border-slate-300') + (draggingStepIndex === index ? ' opacity-50' : '')}
+                          className={'group relative ' + (selected ? 'rounded-lg border border-blue-500 bg-blue-50/60 shadow-sm' : 'rounded-lg border border-slate-200 bg-white hover:border-slate-300') + (draggingStepIndex === index ? ' opacity-45' : '')}
                         >
+                          {dropIndicator?.index === index && dropIndicator.position === 'before' && <div className="absolute -top-1 left-3 right-3 z-10 h-0.5 rounded-full bg-blue-600 shadow-[0_0_0_2px_rgba(59,130,246,0.12)]" />}
                           <button type="button" onClick={() => setTargetStepIndex(index)} className="flex w-full min-w-0 items-center gap-2 px-3 py-3 text-left">
                             <span
                               draggable
@@ -546,10 +570,10 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                                 event.dataTransfer.effectAllowed = 'move'
                                 event.dataTransfer.setData('text/plain', String(index))
                               }}
-                              onDragEnd={() => setDraggingStepIndex(null)}
+                              onDragEnd={() => { setDraggingStepIndex(null); setDropIndicator(null) }}
                               onClick={event => event.stopPropagation()}
-                              className="cursor-grab select-none rounded px-1 text-slate-400 hover:bg-blue-100 hover:text-blue-600 active:cursor-grabbing"
-                              title="按住拖动此处调整步骤顺序"
+                              className="cursor-grab select-none rounded px-1 text-slate-400 opacity-0 transition-opacity hover:bg-blue-100 hover:text-blue-600 group-hover:opacity-100 group-focus-within:opacity-100 active:cursor-grabbing"
+                              title="悬停后按住此处拖动；按 Esc 取消"
                             >⠿</span>
                             <span className={selected ? 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-semibold text-white' : 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600'}>{String(index + 1).padStart(2, '0')}</span>
                             <span className="min-w-0 flex-1">
@@ -558,6 +582,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                             </span>
                             <span className={step.intent?.status === 'confirmed' || step.import_status === 'ready' ? 'h-2 w-2 shrink-0 rounded-full bg-emerald-500' : 'h-2 w-2 shrink-0 rounded-full bg-amber-400'} title={step.intent?.status === 'confirmed' ? '已确认' : '待检查'} />
                           </button>
+                          {dropIndicator?.index === index && dropIndicator.position === 'after' && <div className="absolute -bottom-1 left-3 right-3 z-10 h-0.5 rounded-full bg-blue-600 shadow-[0_0_0_2px_rgba(59,130,246,0.12)]" />}
                           <div className="flex items-center justify-end gap-1 border-t border-slate-100 px-2 py-1">
                             <button type="button" title="上移" disabled={index === 0} onClick={() => moveStep(index, -1)} className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-100 disabled:opacity-30">↑</button>
                             <button type="button" title="下移" disabled={index === draftSteps.length - 1} onClick={() => moveStep(index, 1)} className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-100 disabled:opacity-30">↓</button>
