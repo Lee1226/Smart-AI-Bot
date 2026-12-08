@@ -313,6 +313,8 @@ async def update_execution_plan(
         args = step.get("args") if isinstance(step.get("args"), dict) else {}
         if executor not in {"deterministic", "ai", "hybrid", "system"}:
             raise HTTPException(status_code=422, detail=f"steps[{index}].executor is invalid")
+        if action == "long_press" and executor != "deterministic":
+            raise HTTPException(status_code=422, detail=f"steps[{index}] long_press only supports deterministic execution")
         if executor == "system" and action not in SYSTEM_ACTIONS and action != "audio_play":
             raise HTTPException(status_code=422, detail=f"steps[{index}] system executor only supports {sorted(SYSTEM_ACTIONS | {'audio_play'})}")
         if action == "audio_play":
@@ -387,6 +389,8 @@ async def create_plan_version(
         args = step.get("args") if isinstance(step.get("args"), dict) else {}
         if executor not in {"deterministic", "ai", "hybrid", "system"}:
             raise HTTPException(status_code=422, detail=f"steps[{index}].executor is invalid")
+        if action == "long_press" and executor != "deterministic":
+            raise HTTPException(status_code=422, detail=f"steps[{index}] long_press only supports deterministic execution")
         if executor == "system" and action not in SYSTEM_ACTIONS and action != "audio_play":
             raise HTTPException(status_code=422, detail=f"steps[{index}] system executor only supports {sorted(SYSTEM_ACTIONS | {'audio_play'})}")
         if action == "audio_play":
