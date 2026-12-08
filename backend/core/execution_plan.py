@@ -54,6 +54,9 @@ def legacy_replay_to_plan(replay_steps: str) -> Tuple[List[Dict[str, Any]], List
 
         action = str(raw.get("kind") or raw.get("action") or "").strip().lower()
         args = {k: v for k, v in raw.items() if k not in {"kind", "delay_ms"}}
+        if action == "long_press":
+            for key in ("resourceId", "text", "contentDescription", "className", "locator", "target"):
+                args.pop(key, None)
         # Normalize both legacy "package" and the canonical "package_name".
         # Keep "package" for compatibility with the existing Replay adapter.
         if action == "start_app":
@@ -63,7 +66,7 @@ def legacy_replay_to_plan(replay_steps: str) -> Tuple[List[Dict[str, Any]], List
                 args["package"] = package_name
 
         locator: Dict[str, Any] = {}
-        if isinstance(raw.get("locator"), dict):
+        if action != "long_press" and isinstance(raw.get("locator"), dict):
             locator.update({key: value for key, value in raw["locator"].items() if value})
         if raw.get("resourceId"):
             locator["resource_id"] = raw["resourceId"]
@@ -77,7 +80,7 @@ def legacy_replay_to_plan(replay_steps: str) -> Tuple[List[Dict[str, Any]], List
         coordinates = {key: raw[key] for key in ("x", "y") if raw.get(key) is not None}
         coordinate_space = raw.get("coordinate_space") or raw.get("coordinateSpace")
         fallback = None
-        if action in {"tap", "tap_element", "long_press"} and coordinates:
+        if action in {"tap", "tap_element"} and coordinates:
             fallback = {"type": "coordinate", "coordinates": coordinates}
             if coordinate_space:
                 fallback["coordinate_space"] = coordinate_space
@@ -98,13 +101,16 @@ def legacy_replay_to_plan(replay_steps: str) -> Tuple[List[Dict[str, Any]], List
             if action == "start_app" and not args.get("package_name"):
                 import_status = "needs_package"
                 step_warnings.append(f"步骤 {index + 1}: 启动应用缺少 Package / Bundle 标识，不能自动执行")
-        elif action in {"tap", "long_press"} and locator:
+        elif action == "long_press":
             executor = "deterministic"
             import_status = "ready"
-        elif action == "long_press" and not locator and fallback:
+            if not all(args.get(key) is not None for key in ("x", "y")) or coordinate_space != "device_px":
+                import_status = "needs_coordinate"
+                step_warnings.append(f"步骤 {index + 1}: 长按需要重新录入设备物理像素 X/Y 坐标")
+        elif action == "tap" and locator:
             executor = "deterministic"
             import_status = "ready"
-        elif action in {"tap", "tap_element", "long_press"} and not locator:
+        elif action in {"tap", "tap_element"} and not locator:
             executor = "hybrid"
             import_status = "needs_locator"
             if fallback:
@@ -121,6 +127,9 @@ def legacy_replay_to_plan(replay_steps: str) -> Tuple[List[Dict[str, Any]], List
         except (TypeError, ValueError, OverflowError):
             delay_ms = 0
             step_warnings.append(f"步骤 {index + 1}: delay_ms 无效，已按 0 处理")
+
+        if action == "long_press":
+            fallback = None
 
         step = {
             "step_id": f"legacy_{index + 1}",
