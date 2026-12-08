@@ -120,7 +120,7 @@ def _to_replay_steps(
         # A touched child may delegate interaction to its clickable ancestor.
         # Keep the raw child evidence, but prefer the recorded tap target for replay.
         tap_target = target.get("tap_target") if isinstance(target.get("tap_target"), dict) else {}
-        locator_source = tap_target or target
+        locator_source = target if s.action == "long_press" else (tap_target or target)
         locator = {
             "resource_id": locator_source.get("resource_id") or locator_source.get("resourceId"),
             "text": locator_source.get("text"),
