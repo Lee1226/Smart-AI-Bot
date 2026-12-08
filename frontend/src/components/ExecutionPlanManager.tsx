@@ -162,15 +162,22 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     setDraftPreActions(Array.isArray(selectedPlan.metadata?.pre_actions) ? selectedPlan.metadata.pre_actions as LifecycleAction[] : [])
     setDraftPostActions(Array.isArray(selectedPlan.metadata?.post_actions) ? selectedPlan.metadata.post_actions as LifecycleAction[] : [])
     setDraftExpected(String(selectedPlan.metadata?.expected || ''))
-    setDraftSteps(selectedPlan.steps.map(step => ({
-      ...step,
-      args: { ...(step.args || {}) },
-      locator: { ...(step.locator || {}) },
-      intent: step.intent ? { ...step.intent } : { description: '', expected_result: '', source: 'legacy_import', status: 'needs_confirmation' },
-      fallback: step.fallback ? { ...step.fallback } : null,
-      wait_condition: step.wait_condition ? { ...step.wait_condition } : null,
-      verification: step.verification ? { ...step.verification } : null,
-    })))
+    setDraftSteps(selectedPlan.steps.map(step => {
+      const normalized: ExecutionPlanStep = {
+        ...step,
+        args: { ...(step.args || {}) },
+        locator: { ...(step.locator || {}) },
+        intent: step.intent ? { ...step.intent } : { description: '', expected_result: '', source: 'legacy_import', status: 'needs_confirmation' },
+        fallback: step.fallback ? { ...step.fallback } : null,
+        wait_condition: step.wait_condition ? { ...step.wait_condition } : null,
+        verification: step.verification ? { ...step.verification } : null,
+      }
+      // Older coordinate-only taps had no explicit mode flag.
+      if (['tap', 'tap_element'].includes(normalized.action) && !hasTapLocator(normalized) && hasValidTapCoordinates(normalized)) {
+        normalized.force_coordinate = true
+      }
+      return normalized
+    }))
     setEditError('')
     setEditing(true)
   }
@@ -363,7 +370,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
-      (['tap', 'tap_element'].includes(step.action) && step.force_coordinate && !hasValidTapCoordinates(step)) ||
+      (['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : !hasTapLocator(step))) ||
       (['ai', 'hybrid'].includes(step.executor) && (step.intent?.status !== 'confirmed' || !step.intent?.description?.trim() || !step.intent?.expected_result?.trim())) ||
       (step.action === 'swipe' && !hasValidSwipeCoordinates(step)) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
@@ -375,8 +382,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         ? '第 ' + (invalid + 1) + ' 步尚未选择有效的音频语料。'
         : step.action === 'swipe'
           ? '第 ' + (invalid + 1) + ' 步必须填写有效的起点和终点坐标。'
-          : step.force_coordinate
-            ? '第 ' + (invalid + 1) + ' 步启用了坐标点击，但没有有效的 X/Y 坐标。'
+          : ['tap', 'tap_element'].includes(step.action)
+            ? (step.force_coordinate ? '第 ' + (invalid + 1) + ' 步选择了坐标优先，但没有有效的 X/Y 坐标。' : '第 ' + (invalid + 1) + ' 步选择了控件优先，但没有填写控件定位条件。')
             : '第 ' + (invalid + 1) + ' 步缺少操作类型或执行策略。')
       return
     }
@@ -397,7 +404,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
-      (['tap', 'tap_element'].includes(step.action) && step.force_coordinate && !hasValidTapCoordinates(step)) ||
+      (['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : !hasTapLocator(step))) ||
       (step.action === 'swipe' && !hasValidSwipeCoordinates(step)) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
     )
@@ -407,8 +414,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         ? `第 ${invalid + 1} 步尚未选择有效的音频语料。`
         : invalidStep.action === 'swipe'
           ? `第 ${invalid + 1} 步是坐标滑动，必须填写有效的起点 X/Y 和终点 X/Y。`
-          : invalidStep.force_coordinate
-          ? `第 ${invalid + 1} 步已启用强制坐标点击，但没有有效的 X/Y 坐标，或该操作不是点击。`
+          : ['tap', 'tap_element'].includes(invalidStep.action)
+          ? (invalidStep.force_coordinate ? `第 ${invalid + 1} 步选择了坐标优先，但没有有效的 X/Y 坐标。` : `第 ${invalid + 1} 步选择了控件优先，但没有填写控件定位条件。`)
           : `第 ${invalid + 1} 步缺少操作类型或执行策略。`)
       return
     }
