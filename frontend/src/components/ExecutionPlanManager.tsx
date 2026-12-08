@@ -63,6 +63,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
   const [draftExpected, setDraftExpected] = useState('')
   const [editError, setEditError] = useState('')
   const [targetStepIndex, setTargetStepIndex] = useState(0)
+  const [draggingStepIndex, setDraggingStepIndex] = useState<number | null>(null)
   const [executingStep, setExecutingStep] = useState<number | null>(null)
   const [executionLogs, setExecutionLogs] = useState<Array<{ id: string; time: string; step: number; status: 'success' | 'error'; message: string }>>([])
   const [modelId, setModelId] = useState('')
@@ -202,6 +203,22 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       return next.map((step, i) => ({ ...step, sequence: i + 1 }))
     })
   }
+  const reorderStep = (from: number, to: number) => {
+    if (from === to || from < 0 || to < 0 || from >= draftSteps.length || to >= draftSteps.length) return
+    setDraftSteps(current => {
+      const next = [...current]
+      const [moved] = next.splice(from, 1)
+      next.splice(to, 0, moved)
+      return next.map((step, index) => ({ ...step, sequence: index + 1 }))
+    })
+    setTargetStepIndex(current =>
+      current === from ? to
+        : current > from && current <= to ? current - 1
+          : current < from && current >= to ? current + 1
+            : current
+    )
+  }
+
   const addStep = () => {
     setTargetStepIndex(draftSteps.length)
     setDraftSteps(current => [...current, {
@@ -510,9 +527,30 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                       const actionLabel = ACTIONS.find(action => action.value === step.action)?.label || step.action
                       const summary = step.intent?.description || step.locator?.text || step.locator?.resource_id || step.args?.package_name || step.args?.text || ''
                       return (
-                        <div key={step.step_id || index} className={selected ? 'rounded-lg border border-blue-500 bg-blue-50/60 shadow-sm' : 'rounded-lg border border-slate-200 bg-white hover:border-slate-300'}>
+                        <div
+                          key={step.step_id || index}
+                          onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }}
+                          onDrop={event => {
+                            event.preventDefault()
+                            if (draggingStepIndex !== null) reorderStep(draggingStepIndex, index)
+                            setDraggingStepIndex(null)
+                          }}
+                          className={(selected ? 'rounded-lg border border-blue-500 bg-blue-50/60 shadow-sm' : 'rounded-lg border border-slate-200 bg-white hover:border-slate-300') + (draggingStepIndex === index ? ' opacity-50' : '')}
+                        >
                           <button type="button" onClick={() => setTargetStepIndex(index)} className="flex w-full min-w-0 items-center gap-2 px-3 py-3 text-left">
-                            <span className="text-slate-300" title="步骤顺序">⠿</span>
+                            <span
+                              draggable
+                              onDragStart={event => {
+                                event.stopPropagation()
+                                setDraggingStepIndex(index)
+                                event.dataTransfer.effectAllowed = 'move'
+                                event.dataTransfer.setData('text/plain', String(index))
+                              }}
+                              onDragEnd={() => setDraggingStepIndex(null)}
+                              onClick={event => event.stopPropagation()}
+                              className="cursor-grab select-none rounded px-1 text-slate-400 hover:bg-blue-100 hover:text-blue-600 active:cursor-grabbing"
+                              title="按住拖动此处调整步骤顺序"
+                            >⠿</span>
                             <span className={selected ? 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-semibold text-white' : 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600'}>{String(index + 1).padStart(2, '0')}</span>
                             <span className="min-w-0 flex-1">
                               <span className={selected ? 'block truncate text-xs font-semibold text-blue-800' : 'block truncate text-xs font-semibold text-slate-800'}>{actionLabel}</span>
