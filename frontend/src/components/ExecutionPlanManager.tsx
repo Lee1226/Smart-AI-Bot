@@ -297,7 +297,9 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       }
       if (action === 'swipe') {
         const fallback = (step.fallback || {}) as Record<string, any>
-        args.coordinate_space = fallback.coordinate_space || args.coordinate_space || 'device_px'
+        if (fallback.coordinate_space || args.coordinate_space) {
+          args.coordinate_space = fallback.coordinate_space || args.coordinate_space
+        }
       }
       if ((action === 'tap' || action === 'tap_element') && step.force_coordinate) {
         const coordinates = (step.fallback?.coordinates || {}) as Record<string, unknown>
