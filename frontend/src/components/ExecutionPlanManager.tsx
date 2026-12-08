@@ -403,7 +403,11 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         : step.action === 'swipe'
           ? '第 ' + (invalid + 1) + ' 步必须填写有效的起点和终点坐标。'
           : ['tap', 'tap_element'].includes(step.action)
-            ? (step.force_coordinate ? '第 ' + (invalid + 1) + ' 步选择了坐标优先，但没有有效的 X/Y 坐标。' : '第 ' + (invalid + 1) + ' 步选择了控件优先，但没有填写控件定位条件。')
+            ? (step.force_coordinate
+              ? '第 ' + (invalid + 1) + ' 步选择了坐标优先，但没有有效的 X/Y 坐标。'
+              : !hasTapLocator(step)
+                ? '第 ' + (invalid + 1) + ' 步选择了控件优先，但没有填写控件定位条件。'
+                : '第 ' + (invalid + 1) + ' 步的坐标兜底必须同时填写有效的 X/Y。')
             : '第 ' + (invalid + 1) + ' 步缺少操作类型或执行策略。')
       return
     }
@@ -435,7 +439,11 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         : invalidStep.action === 'swipe'
           ? `第 ${invalid + 1} 步是坐标滑动，必须填写有效的起点 X/Y 和终点 X/Y。`
           : ['tap', 'tap_element'].includes(invalidStep.action)
-          ? (invalidStep.force_coordinate ? `第 ${invalid + 1} 步选择了坐标优先，但没有有效的 X/Y 坐标。` : `第 ${invalid + 1} 步选择了控件优先，但没有填写控件定位条件。`)
+          ? (invalidStep.force_coordinate
+            ? `第 ${invalid + 1} 步选择了坐标优先，但没有有效的 X/Y 坐标。`
+            : !hasTapLocator(invalidStep)
+              ? `第 ${invalid + 1} 步选择了控件优先，但没有填写控件定位条件。`
+              : `第 ${invalid + 1} 步的坐标兜底必须同时填写有效的 X/Y。`)
           : `第 ${invalid + 1} 步缺少操作类型或执行策略。`)
       return
     }
