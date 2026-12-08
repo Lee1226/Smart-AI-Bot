@@ -129,7 +129,7 @@ async def _execute_deterministic(device: WebSocketDevice, step: Dict[str, Any], 
         if str(result).startswith("ERROR:"):
             raise RuntimeError(result)
         return result
-    if action == "tap" and raw.get("x") is None and not any(raw.get(k) for k in ("resourceId", "text", "className")):
+    if action == "tap" and raw.get("x") is None and not any(raw.get(k) for k in ("resourceId", "text", "contentDescription", "className")):
         raise ValueError("tap requires a locator or recorded coordinates")
     if action == "swipe" and not all(raw.get(k) is not None for k in ("x1", "y1", "x2", "y2")):
         raise ValueError("swipe requires x1/y1/x2/y2 coordinates")
