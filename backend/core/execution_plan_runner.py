@@ -43,14 +43,15 @@ def build_replay_step(step: Dict[str, Any]) -> Dict[str, Any]:
     raw.update(args)
     if action in {"tap", "tap_element"}:
         raw["force_coordinate"] = bool(step.get("force_coordinate", False))
-    if locator.get("resource_id") or locator.get("resourceId"):
-        raw["resourceId"] = locator.get("resource_id") or locator.get("resourceId")
-    if locator.get("text"):
-        raw["text"] = locator["text"]
-    if locator.get("class_name") or locator.get("className"):
-        raw["className"] = locator.get("class_name") or locator.get("className")
-    if locator.get("content_description") or locator.get("contentDescription"):
-        raw["contentDescription"] = locator.get("content_description") or locator.get("contentDescription")
+    if action != "long_press":
+        if locator.get("resource_id") or locator.get("resourceId"):
+            raw["resourceId"] = locator.get("resource_id") or locator.get("resourceId")
+        if locator.get("text"):
+            raw["text"] = locator["text"]
+        if locator.get("class_name") or locator.get("className"):
+            raw["className"] = locator.get("class_name") or locator.get("className")
+        if locator.get("content_description") or locator.get("contentDescription"):
+            raw["contentDescription"] = locator.get("content_description") or locator.get("contentDescription")
 
     if action == "start_app":
         raw["package"] = args.get("package_name") or args.get("package") or ""
