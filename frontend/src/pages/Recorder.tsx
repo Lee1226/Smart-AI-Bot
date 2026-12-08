@@ -323,29 +323,11 @@ export default function Recorder() {
     const rect = event.currentTarget.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return null
 
-    // Live H.264 renderers use object-contain. The decoded frame may not have
-    // exactly the same aspect ratio as the preview container,
-    // so map pointer coordinates against the visible frame, not the letterbox.
-    // Screenshot fallback uses object-fill and therefore occupies the full box.
-    const frame = videoAvailable && videoFrameSize?.width && videoFrameSize?.height
-      ? videoFrameSize
-      : screenSize
-    const scale = videoAvailable
-      ? Math.min(rect.width / frame.width, rect.height / frame.height)
-      : rect.width / frame.width
-    const renderedWidth = frame.width * scale
-    const renderedHeight = frame.height * scale
-    const offsetX = (rect.width - renderedWidth) / 2
-    const offsetY = (rect.height - renderedHeight) / 2
-    const imageX = event.clientX - rect.left - offsetX
-    const imageY = event.clientY - rect.top - offsetY
-
-    // Ignore clicks on the black letterbox bars instead of clamping them to
-    // the nearest screen edge.
-    if (imageX < 0 || imageY < 0 || imageX > renderedWidth || imageY > renderedHeight) return null
+    // The preview container keeps the device screen aspect ratio, so map
+    // pointer positions proportionally across the full visible preview.
     return {
-      x: Math.max(0, Math.min(screenSize.width - 1, Math.round(imageX / scale * screenSize.width / frame.width))),
-      y: Math.max(0, Math.min(screenSize.height - 1, Math.round(imageY / scale * screenSize.height / frame.height))),
+      x: Math.max(0, Math.min(screenSize.width - 1, Math.round((event.clientX - rect.left) / rect.width * screenSize.width))),
+      y: Math.max(0, Math.min(screenSize.height - 1, Math.round((event.clientY - rect.top) / rect.height * screenSize.height))),
     }
   }
   // Keep gesture requests ordered, but never block pointer input on network/UI-tree work.
