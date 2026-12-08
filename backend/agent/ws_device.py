@@ -141,6 +141,19 @@ class WebSocketDevice:
         await self._rpc("tap", {"x": int(x), "y": int(y)})
         return f"Tapped device=({int(x)},{int(y)})"
 
+    async def long_press_absolute(self, x: int, y: int, duration_ms: int = 1000) -> str:
+        """Hold a stationary touch at native device-pixel coordinates."""
+        await self._rpc("swipe", {
+            "startX": int(x), "startY": int(y),
+            "endX": int(x), "endY": int(y),
+            "duration": int(duration_ms),
+        })
+        return f"Long-pressed device=({int(x)},{int(y)}) for {int(duration_ms)}ms"
+
+    async def long_press(self, x: int, y: int, duration_ms: int = 1000) -> str:
+        """Hold a stationary touch at model-image coordinates."""
+        ax, ay = self._img_to_abs(x, y)
+        return await self.long_press_absolute(ax, ay, duration_ms)
     async def swipe_absolute(self, x1: int, y1: int, x2: int, y2: int,
                              duration_ms: int = 500) -> str:
         """Swipe coordinates already expressed in physical device pixels."""
@@ -369,6 +382,43 @@ class WebSocketDevice:
         if r is None:
             raise ValueError(f"No visible element matches resourceId '{resource_id}'")
         return r
+
+    async def _long_press_first_match(self, key: str, value: str, duration_ms: int) -> Optional[str]:
+        await self.get_ui_state()
+        matches = [
+            element for element in self._elements
+            if value in (element.get(key) or "")
+            and element.get("visible", True) is not False
+            and element.get("enabled", True) is not False
+        ]
+        if len(matches) > 1:
+            raise ValueError(f"Ambiguous {key} locator '{value}': {len(matches)} visible candidates")
+        if not matches:
+            return None
+        element = matches[0]
+        cx, cy = element.get("cx"), element.get("cy")
+        if cx in (None, 0) and cy in (None, 0):
+            return None
+        await self.long_press_absolute(cx, cy, duration_ms)
+        return f"Long-pressed '{element.get('text', '')}' ({key}={value}) at ({cx}, {cy})"
+
+    async def long_press_element_by_id(self, resource_id: str, duration_ms: int = 1000) -> str:
+        result = await self._long_press_first_match("resourceId", resource_id, duration_ms)
+        if result is None:
+            raise ValueError(f"No visible element matches resourceId '{resource_id}'")
+        return result
+
+    async def long_press_element_by_text(self, text: str, duration_ms: int = 1000) -> str:
+        result = await self._long_press_first_match("text", text, duration_ms)
+        if result is None:
+            raise ValueError(f"No visible element matches text '{text}'")
+        return result
+
+    async def long_press_element_by_content_description(self, description: str, duration_ms: int = 1000) -> str:
+        result = await self._long_press_first_match("contentDescription", description, duration_ms)
+        if result is None:
+            raise ValueError(f"No visible element matches contentDescription '{description}'")
+        return result
 
     async def tap_element_by_text(self, text: str) -> str:
         r = await self._tap_first_match("text", text)
