@@ -111,6 +111,23 @@ def _validate_tap_step(step: Dict[str, Any], index: int) -> None:
         raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 选择了控件优先，但没有填写控件定位条件")
 
 
+def _validate_swipe_step(step: Dict[str, Any], index: int) -> None:
+    """Validate swipe parameters from the action args only."""
+    if str(step.get("action") or "").strip().lower() != "swipe":
+        return
+    args = step.get("args") if isinstance(step.get("args"), dict) else {}
+    for key in ("x1", "y1", "x2", "y2"):
+        value = args.get(key)
+        try:
+            valid = not isinstance(value, bool) and value not in (None, "") and math.isfinite(float(value))
+        except (TypeError, ValueError, OverflowError):
+            valid = False
+        if not valid:
+            raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的滑动必须在 args 中填写有效的 {key} 坐标")
+    if args.get("coordinate_space") != "device_px":
+        raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的滑动坐标系必须为 device_px")
+
+
 def _validate_lifecycle_actions(metadata: Dict[str, Any]) -> None:
     for phase in ("pre_actions", "post_actions"):
         actions = metadata.get(phase, [])
@@ -271,6 +288,7 @@ async def update_execution_plan(
 
     for index, step in enumerate(body.steps):
         _validate_tap_step(step, index)
+        _validate_swipe_step(step, index)
         if not isinstance(step.get("sequence"), int) or step["sequence"] < 1:
             raise HTTPException(status_code=422, detail=f"steps[{index}].sequence must be a positive integer")
         executor = step.get("executor")
@@ -344,6 +362,7 @@ async def create_plan_version(
 
     for index, step in enumerate(body.steps):
         _validate_tap_step(step, index)
+        _validate_swipe_step(step, index)
         if not isinstance(step.get("sequence"), int) or step["sequence"] < 1:
             raise HTTPException(status_code=422, detail=f"steps[{index}].sequence must be a positive integer")
         executor = step.get("executor")
