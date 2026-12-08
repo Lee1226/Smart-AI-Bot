@@ -156,6 +156,7 @@ def _node(element: ET.Element) -> dict[str, Any]:
         "isEnabled": element.attrib.get("enabled", "true") == "true",
         "isVisibleToUser": element.attrib.get("visible-to-user", "true") == "true",
         "isClickable": element.attrib.get("clickable", "false") == "true",
+        "isLongClickable": element.attrib.get("long-clickable", "false") == "true",
         "isFocusable": element.attrib.get("focusable", "false") == "true",
         "isFocused": element.attrib.get("focused", "false") == "true",
         "isCheckable": element.attrib.get("checkable", "false") == "true",
