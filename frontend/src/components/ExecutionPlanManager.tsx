@@ -217,8 +217,16 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
   const patchSwipeCoordinate = (index: number, key: 'x1' | 'y1' | 'x2' | 'y2', value: string) => {
     const step = draftSteps[index]
     const nextValue = value === '' ? '' : Number(value)
+    const nextArgs = { ...(step.args || {}), [key]: nextValue }
+    const hasAllCoordinates = ['x1', 'y1', 'x2', 'y2'].every(coordinateKey => {
+      const coordinate = nextArgs[coordinateKey]
+      return coordinate !== undefined && coordinate !== null && coordinate !== '' && Number.isFinite(Number(coordinate))
+    })
     patchStep(index, {
-      args: { ...(step.args || {}), [key]: nextValue, coordinate_space: 'device_px' },
+      args: {
+        ...nextArgs,
+        ...(hasAllCoordinates ? { coordinate_space: 'device_px' } : {}),
+      },
       fallback: null,
     })
   }
@@ -405,7 +413,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       !step.action || !step.executor ||
       (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
       (['ai', 'hybrid'].includes(step.executor) && (step.intent?.status !== 'confirmed' || !step.intent?.description?.trim() || !step.intent?.expected_result?.trim())) ||
-      (step.action === 'swipe' && !hasValidSwipeCoordinates(step)) ||
+      (step.action === 'swipe' && (!hasValidSwipeCoordinates(step) || step.args?.coordinate_space !== 'device_px')) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
     )
     if (invalid >= 0) {
@@ -414,7 +422,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       setEditError(step.action === 'audio_play'
         ? '第 ' + (invalid + 1) + ' 步尚未选择有效的音频语料。'
         : step.action === 'swipe'
-          ? '第 ' + (invalid + 1) + ' 步必须填写有效的起点和终点坐标。'
+          ? '第 ' + (invalid + 1) + ' 步必须填写有效的起点和终点坐标，并使用设备物理像素。'
           : ['tap', 'tap_element'].includes(step.action)
             ? (step.force_coordinate
               ? '第 ' + (invalid + 1) + ' 步选择了坐标优先，但没有有效的 X/Y 坐标。'
@@ -442,7 +450,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
       (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
-      (step.action === 'swipe' && !hasValidSwipeCoordinates(step)) ||
+      (step.action === 'swipe' && (!hasValidSwipeCoordinates(step) || step.args?.coordinate_space !== 'device_px')) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
     )
     if (invalid >= 0) {
@@ -450,7 +458,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       setEditError(invalidStep.action === 'audio_play'
         ? `第 ${invalid + 1} 步尚未选择有效的音频语料。`
         : invalidStep.action === 'swipe'
-          ? `第 ${invalid + 1} 步是坐标滑动，必须填写有效的起点 X/Y 和终点 X/Y。`
+          ? `第 ${invalid + 1} 步是坐标滑动，必须填写有效的起点 X/Y、终点 X/Y，并使用设备物理像素。`
           : ['tap', 'tap_element'].includes(invalidStep.action)
           ? (invalidStep.force_coordinate
             ? `第 ${invalid + 1} 步选择了坐标优先，但没有有效的 X/Y 坐标。`
@@ -857,7 +865,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                             <span className="text-xs font-semibold text-gray-700">{t('滑动坐标', 'Swipe coordinates')}</span>
                             <span className="text-[10px] text-gray-500">{t('设备物理像素（px）', 'Physical device pixels (px)')}</span>
                           </div>
-                          <p className="mt-1 text-[11px] text-gray-500">{swipeUsesLegacyCoordinates ? t('这是历史坐标步骤，保留原执行方式；重新录入坐标后将按设备物理像素处理。', 'This legacy step retains its original coordinate behavior; re-entered coordinates use native device pixels.') : t('起点、终点和持续时间统一保存在执行参数中，坐标按设备原生物理像素（px）解释。', 'Start and end coordinates use native physical device pixels (px), synchronized to execution arguments and fallback data when edited.')}</p>
+                          <p className="mt-1 text-[11px] text-gray-500">{swipeUsesLegacyCoordinates ? t('这是历史坐标步骤，保留原执行方式；重新录入坐标后将按设备物理像素处理。', 'This legacy step retains its original coordinate behavior; re-entered coordinates use native device pixels.') : t('起点、终点和持续时间统一保存在执行参数中，坐标按设备原生物理像素（px）解释。', 'Start, end, and duration are stored in action arguments; coordinates use native physical device pixels (px).')}</p>
                           <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
                             {([
                               ['x1', t('起点 X', 'Start X')],
