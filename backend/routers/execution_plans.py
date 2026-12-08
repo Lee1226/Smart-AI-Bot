@@ -76,7 +76,7 @@ class ExecutionPlanOut(BaseModel):
 def _validate_tap_step(step: Dict[str, Any], index: int) -> None:
     """Reject deterministic taps whose selected mode has no usable target."""
     action = str(step.get("action") or "").strip().lower()
-    if action not in {"tap", "tap_element", "long_press"} or step.get("executor") not in {"deterministic", "hybrid", "system"}:
+    if action not in {"tap", "tap_element"} or step.get("executor") not in {"deterministic", "hybrid", "system"}:
         return
 
     args = step.get("args") if isinstance(step.get("args"), dict) else {}
@@ -119,6 +119,34 @@ def _validate_tap_step(step: Dict[str, Any], index: int) -> None:
     if not has_locator:
         action_label = "长按" if action == "long_press" else "点击"
         raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 选择了控件优先，但没有填写控件定位条件（{action_label}）")
+
+
+def _validate_long_press_step(step: Dict[str, Any], index: int) -> None:
+    """Validate long press as a device-pixel coordinate gesture."""
+    if str(step.get("action") or "").strip().lower() != "long_press":
+        return
+    args = step.get("args") if isinstance(step.get("args"), dict) else {}
+    if step.get("executor") != "deterministic":
+        raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的长按仅支持 UI 确定性自动执行")
+
+    def valid_number(value: Any) -> bool:
+        if isinstance(value, bool) or value in (None, ""):
+            return False
+        try:
+            return math.isfinite(float(value))
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+    if not valid_number(args.get("x")) or not valid_number(args.get("y")):
+        raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的长按必须填写有效的 X/Y 坐标")
+    if args.get("coordinate_space") != "device_px":
+        raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的长按坐标必须使用设备物理像素")
+    try:
+        duration_ms = float(args.get("duration_ms", 1000))
+    except (TypeError, ValueError, OverflowError):
+        duration_ms = -1
+    if not math.isfinite(duration_ms) or not duration_ms.is_integer() or not 500 <= duration_ms <= 10000:
+        raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的长按时长必须为 500–10000 毫秒的整数")
 
 
 def _validate_swipe_step(step: Dict[str, Any], index: int) -> None:
@@ -305,6 +333,7 @@ async def update_execution_plan(
 
     for index, step in enumerate(body.steps):
         _validate_tap_step(step, index)
+        _validate_long_press_step(step, index)
         _validate_swipe_step(step, index)
         if not isinstance(step.get("sequence"), int) or step["sequence"] < 1:
             raise HTTPException(status_code=422, detail=f"steps[{index}].sequence must be a positive integer")
@@ -381,6 +410,7 @@ async def create_plan_version(
 
     for index, step in enumerate(body.steps):
         _validate_tap_step(step, index)
+        _validate_long_press_step(step, index)
         _validate_swipe_step(step, index)
         if not isinstance(step.get("sequence"), int) or step["sequence"] < 1:
             raise HTTPException(status_code=422, detail=f"steps[{index}].sequence must be a positive integer")
@@ -480,6 +510,7 @@ async def run_execution_plan(
         raise HTTPException(status_code=422, detail="执行计划没有步骤")
     for index, step in enumerate(steps):
         _validate_tap_step(step, index)
+        _validate_long_press_step(step, index)
         executor = str(step.get("executor") or "").lower()
         action = str(step.get("action") or "").lower()
         if executor not in {"deterministic", "ai", "hybrid", "system"}:
