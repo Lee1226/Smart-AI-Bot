@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -70,6 +71,41 @@ class ExecutionPlanOut(BaseModel):
     validated_run_id: str = ""
     created_at: str
     updated_at: str
+
+
+def _validate_tap_step(step: Dict[str, Any], index: int) -> None:
+    """Reject deterministic taps whose selected mode has no usable target."""
+    action = str(step.get("action") or "").strip().lower()
+    if action not in {"tap", "tap_element"} or step.get("executor") not in {"deterministic", "system"}:
+        return
+
+    args = step.get("args") if isinstance(step.get("args"), dict) else {}
+    fallback = step.get("fallback") if isinstance(step.get("fallback"), dict) else {}
+    coordinates = fallback.get("coordinates") if isinstance(fallback.get("coordinates"), dict) else {}
+    x = coordinates.get("x", args.get("x"))
+    y = coordinates.get("y", args.get("y"))
+
+    def valid_number(value: Any) -> bool:
+        if isinstance(value, bool) or value in (None, ""):
+            return False
+        try:
+            return math.isfinite(float(value))
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+    has_coordinates = valid_number(x) and valid_number(y)
+    if step.get("force_coordinate"):
+        if not has_coordinates:
+            raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 选择了坐标优先，但没有有效的 X/Y 坐标")
+        return
+
+    locator = step.get("locator") if isinstance(step.get("locator"), dict) else {}
+    has_locator = any(
+        isinstance(locator.get(key), str) and locator[key].strip()
+        for key in ("resource_id", "resourceId", "text", "content_description", "contentDescription")
+    )
+    if not has_locator:
+        raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 选择了控件优先，但没有填写控件定位条件")
 
 
 def _validate_lifecycle_actions(metadata: Dict[str, Any]) -> None:
@@ -231,6 +267,7 @@ async def update_execution_plan(
     _validate_lifecycle_actions(body.metadata)
 
     for index, step in enumerate(body.steps):
+        _validate_tap_step(step, index)
         if not isinstance(step.get("sequence"), int) or step["sequence"] < 1:
             raise HTTPException(status_code=422, detail=f"steps[{index}].sequence must be a positive integer")
         executor = step.get("executor")
@@ -303,6 +340,7 @@ async def create_plan_version(
     _validate_lifecycle_actions(body.metadata)
 
     for index, step in enumerate(body.steps):
+        _validate_tap_step(step, index)
         if not isinstance(step.get("sequence"), int) or step["sequence"] < 1:
             raise HTTPException(status_code=422, detail=f"steps[{index}].sequence must be a positive integer")
         executor = step.get("executor")
@@ -398,6 +436,7 @@ async def run_execution_plan(
     if not steps:
         raise HTTPException(status_code=422, detail="执行计划没有步骤")
     for index, step in enumerate(steps):
+        _validate_tap_step(step, index)
         executor = str(step.get("executor") or "").lower()
         action = str(step.get("action") or "").lower()
         if executor not in {"deterministic", "ai", "hybrid", "system"}:
