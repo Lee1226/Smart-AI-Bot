@@ -38,6 +38,7 @@ def _prune_node(node: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         or node.get("isFocusable")
         or node.get("isCheckable")
         or node.get("isScrollable")
+        or node.get("isLongClickable")
         or is_button_like
     )
 
