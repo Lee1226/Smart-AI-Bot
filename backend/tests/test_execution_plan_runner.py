@@ -378,3 +378,18 @@ def test_build_replay_step_swipe_ignores_fallback_coordinates():
         },
     })
     assert not any(key in fallback_only for key in ("x1", "y1", "x2", "y2", "coordinate_space"))
+
+
+def test_legacy_swipe_import_keeps_coordinates_only_in_args():
+    import json
+    from core.execution_plan import legacy_replay_to_plan
+
+    steps, _warnings = legacy_replay_to_plan(json.dumps([{
+        "kind": "swipe",
+        "x1": 10, "y1": 20, "x2": 30, "y2": 40,
+        "duration_ms": 500, "coordinate_space": "device_px",
+    }]))
+    step = steps[0]
+    assert step["args"]["x1"] == 10
+    assert step["args"]["duration_ms"] == 500
+    assert step["fallback"] is None
