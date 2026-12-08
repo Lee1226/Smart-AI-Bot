@@ -329,7 +329,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         let matchedBy = ''
         let ambiguousLocator = false
         for (const [key, value] of keys) {
-          const found = elements.filter(element => String(element[key] || '') === value)
+          const found = elements.filter(element => String(element[key] || '').includes(value) && element.visible !== false && element.enabled !== false)
           if (found.length === 1) { matches = found; matchedBy = key; break }
           if (found.length > 1) ambiguousLocator = true
         }
