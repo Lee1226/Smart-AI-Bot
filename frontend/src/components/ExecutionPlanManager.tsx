@@ -281,6 +281,11 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       const args = { ...(step.args || {}) } as Record<string, any>
       const locator = (step.locator || {}) as Record<string, any>
       let action = step.action
+      if (['tap', 'tap_element'].includes(action)) {
+        if (step.force_coordinate && !hasValidTapCoordinates(step)) throw new Error('坐标优先模式必须填写有效的 X/Y 坐标。')
+        if (!step.force_coordinate && !hasTapLocator(step)) throw new Error('控件优先模式必须填写 Resource ID、控件文本或控件描述。')
+        if (!step.force_coordinate && hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step)) throw new Error('坐标兜底必须同时填写有效的 X/Y 坐标。')
+      }
       if (action === 'wait') {
         const ms = Number(step.wait_condition?.duration_ms || args.duration_ms || 0)
         await new Promise(resolve => window.setTimeout(resolve, Math.max(0, Math.min(ms, 60000))))
