@@ -134,6 +134,29 @@ async def test_replay_step_uses_text_after_ambiguous_resource_id():
 
 
 
+def test_build_replay_step_normalizes_legacy_tap_element_with_locator():
+    replay = build_replay_step({
+        "action": "tap_element",
+        "args": {"index": 4},
+        "locator": {"content_description": "开始翻译"},
+        "fallback": {"coordinates": {"x": 120, "y": 240}, "coordinate_space": "device_px"},
+    })
+    assert replay["kind"] == "tap"
+    assert replay["contentDescription"] == "开始翻译"
+    assert replay["x"] == 120 and replay["y"] == 240
+
+
+def test_build_replay_step_keeps_index_only_legacy_tap_element():
+    replay = build_replay_step({
+        "action": "tap_element",
+        "args": {"index": 4},
+        "locator": {},
+        "fallback": {},
+    })
+    assert replay["kind"] == "tap_element"
+    assert replay["index"] == 4
+
+
 def test_build_replay_step_preserves_force_coordinate_flag():
     replay = build_replay_step({
         "action": "tap",
