@@ -785,13 +785,17 @@ async def _replay_step(device: WebSocketDevice, step: dict, emit) -> str:
     kind = step.get("kind")
     if kind == "long_press":
         x, y = step.get("x"), step.get("y")
-        duration_ms = int(step.get("duration_ms", 1000))
+        try:
+            raw_duration = float(step.get("duration_ms", 1000))
+        except (TypeError, ValueError):
+            raw_duration = -1
         if x is None or y is None:
             raise ValueError("长按必须填写 X/Y 设备物理像素坐标")
         if step.get("coordinate_space") != "device_px":
             raise ValueError("长按坐标必须使用设备物理像素，请重新录入坐标")
-        if not 500 <= duration_ms <= 10000:
-            raise ValueError("长按时长必须在 500–10000 毫秒之间")
+        if not raw_duration.is_integer() or not 500 <= raw_duration <= 10000:
+            raise ValueError("长按时长必须为 500–10000 毫秒的整数")
+        duration_ms = int(raw_duration)
         await device.long_press_absolute(x, y, duration_ms)
         return f"long_press device_px ({x},{y}) for {duration_ms}ms"
     if kind == "tap":
