@@ -365,3 +365,21 @@ def test_build_replay_step_swipe_uses_fallback_coordinates_and_space_when_args_m
     assert (replay["x1"], replay["y1"], replay["x2"], replay["y2"]) == (11, 22, 33, 44)
     assert replay["duration_ms"] == 500
     assert replay["coordinate_space"] == "device_px"
+
+
+def test_build_replay_step_swipe_uses_fallback_for_null_primary_coordinate():
+    replay = build_replay_step({
+        "action": "swipe",
+        "args": {
+            "x1": None, "y1": 20, "x2": 30, "y2": 40,
+            "coordinate_space": None,
+        },
+        "fallback": {
+            "coordinates": {"x1": 11},
+            "coordinate_space": "device_px",
+        },
+    })
+
+    assert replay["x1"] == 11
+    assert replay["y1"] == 20
+    assert replay["coordinate_space"] == "device_px"
