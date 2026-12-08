@@ -561,10 +561,13 @@ async def execute_recorder_gesture(req: ActionRequest, request: Request):
                     raise HTTPException(status_code=422, detail="长按必须填写有效的 X/Y 坐标")
             # Capture accessibility semantics before the gesture so the event can
             # retain the control that occupied the touched coordinates.
-            try:
-                pre_ui_text, pre_elements = await device.get_ui_state()
-            except Exception:
+            if req.action == "long_press":
                 pre_ui_text, pre_elements = "", []
+            else:
+                try:
+                    pre_ui_text, pre_elements = await device.get_ui_state()
+                except Exception:
+                    pre_ui_text, pre_elements = "", []
             result = await execute_manual_device_control(
                 req.device_id, device, req.action,
                 x=args.get("x") if req.action in {"tap", "long_press"} else args.get("x1"),
@@ -580,7 +583,7 @@ async def execute_recorder_gesture(req: ActionRequest, request: Request):
             raise HTTPException(status_code=500, detail=str(exc))
         description = _step_description(req.action, args, [])
         target_element = None
-        if req.action in {"tap", "long_press"}:
+        if req.action == "tap":
             tap_x, tap_y = args.get("x"), args.get("y")
             if isinstance(tap_x, (int, float)) and isinstance(tap_y, (int, float)):
                 target_element = next((element for element in reversed(pre_elements)
@@ -649,10 +652,13 @@ async def _execute_action(req: ActionRequest):
     device = _get_device(req.device_id)
 
     # Pre-fetch elements for description generation (before action changes the screen)
-    try:
-        pre_ui_text, pre_elements = await device.get_ui_state()
-    except Exception:
+    if req.action == "long_press":
         pre_ui_text, pre_elements = "", []
+    else:
+        try:
+            pre_ui_text, pre_elements = await device.get_ui_state()
+        except Exception:
+            pre_ui_text, pre_elements = "", []
 
     # Execute the action
     action = req.action
@@ -731,7 +737,7 @@ async def _execute_action(req: ActionRequest):
             (element for element in pre_elements if element.get("index") == args.get("index")),
             None,
         )
-    elif action in {"tap", "long_press"}:
+    elif action == "tap":
         tap_x, tap_y = args.get("x"), args.get("y")
         target_element = None
         if isinstance(tap_x, (int, float)) and isinstance(tap_y, (int, float)):
