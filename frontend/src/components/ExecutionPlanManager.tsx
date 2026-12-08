@@ -346,9 +346,21 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         if (matchedBy && matches.length === 1) {
           const target = matches[0]
           if (target.visible === false || target.enabled === false) throw new Error('目标控件不可见或已禁用，已阻止操作。')
-          await api.post('/recorder/action', { device_id: device.id, action: 'tap_element', args: { index: target.index } })
-          addLog('success', `已通过${matchedBy}定位并点击控件：${target.text || target.contentDescription || target.resourceId || target.className}`)
-          return
+          if (matchedBy === 'contentDescription') {
+            await api.post('/recorder/action', { device_id: device.id, action: 'tap_element', args: { index: target.index } })
+          } else if (Number.isFinite(Number(target.cx)) && Number.isFinite(Number(target.cy)) && !(Number(target.cx) === 0 && Number(target.cy) === 0)) {
+            // Resource ID/Text replay taps the matched element center in the formal runner.
+            await api.post('/recorder/action', {
+              device_id: device.id, action: 'tap',
+              args: { x: Number(target.cx), y: Number(target.cy), coordinate_space: 'device_px' },
+            })
+          } else {
+            matchedBy = ''
+          }
+          if (matchedBy) {
+            addLog('success', `已通过${matchedBy}定位并点击控件：${target.text || target.contentDescription || target.resourceId || target.className}`)
+            return
+          }
         }
         const coordinates = (step.fallback?.coordinates || {}) as Record<string, unknown>
         const x = coordinates.x !== undefined && coordinates.x !== null && coordinates.x !== '' ? coordinates.x : args.x
