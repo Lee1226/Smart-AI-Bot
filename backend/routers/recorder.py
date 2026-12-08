@@ -657,7 +657,6 @@ async def _execute_action(req: ActionRequest):
             else:
                 result = await device.tap(args["x"], args["y"])
         elif action == "long_press":
-            duration_ms = int(args.get("duration_ms", 1000))
             try:
                 raw_duration = float(args.get("duration_ms", 1000))
             except (TypeError, ValueError):
@@ -666,6 +665,8 @@ async def _execute_action(req: ActionRequest):
                 raise HTTPException(status_code=422, detail="长按时长必须为 500–10000 毫秒的整数")
             if (args.get("coordinate_space") or args.get("coordinateSpace")) != "device_px":
                 raise HTTPException(status_code=422, detail="长按坐标必须使用设备物理像素（device_px）")
+            if args.get("x") is None or args.get("y") is None:
+                raise HTTPException(status_code=422, detail="长按必须填写有效的 X/Y 坐标")
             result = await device.long_press_absolute(args["x"], args["y"], int(raw_duration))
         elif action == "input_text":
             result = await device.input_text(args["text"], args.get("clear", False))
