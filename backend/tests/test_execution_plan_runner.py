@@ -103,7 +103,6 @@ async def test_replay_step_ignores_class_name_only_and_uses_coordinates():
 
 
 @pytest.mark.asyncio
-async @pytest.mark.asyncio
 async def test_replay_step_uses_content_description_before_coordinate_fallback():
     from core.test_runner import _replay_step
 
