@@ -549,7 +549,7 @@ async def execute_recorder_gesture(req: ActionRequest, request: Request):
         try:
             coordinate_space = args.get("coordinate_space") or args.get("coordinateSpace")
             if req.action == "long_press" and coordinate_space != "device_px":
-                raise ValueError("长按坐标必须使用设备物理像素（device_px）")
+                raise HTTPException(status_code=422, detail="长按坐标必须使用设备物理像素（device_px）")
             # Capture accessibility semantics before the gesture so the event can
             # retain the control that occupied the touched coordinates.
             try:
@@ -656,11 +656,15 @@ async def _execute_action(req: ActionRequest):
                 result = await device.tap(args["x"], args["y"])
         elif action == "long_press":
             duration_ms = int(args.get("duration_ms", 1000))
-            if not 500 <= duration_ms <= 10000:
-                raise ValueError("长按时长必须在 500–10000 毫秒之间")
+            try:
+                raw_duration = float(args.get("duration_ms", 1000))
+            except (TypeError, ValueError):
+                raw_duration = -1
+            if not raw_duration.is_integer() or not 500 <= raw_duration <= 10000:
+                raise HTTPException(status_code=422, detail="长按时长必须为 500–10000 毫秒的整数")
             if (args.get("coordinate_space") or args.get("coordinateSpace")) != "device_px":
-                raise ValueError("长按坐标必须使用设备物理像素（device_px）")
-            result = await device.long_press_absolute(args["x"], args["y"], duration_ms)
+                raise HTTPException(status_code=422, detail="长按坐标必须使用设备物理像素（device_px）")
+            result = await device.long_press_absolute(args["x"], args["y"], int(raw_duration))
         elif action == "input_text":
             result = await device.input_text(args["text"], args.get("clear", False))
         elif action == "scroll":
