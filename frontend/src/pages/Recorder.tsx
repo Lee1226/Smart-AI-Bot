@@ -153,7 +153,6 @@ export default function Recorder() {
   const [screenSize, setScreenSize] = useState({ width: 1080, height: 2400 })
   const [videoFailed, setVideoFailed] = useState(false)
   const [renderer, setRenderer] = useState<'canvas' | 'webgl'>(() => localStorage.getItem('h264-renderer') === 'canvas' ? 'canvas' : 'webgl')
-  const [videoFrameSize, setVideoFrameSize] = useState<{ width: number; height: number } | null>(null)
   const pointerStart = useRef<{ x: number; y: number } | null>(null)
   const screenRef = useRef<HTMLDivElement>(null)
   const realEventsCursor = useRef(0)
@@ -810,8 +809,7 @@ export default function Recorder() {
                     key={`${deviceId}-${localUsb ? 'browser-usb' : localAdb ? 'adb-usb' : 'device'}`}
                     source={liveVideoSource}
                     renderer={renderer}
-                    onVideoSize={(width, height) => setVideoFrameSize(current => current?.width === width && current?.height === height ? current : { width, height })}
-                    onFail={() => { setVideoFailed(true); setVideoFrameSize(null) }}
+                    onFail={() => setVideoFailed(true)}
                     onRendererFail={() => { setRenderer('canvas'); localStorage.setItem('h264-renderer', 'canvas') }}
                   /> : <H264Player
                     key={`${deviceId}-mse`}
