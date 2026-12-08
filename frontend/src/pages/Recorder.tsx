@@ -280,7 +280,6 @@ export default function Recorder() {
 
   useEffect(() => {
     setVideoFailed(false)
-    setVideoFrameSize(null)
   }, [deviceId, localUsb, localAdb])
 
   // Screenshot fallback is serial: schedule the next refresh only after the
