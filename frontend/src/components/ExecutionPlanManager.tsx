@@ -290,8 +290,9 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         addLog('success', `等待 ${ms} ms 完成`)
         return
       }
-      if (action === 'swipe' && args.coordinate_space !== 'device_px') {
-        throw new Error('滑动坐标必须使用设备物理像素，请重新录入滑动坐标。')
+      if (action === 'swipe') {
+        if (!hasValidSwipeCoordinates(step)) throw new Error('滑动步骤必须在 args 中填写有效的起点和终点坐标。')
+        if (args.coordinate_space !== 'device_px') throw new Error('滑动坐标必须使用设备物理像素，请重新录入滑动坐标。')
       }
       if ((action === 'tap' || action === 'tap_element') && step.force_coordinate) {
         const coordinates = (step.fallback?.coordinates || {}) as Record<string, unknown>
