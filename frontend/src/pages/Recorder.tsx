@@ -814,7 +814,7 @@ export default function Recorder() {
                   /> : <H264Player
                     key={`${deviceId}-mse`}
                     source={liveVideoSource}
-                    onFail={() => { setVideoFailed(true); setVideoFrameSize(null) }}
+                    onFail={() => setVideoFailed(true)}
                   />) : screenshot ? <img src={`data:image/png;base64,${screenshot}`} alt="device screen" draggable={false} onDragStart={event => event.preventDefault()} className="absolute inset-0 h-full w-full object-fill" /> : null}
                   {!videoAvailable && !screenshot && <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-400">{t('正在获取手机画面…', 'Waiting for device screen…')}</div>}
                   {!recording && <div className="absolute inset-0 flex items-center justify-center bg-black/35 text-sm text-white">{t('开始录制后可用鼠标操作手机', 'Start recording to control the phone with your mouse')}</div>}
