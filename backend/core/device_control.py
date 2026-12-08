@@ -55,11 +55,12 @@ async def execute_manual_device_control(
             if coordinate_space != "device_px":
                 raise ValueError("长按坐标必须使用设备物理像素（device_px）")
             try:
-                duration_ms = int(duration_ms)
+                raw_duration = float(duration_ms)
             except (TypeError, ValueError):
-                raise ValueError("长按时长必须是有效整数")
-            if not 500 <= duration_ms <= 10000:
-                raise ValueError("长按时长必须在 500–10000 毫秒之间")
+                raw_duration = -1
+            if not raw_duration.is_integer() or not 500 <= raw_duration <= 10000:
+                raise ValueError("长按时长必须为 500–10000 毫秒的整数")
+            duration_ms = int(raw_duration)
         if coordinate_space == "model_image_px":
             if action == "tap":
                 if x is None or y is None:
