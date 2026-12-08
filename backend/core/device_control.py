@@ -61,11 +61,9 @@ async def execute_manual_device_control(
             if not 500 <= duration_ms <= 10000:
                 raise ValueError("长按时长必须在 500–10000 毫秒之间")
         if coordinate_space == "model_image_px":
-            if action in {"tap", "long_press"}:
+            if action == "tap":
                 if x is None or y is None:
                     raise ValueError("触控坐标缺失")
-                if action == "long_press":
-                    return await transport.long_press(x, y, duration_ms)
                 return await transport.tap(x, y)
             if any(value is None for value in (x, y, x2, y2)):
                 raise ValueError("触控坐标缺失")
