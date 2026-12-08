@@ -76,7 +76,7 @@ class ExecutionPlanOut(BaseModel):
 def _validate_tap_step(step: Dict[str, Any], index: int) -> None:
     """Reject deterministic taps whose selected mode has no usable target."""
     action = str(step.get("action") or "").strip().lower()
-    if action not in {"tap", "tap_element"} or step.get("executor") not in {"deterministic", "hybrid", "system"}:
+    if action not in {"tap", "tap_element", "long_press"} or step.get("executor") not in {"deterministic", "hybrid", "system"}:
         return
 
     args = step.get("args") if isinstance(step.get("args"), dict) else {}
@@ -95,9 +95,18 @@ def _validate_tap_step(step: Dict[str, Any], index: int) -> None:
 
     has_coordinates = valid_number(x) and valid_number(y)
     has_any_coordinate = x not in (None, "") or y not in (None, "")
+    if action == "long_press":
+        try:
+            duration_ms = float(args.get("duration_ms", 1000))
+        except (TypeError, ValueError):
+            duration_ms = -1
+        if not math.isfinite(duration_ms) or not 500 <= duration_ms <= 10000:
+            raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的长按时长必须为 500–10000 毫秒")
+
     if step.get("force_coordinate"):
         if not has_coordinates:
-            raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 选择了坐标优先，但没有有效的 X/Y 坐标")
+            action_label = "长按" if action == "long_press" else "点击"
+            raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 选择了坐标优先，但没有有效的 X/Y {action_label}坐标")
         return
     if has_any_coordinate and not has_coordinates:
         raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的坐标兜底必须同时填写有效的 X/Y")
@@ -108,7 +117,8 @@ def _validate_tap_step(step: Dict[str, Any], index: int) -> None:
         for key in ("resource_id", "resourceId", "text", "content_description", "contentDescription")
     )
     if not has_locator:
-        raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 选择了控件优先，但没有填写控件定位条件")
+        action_label = "长按" if action == "long_press" else "点击"
+        raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 选择了控件优先，但没有填写控件定位条件（{action_label}）")
 
 
 def _validate_swipe_step(step: Dict[str, Any], index: int) -> None:
@@ -146,7 +156,7 @@ def _validate_lifecycle_actions(metadata: Dict[str, Any]) -> None:
                 wait_after_ms = -1
             if not 0 <= wait_after_ms <= 60000:
                 raise HTTPException(status_code=422, detail=f"metadata.{phase}[{index}].wait_after_ms must be 0..60000")
-            if action not in {"stop_app", "start_app", "global_action", "press_key", "wait", "tap", "input_text", "swipe", "scroll"}:
+            if action not in {"stop_app", "start_app", "global_action", "press_key", "wait", "tap", "long_press", "input_text", "swipe", "scroll"}:
                 raise HTTPException(status_code=422, detail=f"metadata.{phase}[{index}] unsupported action: {action}")
             if action in {"stop_app", "start_app"} and not str(args.get("package_name") or args.get("package") or "").strip():
                 raise HTTPException(status_code=422, detail=f"metadata.{phase}[{index}] requires args.package_name")
@@ -161,8 +171,15 @@ def _validate_lifecycle_actions(metadata: Dict[str, Any]) -> None:
                     duration = -1
                 if duration < 0 or duration > 60000:
                     raise HTTPException(status_code=422, detail=f"metadata.{phase}[{index}] duration_ms must be 0..60000")
-            if action == "tap" and not all(isinstance(args.get(key), (int, float)) for key in ("x", "y")):
-                raise HTTPException(status_code=422, detail=f"metadata.{phase}[{index}] tap requires numeric device-pixel x/y")
+            if action in {"tap", "long_press"} and not all(isinstance(args.get(key), (int, float)) and not isinstance(args.get(key), bool) for key in ("x", "y")):
+                raise HTTPException(status_code=422, detail=f"metadata.{phase}[{index}] {action} requires numeric device-pixel x/y")
+            if action == "long_press":
+                try:
+                    duration_ms = float(args.get("duration_ms", 1000))
+                except (TypeError, ValueError):
+                    duration_ms = -1
+                if not math.isfinite(duration_ms) or not 500 <= duration_ms <= 10000:
+                    raise HTTPException(status_code=422, detail=f"metadata.{phase}[{index}] long_press duration_ms must be 500..10000")
             if action == "input_text" and not str(args.get("text") or ""):
                 raise HTTPException(status_code=422, detail=f"metadata.{phase}[{index}] input_text requires args.text")
             if action == "swipe" and not all(isinstance(args.get(key), (int, float)) for key in ("x1", "y1", "x2", "y2")):
