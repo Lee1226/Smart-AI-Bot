@@ -74,6 +74,12 @@ def build_replay_step(step: Dict[str, Any]) -> Dict[str, Any]:
             raw["coordinate_space"] = fallback["coordinate_space"]
     if action == "tap_element":
         raw["index"] = args.get("index", 0)
+        # Legacy tap_element steps should use the same safe locator/coordinate
+        # replay path whenever stable targeting data is available.
+        has_locator = any(raw.get(key) for key in ("resourceId", "text", "contentDescription"))
+        has_coordinates = raw.get("x") is not None and raw.get("y") is not None
+        if step.get("force_coordinate") or has_locator or has_coordinates:
+            raw["kind"] = "tap"
     return raw
 
 
@@ -121,13 +127,19 @@ async def _execute_deterministic(device: WebSocketDevice, step: Dict[str, Any], 
         if str(result).startswith("ERROR:"):
             raise RuntimeError(result)
         return result
-    if action == "tap" and raw.get("contentDescription") and not raw.get("force_coordinate"):
+    if action in {"tap", "tap_element"} and raw.get("contentDescription") and not raw.get("force_coordinate"):
         _, elements = await device.get_ui_state()
         expected = str(raw["contentDescription"])
-        match = next((el for el in elements if expected in str(el.get("contentDescription") or el.get("content_description") or "")), None)
-        if match:
-            return await device.tap_element(match["index"])
-        if raw.get("x") is None:
+        matches = [
+            el for el in elements
+            if el.get("visible", True) is not False
+            and expected in str(el.get("contentDescription") or el.get("content_description") or "")
+        ]
+        if len(matches) == 1:
+            return await device.tap_element(matches[0]["index"])
+        if len(matches) > 1 and raw.get("x") is None:
+            raise ValueError(f"multiple visible elements match contentDescription '{expected}'")
+        if not matches and raw.get("x") is None:
             raise ValueError(f"no visible element matches contentDescription '{expected}'")
     if action == "tap" and raw.get("x") is None and not any(raw.get(k) for k in ("resourceId", "text", "className")):
         raise ValueError("tap requires a locator or recorded coordinates")
