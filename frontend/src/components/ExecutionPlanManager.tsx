@@ -395,7 +395,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
-      (['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
+      (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
       (['ai', 'hybrid'].includes(step.executor) && (step.intent?.status !== 'confirmed' || !step.intent?.description?.trim() || !step.intent?.expected_result?.trim())) ||
       (step.action === 'swipe' && !hasValidSwipeCoordinates(step)) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
@@ -433,7 +433,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
-      (['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
+      (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
       (step.action === 'swipe' && !hasValidSwipeCoordinates(step)) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
     )
@@ -749,6 +749,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
 
                     {(step.action === 'tap' || step.action === 'tap_element') && (
                       <>
+                        {step.executor !== 'ai' ? (
                         <div className="md:col-span-2 space-y-3">
                           <label className={labelClass}>{t('点击执行方式', 'Tap execution mode')}</label>
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -762,7 +763,12 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                             </button>
                           </div>
                         </div>
-                        {!step.force_coordinate && (
+                        ) : (
+                          <div className="md:col-span-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-xs leading-5 text-amber-800">
+                            {t('当前步骤由 AI 执行，AI 会根据实时页面观察决定如何操作。下方控件属性和坐标仅作为参考线索，不会强制采用坐标点击。', 'This step is AI-driven. The agent decides from the live screen; locator and coordinate values below are hints, not forced tap instructions.')}
+                          </div>
+                        )}
+                        {(step.executor === 'ai' || !step.force_coordinate) && (
                           <div className="md:col-span-2 grid grid-cols-1 gap-3 md:grid-cols-2">
                             <div>
                               <label className={labelClass}>{t('控件文本', 'Visible text')}</label>
@@ -779,7 +785,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                           </div>
                         )}
                         <div className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                          <div className="text-xs font-semibold text-slate-700">{step.force_coordinate ? t('直接点击坐标', 'Tap coordinates directly') : t('坐标兜底（可选）', 'Coordinate fallback (optional)')}</div>
+                          <div className="text-xs font-semibold text-slate-700">{step.executor === 'ai' ? t('参考坐标（可选）', 'Reference coordinates (optional)') : step.force_coordinate ? t('直接点击坐标', 'Tap coordinates directly') : t('坐标兜底（可选）', 'Coordinate fallback (optional)')}</div>
                           <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div>
                               <label className={labelClass}>X</label>
