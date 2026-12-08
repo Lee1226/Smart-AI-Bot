@@ -51,6 +51,8 @@ async def execute_manual_device_control(
     device pixels and must not be scaled a second time.
     """
     if action in ("tap", "long_press", "swipe"):
+        if action == "long_press" and not 500 <= duration_ms <= 10000:
+            raise ValueError("长按时长必须在 500–10000 毫秒之间")
         if coordinate_space == "model_image_px":
             if action in {"tap", "long_press"}:
                 if x is None or y is None:
