@@ -130,8 +130,11 @@ async def _execute_deterministic(device: WebSocketDevice, step: Dict[str, Any], 
         return result
     if action == "tap" and raw.get("x") is None and not any(raw.get(k) for k in ("resourceId", "text", "contentDescription", "className")):
         raise ValueError("tap requires a locator or recorded coordinates")
-    if action == "swipe" and not all(raw.get(k) is not None for k in ("x1", "y1", "x2", "y2")):
-        raise ValueError("swipe requires x1/y1/x2/y2 coordinates")
+    if action == "swipe":
+        if not all(raw.get(k) is not None for k in ("x1", "y1", "x2", "y2")):
+            raise ValueError("swipe requires x1/y1/x2/y2 coordinates in args")
+        if raw.get("coordinate_space") != "device_px":
+            raise ValueError("swipe requires device_px coordinates in args")
     if action in {"tap_element", "input_text"} and not (action == "tap_element" and raw.get("force_coordinate")):
         # Refresh the accessibility cache and keyboard focus state before using
         # an index or attempting text input.
