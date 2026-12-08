@@ -20,6 +20,7 @@ const STATUS_STYLE: Record<string, string> = {
 
 const ACTIONS = [
   { value: 'tap', label: '点击控件' },
+  { value: 'long_press', label: '长按控件' },
   { value: 'input_text', label: '输入文本' },
   { value: 'swipe', label: '滑动屏幕' },
   { value: 'scroll', label: '滚动页面' },
@@ -279,10 +280,11 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       const args = { ...(step.args || {}) } as Record<string, any>
       const locator = (step.locator || {}) as Record<string, any>
       let action = step.action
-      if (['tap', 'tap_element'].includes(action)) {
+      if (['tap', 'tap_element', 'long_press'].includes(action)) {
         if (step.force_coordinate && !hasValidTapCoordinates(step)) throw new Error('坐标优先模式必须填写有效的 X/Y 坐标。')
         if (!step.force_coordinate && !hasTapLocator(step)) throw new Error('控件优先模式必须填写 Resource ID、控件文本或控件描述。')
         if (!step.force_coordinate && hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step)) throw new Error('坐标兜底必须同时填写有效的 X/Y 坐标。')
+        if (action === 'long_press' && (!Number.isFinite(Number(args.duration_ms ?? 1000)) || Number(args.duration_ms ?? 1000) < 500 || Number(args.duration_ms ?? 1000) > 10000)) throw new Error('长按时长必须在 500–10000 毫秒之间。')
       }
       if (action === 'wait') {
         const ms = Number(step.wait_condition?.duration_ms || args.duration_ms || 0)
@@ -294,22 +296,23 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         if (!hasValidSwipeCoordinates(step)) throw new Error('滑动步骤必须在 args 中填写有效的起点和终点坐标。')
         if (args.coordinate_space !== 'device_px') throw new Error('滑动坐标必须使用设备物理像素，请重新录入滑动坐标。')
       }
-      if ((action === 'tap' || action === 'tap_element') && step.force_coordinate) {
+      if (['tap', 'tap_element', 'long_press'].includes(action) && step.force_coordinate) {
         const coordinates = (step.fallback?.coordinates || {}) as Record<string, unknown>
         const x = coordinates.x !== undefined && coordinates.x !== null && coordinates.x !== '' ? coordinates.x : args.x
         const y = coordinates.y !== undefined && coordinates.y !== null && coordinates.y !== '' ? coordinates.y : args.y
         if (x === undefined || y === undefined || x === null || y === null || x === '' || y === '') {
-          throw new Error('已启用强制坐标点击，但该步骤没有有效的 X/Y 坐标。')
+          throw new Error(action === 'long_press' ? '已启用长按坐标优先，但该步骤没有有效的 X/Y 坐标。' : '已启用强制坐标点击，但该步骤没有有效的 X/Y 坐标。')
         }
         const coordinateSpace = (step.fallback?.coordinate_space || args.coordinate_space) === 'device_px' ? 'device_px' : 'model_image_px'
+        const gestureAction = action === 'long_press' ? 'long_press' : 'tap'
         const { data } = await api.post('/recorder/gesture', {
-          device_id: device.id, action: 'tap',
-          args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace },
+          device_id: device.id, action: gestureAction,
+          args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace, ...(action === 'long_press' ? { duration_ms: Number(args.duration_ms ?? 1000) } : {}) },
         })
-        addLog('success', data.description || `已直接点击坐标 (${x}, ${y})`)
+        addLog('success', data.description || (action === 'long_press' ? `已长按坐标 (${x}, ${y})` : `已直接点击坐标 (${x}, ${y})`))
         return
       }
-      if (action === 'tap' || action === 'tap_element' || action === 'input_text') {
+      if (action === 'tap' || action === 'tap_element' || action === 'long_press' || action === 'input_text') {
         let elements: Array<Record<string, any>> = []
         try {
           const { data: tree } = await api.get<{ elements: Array<Record<string, any>> }>(`/recorder/elements?device_id=${encodeURIComponent(device.id)}`)
@@ -343,7 +346,16 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         if (matchedBy && matches.length === 1) {
           const target = matches[0]
           if (target.visible === false || target.enabled === false) throw new Error('目标控件不可见或已禁用，已阻止操作。')
-          if (matchedBy === 'contentDescription') {
+          if (action === 'long_press') {
+            if (Number.isFinite(Number(target.cx)) && Number.isFinite(Number(target.cy)) && !(Number(target.cx) === 0 && Number(target.cy) === 0)) {
+              await api.post('/recorder/gesture', {
+                device_id: device.id, action: 'long_press',
+                args: { x: Number(target.cx), y: Number(target.cy), duration_ms: Number(args.duration_ms ?? 1000), coordinate_space: 'device_px' },
+              })
+            } else {
+              matchedBy = ''
+            }
+          } else if (matchedBy === 'contentDescription') {
             await api.post('/recorder/action', { device_id: device.id, action: 'tap_element', args: { index: target.index } })
           } else if (Number.isFinite(Number(target.cx)) && Number.isFinite(Number(target.cy)) && !(Number(target.cx) === 0 && Number(target.cy) === 0)) {
             // Resource ID/Text replay taps the matched element center in the formal runner.
@@ -355,7 +367,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
             matchedBy = ''
           }
           if (matchedBy) {
-            addLog('success', `已通过${matchedBy}定位并点击控件：${target.text || target.contentDescription || target.resourceId || target.className}`)
+            addLog('success', `已通过${matchedBy}定位并${action === 'long_press' ? '长按' : '点击'}控件：${target.text || target.contentDescription || target.resourceId || target.className}`)
             return
           }
         }
@@ -364,9 +376,10 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         const y = coordinates.y !== undefined && coordinates.y !== null && coordinates.y !== '' ? coordinates.y : args.y
         if (x !== undefined && y !== undefined && x !== null && y !== null && x !== '' && y !== '') {
           const coordinateSpace = (step.fallback?.coordinate_space || args.coordinate_space) === 'device_px' ? 'device_px' : 'model_image_px'
+          const gestureAction = action === 'long_press' ? 'long_press' : 'tap'
           const { data } = await api.post('/recorder/gesture', {
-            device_id: device.id, action: 'tap',
-            args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace },
+            device_id: device.id, action: gestureAction,
+            args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace, ...(action === 'long_press' ? { duration_ms: Number(args.duration_ms ?? 1000) } : {}) },
           })
           addLog('success', data.description || `控件定位未命中，已使用坐标兜底 (${x}, ${y})`)
           return
@@ -737,7 +750,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
 
                     <div>
                       <label className={labelClass}>{t('操作类型', 'Action')}</label>
-                      <select className={fieldClass} value={step.action} onChange={e => { const action = e.target.value; patchStep(index, { action, ...( ['start_app', 'global_action', 'press_key', 'audio_play'].includes(action) ? { executor: 'system' } : step.executor === 'system' ? { executor: 'deterministic' } : {}) }) }}>
+                      <select className={fieldClass} value={step.action} onChange={e => { const action = e.target.value; patchStep(index, { action, ...(action === 'long_press' ? { executor: 'deterministic' as const, args: { ...(step.args || {}), duration_ms: step.args?.duration_ms ?? 1000 } } : ['start_app', 'global_action', 'press_key', 'audio_play'].includes(action) ? { executor: 'system' } : step.executor === 'system' ? { executor: 'deterministic' } : {}) }) }}>
                         {ACTIONS.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}
                         {step.action === 'tap_element' && <option value="tap_element">兼容旧步骤（点击页面元素）</option>}
                       </select>
@@ -747,15 +760,15 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                       <select className={fieldClass} value={step.executor} onChange={e => patchStep(index, { executor: e.target.value as ExecutionPlanStep['executor'] })}>
                         <option value="system" disabled={!["start_app", "global_action", "press_key", "audio_play"].includes(step.action)}>{t('系统 API / Package 执行', 'System API / Package')}</option>
                         <option value="deterministic">{t('UI 确定性自动执行（优先）', 'Deterministic UI automation (preferred)')}</option>
-                        <option value="hybrid">{t('混合执行（必要时调用 AI）', 'Hybrid (AI fallback)')}</option>
-                        <option value="ai">{t('AI 执行', 'AI execution')}</option>
+                        <option value="hybrid" disabled={step.action === 'long_press'}>{t('混合执行（必要时调用 AI）', 'Hybrid (AI fallback)')}</option>
+                        <option value="ai" disabled={step.action === 'long_press'}>{t('AI 执行', 'AI execution')}</option>
                       </select>
                     </div>
-                    {(step.action === 'tap' || step.action === 'tap_element') && (
+                    {(step.action === 'tap' || step.action === 'tap_element' || step.action === 'long_press') && (
                       <>
                         {step.executor !== 'ai' ? (
                         <div className="md:col-span-2 space-y-3">
-                          <label className={labelClass}>{t('点击执行方式', 'Tap execution mode')}</label>
+                          <label className={labelClass}>{step.action === 'long_press' ? t('长按执行方式', 'Long-press execution mode') : t('点击执行方式', 'Tap execution mode')}</label>
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             <button type="button" onClick={() => patchStep(index, { force_coordinate: false })} className={`rounded-xl border p-3 text-left transition ${!step.force_coordinate ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-500/10' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
                               <span className="flex items-center gap-2 text-xs font-semibold text-slate-800"><span className={`flex h-4 w-4 items-center justify-center rounded-full border ${!step.force_coordinate ? 'border-blue-600' : 'border-slate-300'}`}>{!step.force_coordinate && <span className="h-2 w-2 rounded-full bg-blue-600" />}</span>{t('控件优先（推荐）', 'Element first (recommended)')}</span>
@@ -763,7 +776,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                             </button>
                             <button type="button" onClick={() => patchStep(index, { force_coordinate: true })} className={`rounded-xl border p-3 text-left transition ${step.force_coordinate ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-500/10' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
                               <span className="flex items-center gap-2 text-xs font-semibold text-slate-800"><span className={`flex h-4 w-4 items-center justify-center rounded-full border ${step.force_coordinate ? 'border-blue-600' : 'border-slate-300'}`}>{step.force_coordinate && <span className="h-2 w-2 rounded-full bg-blue-600" />}</span>{t('坐标优先', 'Coordinate first')}</span>
-                              <span className="mt-1 block pl-6 text-[11px] leading-5 text-slate-500">{t('跳过控件识别，直接点击指定坐标。', 'Skip element lookup and tap the specified coordinates.')}</span>
+                              <span className="mt-1 block pl-6 text-[11px] leading-5 text-slate-500">{step.action === 'long_press' ? t('跳过控件识别，直接在指定坐标按住。', 'Skip element lookup and hold at the specified coordinates.') : t('跳过控件识别，直接点击指定坐标。', 'Skip element lookup and tap the specified coordinates.')}</span>
                             </button>
                           </div>
                         </div>
@@ -788,8 +801,15 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                             </div>
                           </div>
                         )}
+                        {step.action === 'long_press' && (
+                          <div className="md:col-span-2">
+                            <label className={labelClass}>{t('长按时长（毫秒）', 'Long-press duration (ms)')}</label>
+                            <input type="number" min="500" max="10000" step="100" className={fieldClass} value={asNumber(step.args?.duration_ms ?? 1000)} onChange={e => patchArgs(index, 'duration_ms', Number(e.target.value) || 0)} />
+                            <p className="mt-1 text-[11px] text-slate-500">{t('建议使用 1000 ms；系统通常需要约 500 ms 才会识别为长按。', '1000 ms is recommended; Android typically needs about 500 ms to recognize a long press.')}</p>
+                          </div>
+                        )}
                         <div className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                          <div className="text-xs font-semibold text-slate-700">{step.executor === 'ai' ? t('参考坐标（可选）', 'Reference coordinates (optional)') : step.force_coordinate ? t('直接点击坐标', 'Tap coordinates directly') : t('坐标兜底（可选）', 'Coordinate fallback (optional)')}</div>
+                          <div className="text-xs font-semibold text-slate-700">{step.executor === 'ai' ? t('参考坐标（可选）', 'Reference coordinates (optional)') : step.force_coordinate ? (step.action === 'long_press' ? t('直接长按坐标', 'Long-press coordinates directly') : t('直接点击坐标', 'Tap coordinates directly')) : t('坐标兜底（可选）', 'Coordinate fallback (optional)')}</div>
                           <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div>
                               <label className={labelClass}>X</label>
