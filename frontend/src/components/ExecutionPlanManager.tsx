@@ -304,7 +304,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         if (x === undefined || y === undefined || x === null || y === null || x === '' || y === '') {
           throw new Error('已启用强制坐标点击，但该步骤没有有效的 X/Y 坐标。')
         }
-        const coordinateSpace = String(step.fallback?.coordinate_space || args.coordinate_space || 'image_px')
+        const coordinateSpace = String(step.fallback?.coordinate_space || args.coordinate_space || 'model_image_px')
         const { data } = await api.post('/recorder/gesture', {
           device_id: device.id, action: 'tap',
           args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace },
@@ -354,7 +354,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         const x = coordinates.x !== undefined && coordinates.x !== null && coordinates.x !== '' ? coordinates.x : args.x
         const y = coordinates.y !== undefined && coordinates.y !== null && coordinates.y !== '' ? coordinates.y : args.y
         if (x !== undefined && y !== undefined && x !== null && y !== null && x !== '' && y !== '') {
-          const coordinateSpace = String(step.fallback?.coordinate_space || args.coordinate_space || 'image_px')
+          const coordinateSpace = String(step.fallback?.coordinate_space || args.coordinate_space || 'model_image_px')
           const { data } = await api.post('/recorder/gesture', {
             device_id: device.id, action: 'tap',
             args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace },
@@ -791,8 +791,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                             </div>
                             <div className="sm:col-span-2">
                               <label className={labelClass}>{t('坐标系', 'Coordinate space')}</label>
-                              <select className={fieldClass} value={String(fallback.coordinate_space || step.args?.coordinate_space || 'image_px')} onChange={e => patchTapCoordinateSpace(index, e.target.value)}>
-                                <option value="image_px">{t('截图坐标（按截图比例换算）', 'Screenshot coordinates')}</option>
+                              <select className={fieldClass} value={((fallback.coordinate_space || step.args?.coordinate_space) === 'device_px' ? 'device_px' : 'model_image_px')} onChange={e => patchTapCoordinateSpace(index, e.target.value)}>
+                                <option value="model_image_px">{t('截图坐标（按设备画面映射）', 'Screenshot/model-image coordinates')}</option>
                                 <option value="device_px">{t('设备物理像素', 'Physical device pixels')}</option>
                               </select>
                             </div>
