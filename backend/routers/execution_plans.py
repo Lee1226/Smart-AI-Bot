@@ -82,8 +82,8 @@ def _validate_tap_step(step: Dict[str, Any], index: int) -> None:
     args = step.get("args") if isinstance(step.get("args"), dict) else {}
     fallback = step.get("fallback") if isinstance(step.get("fallback"), dict) else {}
     coordinates = fallback.get("coordinates") if isinstance(fallback.get("coordinates"), dict) else {}
-    x = coordinates.get("x", args.get("x"))
-    y = coordinates.get("y", args.get("y"))
+    x = coordinates.get("x") if coordinates.get("x") not in (None, "") else args.get("x")
+    y = coordinates.get("y") if coordinates.get("y") not in (None, "") else args.get("y")
 
     def valid_number(value: Any) -> bool:
         if isinstance(value, bool) or value in (None, ""):
@@ -94,10 +94,13 @@ def _validate_tap_step(step: Dict[str, Any], index: int) -> None:
             return False
 
     has_coordinates = valid_number(x) and valid_number(y)
+    has_any_coordinate = x not in (None, "") or y not in (None, "")
     if step.get("force_coordinate"):
         if not has_coordinates:
             raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 选择了坐标优先，但没有有效的 X/Y 坐标")
         return
+    if has_any_coordinate and not has_coordinates:
+        raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的坐标兜底必须同时填写有效的 X/Y")
 
     locator = step.get("locator") if isinstance(step.get("locator"), dict) else {}
     has_locator = any(
