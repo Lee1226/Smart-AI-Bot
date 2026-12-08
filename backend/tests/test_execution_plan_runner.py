@@ -201,6 +201,21 @@ def test_tap_step_validation_requires_locator_for_element_first():
     assert "控件定位条件" in exc.value.detail
 
 
+def test_tap_step_validation_rejects_partial_fallback_coordinates():
+    from fastapi import HTTPException
+    from routers.execution_plans import _validate_tap_step
+
+    with pytest.raises(HTTPException) as exc:
+        _validate_tap_step({
+            "action": "tap", "executor": "deterministic",
+            "force_coordinate": False,
+            "locator": {"resource_id": "com.demo:id/ok"},
+            "fallback": {"coordinates": {"x": 10}},
+        }, 2)
+    assert exc.value.status_code == 422
+    assert "同时填写" in exc.value.detail
+
+
 def test_tap_step_validation_accepts_coordinate_first_and_requires_valid_xy():
     from fastapi import HTTPException
     from routers.execution_plans import _validate_tap_step
