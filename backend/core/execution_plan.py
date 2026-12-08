@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Tuple
 
 
 SUPPORTED_ACTIONS = {
-    "tap", "tap_element", "scroll", "swipe", "input_text",
+    "tap", "tap_element", "long_press", "scroll", "swipe", "input_text",
     "global_action", "press_key", "start_app", "audio_play",
 }
 
@@ -77,7 +77,7 @@ def legacy_replay_to_plan(replay_steps: str) -> Tuple[List[Dict[str, Any]], List
         coordinates = {key: raw[key] for key in ("x", "y") if raw.get(key) is not None}
         coordinate_space = raw.get("coordinate_space") or raw.get("coordinateSpace")
         fallback = None
-        if action in {"tap", "tap_element"} and coordinates:
+        if action in {"tap", "tap_element", "long_press"} and coordinates:
             fallback = {"type": "coordinate", "coordinates": coordinates}
             if coordinate_space:
                 fallback["coordinate_space"] = coordinate_space
@@ -98,10 +98,10 @@ def legacy_replay_to_plan(replay_steps: str) -> Tuple[List[Dict[str, Any]], List
             if action == "start_app" and not args.get("package_name"):
                 import_status = "needs_package"
                 step_warnings.append(f"步骤 {index + 1}: 启动应用缺少 Package / Bundle 标识，不能自动执行")
-        elif action == "tap" and locator:
+        elif action in {"tap", "long_press"} and locator:
             executor = "deterministic"
             import_status = "ready"
-        elif action in {"tap", "tap_element"} and not locator:
+        elif action in {"tap", "tap_element", "long_press"} and not locator:
             executor = "hybrid"
             import_status = "needs_locator"
             if fallback:
