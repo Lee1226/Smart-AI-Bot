@@ -304,11 +304,22 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       const args = { ...(step.args || {}) } as Record<string, any>
       const locator = (step.locator || {}) as Record<string, any>
       let action = step.action
-      if (['tap', 'tap_element', 'long_press'].includes(action)) {
+      if (['tap', 'tap_element'].includes(action)) {
         if (step.force_coordinate && !hasValidTapCoordinates(step)) throw new Error('坐标优先模式必须填写有效的 X/Y 坐标。')
         if (!step.force_coordinate && !hasTapLocator(step)) throw new Error('控件优先模式必须填写 Resource ID、控件文本或控件描述。')
         if (!step.force_coordinate && hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step)) throw new Error('坐标兜底必须同时填写有效的 X/Y 坐标。')
         if (action === 'long_press' && (!Number.isFinite(Number(args.duration_ms ?? 1000)) || Number(args.duration_ms ?? 1000) < 500 || Number(args.duration_ms ?? 1000) > 10000)) throw new Error('长按时长必须在 500–10000 毫秒之间。')
+      }
+      if (action === 'long_press') {
+        if (!hasValidLongPressCoordinates(step)) throw new Error('长按必须填写有效的设备物理像素 X/Y 坐标。')
+        if (!hasValidLongPressDuration(step)) throw new Error('长按时长必须为 500–10000 毫秒的整数。')
+        const { data } = await api.post('/recorder/gesture', {
+          device_id: device.id,
+          action: 'long_press',
+          args: { x: Number(args.x), y: Number(args.y), duration_ms: Number(args.duration_ms ?? 1000), coordinate_space: 'device_px' },
+        })
+        addLog('success', data.description || `已在设备物理像素坐标 (${args.x}, ${args.y}) 长按 ${args.duration_ms ?? 1000} ms`)
+        return
       }
       if (action === 'wait') {
         const ms = Number(step.wait_condition?.duration_ms || args.duration_ms || 0)
@@ -320,7 +331,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         if (!hasValidSwipeCoordinates(step)) throw new Error('滑动步骤必须在 args 中填写有效的起点和终点坐标。')
         if (args.coordinate_space !== 'device_px') throw new Error('滑动坐标必须使用设备物理像素，请重新录入滑动坐标。')
       }
-      if (['tap', 'tap_element', 'long_press'].includes(action) && step.force_coordinate) {
+      if (['tap', 'tap_element'].includes(action) && step.force_coordinate) {
         const coordinates = (step.fallback?.coordinates || {}) as Record<string, unknown>
         const x = coordinates.x !== undefined && coordinates.x !== null && coordinates.x !== '' ? coordinates.x : args.x
         const y = coordinates.y !== undefined && coordinates.y !== null && coordinates.y !== '' ? coordinates.y : args.y
@@ -336,7 +347,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         addLog('success', data.description || (action === 'long_press' ? `已长按坐标 (${x}, ${y})` : `已直接点击坐标 (${x}, ${y})`))
         return
       }
-      if (action === 'tap' || action === 'tap_element' || action === 'long_press' || action === 'input_text') {
+      if (action === 'tap' || action === 'tap_element' || action === 'input_text') {
         let elements: Array<Record<string, any>> = []
         try {
           const { data: tree } = await api.get<{ elements: Array<Record<string, any>> }>(`/recorder/elements?device_id=${encodeURIComponent(device.id)}`)
@@ -370,16 +381,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         if (matchedBy && matches.length === 1) {
           const target = matches[0]
           if (target.visible === false || target.enabled === false) throw new Error('目标控件不可见或已禁用，已阻止操作。')
-          if (action === 'long_press') {
-            if (Number.isFinite(Number(target.cx)) && Number.isFinite(Number(target.cy)) && !(Number(target.cx) === 0 && Number(target.cy) === 0)) {
-              await api.post('/recorder/gesture', {
-                device_id: device.id, action: 'long_press',
-                args: { x: Number(target.cx), y: Number(target.cy), duration_ms: Number(args.duration_ms ?? 1000), coordinate_space: 'device_px' },
-              })
-            } else {
-              matchedBy = ''
-            }
-          } else if (matchedBy === 'contentDescription') {
+          if (matchedBy === 'contentDescription') {
             await api.post('/recorder/action', { device_id: device.id, action: 'tap_element', args: { index: target.index } })
           } else if (Number.isFinite(Number(target.cx)) && Number.isFinite(Number(target.cy)) && !(Number(target.cx) === 0 && Number(target.cy) === 0)) {
             // Resource ID/Text replay taps the matched element center in the formal runner.
@@ -391,7 +393,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
             matchedBy = ''
           }
           if (matchedBy) {
-            addLog('success', `已通过${matchedBy}定位并${action === 'long_press' ? '长按' : '点击'}控件：${target.text || target.contentDescription || target.resourceId || target.className}`)
+            addLog('success', `已通过${matchedBy}定位并点击控件：${target.text || target.contentDescription || target.resourceId || target.className}`)
             return
           }
         }
@@ -400,10 +402,9 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         const y = coordinates.y !== undefined && coordinates.y !== null && coordinates.y !== '' ? coordinates.y : args.y
         if (x !== undefined && y !== undefined && x !== null && y !== null && x !== '' && y !== '') {
           const coordinateSpace = (step.fallback?.coordinate_space || args.coordinate_space) === 'device_px' ? 'device_px' : 'model_image_px'
-          const gestureAction = action === 'long_press' ? 'long_press' : 'tap'
           const { data } = await api.post('/recorder/gesture', {
-            device_id: device.id, action: gestureAction,
-            args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace, ...(action === 'long_press' ? { duration_ms: Number(args.duration_ms ?? 1000) } : {}) },
+            device_id: device.id, action: 'tap',
+            args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace },
           })
           addLog('success', data.description || `控件定位未命中，已使用坐标兜底 (${x}, ${y})`)
           return
@@ -802,7 +803,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                         <option value="ai" disabled={step.action === 'long_press'}>{t('AI 执行', 'AI execution')}</option>
                       </select>
                     </div>
-                    {(step.action === 'tap' || step.action === 'tap_element' || step.action === 'long_press') && (
+                    {(step.action === 'tap' || step.action === 'tap_element') && (
                       <>
                         {step.executor !== 'ai' ? (
                         <div className="md:col-span-2 space-y-3">
@@ -864,6 +865,26 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                           {!step.force_coordinate && <p className="mt-2 text-[11px] text-slate-500">{t('仅当控件定位失败时使用；留空则定位失败后停止该步骤。', 'Used only if element lookup fails. If empty, the step stops when lookup fails.')}</p>}
                         </div>
                       </>
+                    )}
+                    {step.action === 'long_press' && (
+                      <div className="md:col-span-2 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                        <div className="text-xs font-semibold text-slate-700">{t('长按坐标（设备物理像素）', 'Long-press coordinates (device pixels)')}</div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className={labelClass}>X</label>
+                            <input type="number" className={fieldClass} value={asNumber(step.args?.x)} onChange={e => patchCoordinate(index, 'x', e.target.value)} placeholder="X" />
+                          </div>
+                          <div>
+                            <label className={labelClass}>Y</label>
+                            <input type="number" className={fieldClass} value={asNumber(step.args?.y)} onChange={e => patchCoordinate(index, 'y', e.target.value)} placeholder="Y" />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className={labelClass}>{t('长按时长（毫秒）', 'Long-press duration (ms)')}</label>
+                            <input type="number" min="500" max="10000" step="100" className={fieldClass} value={asNumber(step.args?.duration_ms ?? 1000)} onChange={e => patchArgs(index, 'duration_ms', Number(e.target.value) || 0)} />
+                            <p className="mt-1 text-[11px] text-slate-500">{t('默认 1000 ms；坐标直接对应设备原生屏幕分辨率。', 'Default 1000 ms; coordinates map directly to the native device resolution.')}</p>
+                          </div>
+                        </div>
+                      </div>
                     )}
                     {step.action === 'audio_play' && (
                       <AudioCorpusPicker
