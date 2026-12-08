@@ -71,7 +71,8 @@ def build_replay_step(step: Dict[str, Any]) -> Dict[str, Any]:
     if action == "swipe":
         # Swipe is a coordinate gesture: all parameters, including coordinate
         # space, come exclusively from args.
-        raw["coordinate_space"] = args.get("coordinate_space")
+        if args.get("coordinate_space"):
+            raw["coordinate_space"] = args["coordinate_space"]
     if action == "tap_element":
         raw["index"] = args.get("index", 0)
         # Legacy tap_element steps should use the same safe locator/coordinate
