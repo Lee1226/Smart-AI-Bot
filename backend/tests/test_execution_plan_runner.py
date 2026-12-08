@@ -103,7 +103,62 @@ async def test_replay_step_ignores_class_name_only_and_uses_coordinates():
 
 
 @pytest.mark.asyncio
-async def test_replay_step_uses_text_after_ambiguous_resource_id():
+async @pytest.mark.asyncio
+async def test_replay_step_uses_content_description_before_coordinate_fallback():
+    from core.test_runner import _replay_step
+
+    class Device:
+        async def get_ui_state(self):
+            return "", [{"index": 7, "contentDescription": "开始翻译", "visible": True}]
+
+        async def tap_element(self, index):
+            return f"Tapped element {index}"
+
+        async def tap(self, x, y):
+            raise AssertionError("coordinate fallback should not run after a unique match")
+
+        async def tap_absolute(self, x, y):
+            raise AssertionError("coordinate fallback should not run after a unique match")
+
+    async def emit(_message):
+        pass
+
+    result = await _replay_step(Device(), {
+        "kind": "tap", "contentDescription": "开始翻译", "x": 20, "y": 30,
+    }, emit)
+    assert result == "Tapped element 7"
+
+
+@pytest.mark.asyncio
+async def test_replay_step_falls_back_to_coordinates_when_content_description_is_missing():
+    from core.test_runner import _replay_step
+
+    class Device:
+        def __init__(self):
+            self.tapped = None
+
+        async def get_ui_state(self):
+            return "", []
+
+        async def tap(self, x, y):
+            self.tapped = ("image", x, y)
+
+        async def tap_absolute(self, x, y):
+            self.tapped = ("device", x, y)
+
+    async def emit(_message):
+        pass
+
+    device = Device()
+    result = await _replay_step(device, {
+        "kind": "tap", "contentDescription": "开始翻译",
+        "x": 20, "y": 30, "coordinate_space": "device_px",
+    }, emit)
+    assert result == "tap (20,30)"
+    assert device.tapped == ("device", 20, 30)
+
+
+def test_replay_step_uses_text_after_ambiguous_resource_id():
     from core.test_runner import _replay_step
 
     class Device:
