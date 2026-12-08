@@ -786,43 +786,14 @@ async def _replay_step(device: WebSocketDevice, step: dict, emit) -> str:
     if kind == "long_press":
         x, y = step.get("x"), step.get("y")
         duration_ms = int(step.get("duration_ms", 1000))
+        if x is None or y is None:
+            raise ValueError("长按必须填写 X/Y 设备物理像素坐标")
+        if step.get("coordinate_space") != "device_px":
+            raise ValueError("长按坐标必须使用设备物理像素，请重新录入坐标")
         if not 500 <= duration_ms <= 10000:
             raise ValueError("长按时长必须在 500–10000 毫秒之间")
-        if step.get("force_coordinate"):
-            if x is None or y is None:
-                raise ValueError("长按坐标优先模式缺少有效的 X/Y 坐标")
-            if step.get("coordinate_space") == "device_px":
-                await device.long_press_absolute(x, y, duration_ms)
-            else:
-                await device.long_press(x, y, duration_ms)
-            return f"long_press coordinate ({x},{y}) for {duration_ms}ms"
-
-        locator_errors = []
-        for key, value, method_name in (
-            ("Resource ID", step.get("resourceId"), "long_press_element_by_id"),
-            ("Text", step.get("text"), "long_press_element_by_text"),
-            ("Content Description", step.get("contentDescription"), "long_press_element_by_content_description"),
-        ):
-            if not value:
-                continue
-            await emit(f"    长按控件定位尝试：{key}={value}")
-            try:
-                result = await getattr(device, method_name)(value, duration_ms)
-                await emit(f"    长按控件定位成功：{key}")
-                return result
-            except Exception as exc:
-                locator_errors.append(f"{key}: {exc}")
-                await emit(f"    {key} 定位未采用：{exc}")
-
-        if x is not None and y is not None:
-            await emit(f"    使用长按坐标兜底：({x},{y})，持续 {duration_ms} ms")
-            if step.get("coordinate_space") == "device_px":
-                await device.long_press_absolute(x, y, duration_ms)
-            else:
-                await device.long_press(x, y, duration_ms)
-            return f"long_press ({x},{y}) for {duration_ms}ms"
-        detail = "; ".join(locator_errors) or "没有可用控件定位条件"
-        raise ValueError(f"长按目标未解析，且没有坐标兜底：{detail}")
+        await device.long_press_absolute(x, y, duration_ms)
+        return f"long_press device_px ({x},{y}) for {duration_ms}ms"
     if kind == "tap":
         # An explicitly configured coordinate tap bypasses all semantic lookup.
         # This is different from the normal UI-first fallback path.
