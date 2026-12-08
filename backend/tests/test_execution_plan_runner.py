@@ -352,34 +352,29 @@ def test_build_replay_step_swipe_keeps_coordinate_space_with_primary_args():
     assert replay["coordinate_space"] == "model_image_px"
 
 
-def test_build_replay_step_swipe_uses_fallback_coordinates_and_space_when_args_missing():
-    replay = build_replay_step({
-        "action": "swipe",
-        "args": {},
-        "fallback": {
-            "coordinates": {"x1": 11, "y1": 22, "x2": 33, "y2": 44, "duration_ms": 500},
-            "coordinate_space": "device_px",
-        },
-    })
-
-    assert (replay["x1"], replay["y1"], replay["x2"], replay["y2"]) == (11, 22, 33, 44)
-    assert replay["duration_ms"] == 500
-    assert replay["coordinate_space"] == "device_px"
-
-
-def test_build_replay_step_swipe_uses_fallback_for_null_primary_coordinate():
+def test_build_replay_step_swipe_ignores_fallback_coordinates():
     replay = build_replay_step({
         "action": "swipe",
         "args": {
-            "x1": None, "y1": 20, "x2": 30, "y2": 40,
-            "coordinate_space": None,
+            "x1": 10, "y1": 20, "x2": 30, "y2": 40,
+            "duration_ms": 650, "coordinate_space": "device_px",
         },
         "fallback": {
-            "coordinates": {"x1": 11},
-            "coordinate_space": "device_px",
+            "coordinates": {"x1": 110, "y1": 120, "x2": 130, "y2": 140, "duration_ms": 900},
+            "coordinate_space": "model_image_px",
         },
     })
 
-    assert replay["x1"] == 11
-    assert replay["y1"] == 20
+    assert (replay["x1"], replay["y1"], replay["x2"], replay["y2"]) == (10, 20, 30, 40)
+    assert replay["duration_ms"] == 650
     assert replay["coordinate_space"] == "device_px"
+
+    fallback_only = build_replay_step({
+        "action": "swipe",
+        "args": {},
+        "fallback": {
+            "coordinates": {"x1": 1, "y1": 2, "x2": 3, "y2": 4},
+            "coordinate_space": "device_px",
+        },
+    })
+    assert not any(key in fallback_only for key in ("x1", "y1", "x2", "y2", "coordinate_space"))
