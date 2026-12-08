@@ -723,6 +723,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                 y2: step.args?.y2 ?? coords.y2,
               }
               const swipeDuration = step.args?.duration_ms ?? coords.duration_ms ?? ''
+              const swipeUsesLegacyCoordinates = (fallback.coordinate_space || step.args?.coordinate_space) !== 'device_px'
               const waitMs = step.wait_condition?.type === 'delay' ? step.wait_condition.duration_ms : ''
               return (
                 <div key={step.step_id || index} className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
@@ -807,7 +808,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                               <input type="number" className={fieldClass} value={asNumber(coordinateY)} onChange={e => patchCoordinate(index, 'y', e.target.value)} placeholder="Y" />
                             </div>
                             <div className="sm:col-span-2">
-                              <p className="text-[11px] text-slate-500">{t('坐标统一使用设备物理像素（px），直接对应设备原生屏幕分辨率。', 'Coordinates always use native physical device pixels (px).')}</p>
+                              <p className="text-[11px] text-slate-500">{(fallback.coordinate_space || step.args?.coordinate_space) === 'model_image_px' ? t('这是历史截图坐标步骤，保留原执行方式；重新录入坐标后将按设备物理像素处理。', 'This legacy step retains screenshot-coordinate behavior; re-entered coordinates use native device pixels.') : t('坐标统一使用设备物理像素（px），直接对应设备原生屏幕分辨率。', 'Coordinates use native physical device pixels (px).')}</p>
                             </div>
                           </div>
                           {!step.force_coordinate && <p className="mt-2 text-[11px] text-slate-500">{t('仅当控件定位失败时使用；留空则定位失败后停止该步骤。', 'Used only if element lookup fails. If empty, the step stops when lookup fails.')}</p>}
@@ -864,7 +865,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                             <span className="text-xs font-semibold text-gray-700">{t('滑动坐标', 'Swipe coordinates')}</span>
                             <span className="text-[10px] text-gray-500">{t('设备物理像素（px）', 'Physical device pixels (px)')}</span>
                           </div>
-                          <p className="mt-1 text-[11px] text-gray-500">{t('起点和终点坐标统一按设备原生物理像素（px）解释；编辑后同步保存到执行参数和坐标兜底数据。', 'Start and end coordinates use native physical device pixels (px), synchronized to execution arguments and fallback data when edited.')}</p>
+                          <p className="mt-1 text-[11px] text-gray-500">{swipeUsesLegacyCoordinates ? t('这是历史坐标步骤，保留原执行方式；重新录入坐标后将按设备物理像素处理。', 'This legacy step retains its original coordinate behavior; re-entered coordinates use native device pixels.') : t('起点和终点坐标统一按设备原生物理像素（px）解释；编辑后同步保存到执行参数和坐标兜底数据。', 'Start and end coordinates use native physical device pixels (px), synchronized to execution arguments and fallback data when edited.')}</p>
                           <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
                             {([
                               ['x1', t('起点 X', 'Start X')],
