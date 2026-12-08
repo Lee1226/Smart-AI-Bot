@@ -297,6 +297,14 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       }
       if (action === 'swipe') {
         const fallback = (step.fallback || {}) as Record<string, any>
+        const fallbackCoordinates = (fallback.coordinates || {}) as Record<string, unknown>
+        // Match build_replay_step(): args take precedence, but coordinates stored
+        // only in fallback.coordinates must still be available to single-step debug.
+        for (const key of ['x1', 'y1', 'x2', 'y2', 'duration_ms']) {
+          if (args[key] === undefined && fallbackCoordinates[key] !== undefined) {
+            args[key] = fallbackCoordinates[key]
+          }
+        }
         if (fallback.coordinate_space || args.coordinate_space) {
           args.coordinate_space = fallback.coordinate_space || args.coordinate_space
         }
