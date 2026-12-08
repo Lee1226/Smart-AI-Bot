@@ -333,7 +333,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       id: String(Date.now()),
       time: new Date().toLocaleTimeString(),
       step: 0,
-      status: 'success',
+      status: 'success' as const,
       message: '流程配置检查通过，共 ' + draftSteps.length + ' 个步骤。'
     }, ...current].slice(0, 30))
   }
