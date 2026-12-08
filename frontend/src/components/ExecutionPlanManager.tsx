@@ -787,7 +787,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
 
                     <div>
                       <label className={labelClass}>{t('操作类型', 'Action')}</label>
-                      <select className={fieldClass} value={step.action} onChange={e => { const action = e.target.value; patchStep(index, { action, ...(action === 'long_press' ? { executor: 'deterministic' as const, args: { ...(step.args || {}), duration_ms: step.args?.duration_ms ?? 1000, coordinate_space: 'device_px' }, locator: {}, fallback: null, force_coordinate: undefined } : ['start_app', 'global_action', 'press_key', 'audio_play'].includes(action) ? { executor: 'system' } : step.executor === 'system' ? { executor: 'deterministic' } : {}) }) }}>
+                      <select className={fieldClass} value={step.action} onChange={e => { const action = e.target.value; patchStep(index, { action, ...(action === 'long_press' ? { executor: 'deterministic' as const, args: { duration_ms: step.args?.duration_ms ?? 1000, coordinate_space: 'device_px' }, locator: {}, fallback: null, force_coordinate: undefined } : ['start_app', 'global_action', 'press_key', 'audio_play'].includes(action) ? { executor: 'system' } : step.executor === 'system' ? { executor: 'deterministic' } : {}) }) }}>
                         {ACTIONS.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}
                         {step.action === 'tap_element' && <option value="tap_element">兼容旧步骤（点击页面元素）</option>}
                       </select>
@@ -877,6 +877,9 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                             <label className={labelClass}>{t('长按时长（毫秒）', 'Long-press duration (ms)')}</label>
                             <input type="number" min="500" max="10000" step="100" className={fieldClass} value={asNumber(step.args?.duration_ms ?? 1000)} onChange={e => patchArgs(index, 'duration_ms', Number(e.target.value) || 0)} />
                             <p className="mt-1 text-[11px] text-slate-500">{t('默认 1000 ms；坐标直接对应设备原生屏幕分辨率。', 'Default 1000 ms; coordinates map directly to the native device resolution.')}</p>
+                            {step.args?.coordinate_space !== 'device_px' && (
+                              <p className="mt-2 text-[11px] text-amber-700">{t('这是历史坐标，无法确认是否为设备物理像素。请重新填写 X 和 Y 后再保存。', 'These are legacy coordinates with an unknown coordinate space. Re-enter both X and Y before saving.')}</p>
+                            )}
                           </div>
                         </div>
                       </div>
