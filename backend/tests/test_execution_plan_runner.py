@@ -401,6 +401,8 @@ def test_build_replay_step_long_press_uses_only_args_coordinates():
         "args": {
             "x": 41, "y": 81, "duration_ms": 1250,
             "coordinate_space": "device_px",
+            "resourceId": "com.demo:id/arg-item",
+            "text": "arg item",
         },
         "locator": {"resource_id": "com.demo:id/item", "text": "Item"},
         "fallback": {
