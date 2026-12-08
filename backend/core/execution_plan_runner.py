@@ -56,15 +56,17 @@ def build_replay_step(step: Dict[str, Any]) -> Dict[str, Any]:
         raw["package"] = args.get("package_name") or args.get("package") or ""
         raw["activity"] = args.get("activity") or ""
     if action in {"tap", "tap_element"}:
-        if coords:
-            raw["x"], raw["y"] = coords.get("x"), coords.get("y")
-            if fallback.get("coordinate_space"):
-                raw["coordinate_space"] = fallback["coordinate_space"]
-        elif args.get("x") is not None and args.get("y") is not None:
-            raw["x"], raw["y"] = args["x"], args["y"]
-            raw["coordinate_space"] = args.get("coordinate_space") or "device_px"
+        # Fallback coordinates override matching args when present, while an
+        # omitted/blank fallback axis keeps the corresponding args value.
+        for key in ("x", "y"):
+            fallback_value = coords.get(key)
+            if fallback_value not in (None, ""):
+                raw[key] = fallback_value
+        if fallback.get("coordinate_space"):
+            raw["coordinate_space"] = fallback["coordinate_space"]
+        elif args.get("coordinate_space"):
+            raw["coordinate_space"] = args["coordinate_space"]
         if action == "tap_element" and step.get("force_coordinate"):
-            # Legacy element taps can opt into the same direct-coordinate path.
             raw["kind"] = "tap"
     if action == "swipe":
         for key in ("x1", "y1", "x2", "y2", "duration_ms"):
