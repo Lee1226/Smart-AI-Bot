@@ -145,7 +145,7 @@ def _to_replay_steps(
             # This is the elapsed time between recorded user actions, not a
             # measured application-settle duration.
             step["inter_action_gap_ms"] = max(0, int(args["delay_ms"]))
-        if s.action == "tap":
+        if s.action in {"tap", "long_press"}:
             if args.get("x") is not None:
                 step["x"] = args.get("x")
             if args.get("y") is not None:
@@ -164,6 +164,8 @@ def _to_replay_steps(
             coordinate_space = args.get("coordinate_space") or args.get("coordinateSpace")
             if coordinate_space:
                 step["coordinate_space"] = coordinate_space
+            if s.action == "long_press":
+                step["duration_ms"] = args.get("duration_ms", 1000)
         elif s.action == "tap_element":
             step["index"] = args.get("index")
             # Copy stable semantic attributes to the legacy replay adapter's
@@ -304,6 +306,8 @@ def _step_description(action: str, args: dict, elements: list) -> str:
         return f"点击 {q}{label}{Q}"
     if action == "tap":
         return f"点击坐标 ({args.get('x')}, {args.get('y')})"
+    if action == "long_press":
+        return f"长按坐标 ({args.get('x')}, {args.get('y')})，持续 {args.get('duration_ms', 1000)} ms"
     if action == "input_text":
         text = args.get("text", "")
         clear = "（清空后）" if args.get("clear") else ""
@@ -521,8 +525,8 @@ async def execute_recorder_gesture(req: ActionRequest, request: Request):
     """Low-latency mouse gesture path: capture pre-action semantics, execute,
     append the event, and leave screenshot refresh to the live preview."""
     await _authorize_device(request, req.device_id)
-    if req.action not in {"tap", "swipe"}:
-        raise HTTPException(status_code=400, detail="仅支持 tap / swipe 手势")
+    if req.action not in {"tap", "long_press", "swipe"}:
+        raise HTTPException(status_code=400, detail="仅支持 tap / long_press / swipe 手势")
     from core.device_scheduler import locks
     lock = locks.setdefault(req.device_id, asyncio.Lock())
     if lock.locked():
@@ -552,18 +556,18 @@ async def execute_recorder_gesture(req: ActionRequest, request: Request):
                 pre_ui_text, pre_elements = "", []
             result = await execute_manual_device_control(
                 req.device_id, device, req.action,
-                x=args.get("x") if req.action == "tap" else args.get("x1"),
-                y=args.get("y") if req.action == "tap" else args.get("y1"),
-                x2=args.get("x2") if req.action == "tap" else args.get("x2"),
-                y2=args.get("y2") if req.action == "tap" else args.get("y2"),
-                duration_ms=args.get("duration_ms", 450),
+                x=args.get("x") if req.action in {"tap", "long_press"} else args.get("x1"),
+                y=args.get("y") if req.action in {"tap", "long_press"} else args.get("y1"),
+                x2=args.get("x2") if req.action == "swipe" else None,
+                y2=args.get("y2") if req.action == "swipe" else None,
+                duration_ms=args.get("duration_ms", 1000 if req.action == "long_press" else 450),
                 coordinate_space=coordinate_space or "model_image_px",
             )
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc))
         description = _step_description(req.action, args, [])
         target_element = None
-        if req.action == "tap":
+        if req.action in {"tap", "long_press"}:
             tap_x, tap_y = args.get("x"), args.get("y")
             if isinstance(tap_x, (int, float)) and isinstance(tap_y, (int, float)):
                 target_element = next((element for element in reversed(pre_elements)
@@ -574,7 +578,7 @@ async def execute_recorder_gesture(req: ActionRequest, request: Request):
                          "coordinates": {
                              "space": coordinate_space or "model_image_px",
                              **({k: args[k] for k in ("x", "y") if k in args}
-                                if req.action == "tap" else
+                                if req.action in {"tap", "long_press"} else
                                 {k: args[k] for k in ("x1", "y1", "x2", "y2") if k in args}),
                          },
                          "before": {
@@ -648,6 +652,14 @@ async def _execute_action(req: ActionRequest):
                 result = await device.tap_absolute(args["x"], args["y"])
             else:
                 result = await device.tap(args["x"], args["y"])
+        elif action == "long_press":
+            duration_ms = int(args.get("duration_ms", 1000))
+            if not 500 <= duration_ms <= 10000:
+                raise ValueError("长按时长必须在 500–10000 毫秒之间")
+            if (args.get("coordinate_space") or args.get("coordinateSpace")) == "device_px":
+                result = await device.long_press_absolute(args["x"], args["y"], duration_ms)
+            else:
+                result = await device.long_press(args["x"], args["y"], duration_ms)
         elif action == "input_text":
             result = await device.input_text(args["text"], args.get("clear", False))
         elif action == "scroll":
@@ -678,7 +690,7 @@ async def _execute_action(req: ActionRequest):
 
     # Post-action delay so screen settles before screenshot
     _POST_DELAYS = {"start_app": 2.5, "global_action": 1.2}
-    _FAST = {"input_text", "press_key", "scroll", "swipe"}
+    _FAST = {"input_text", "press_key", "scroll", "swipe", "long_press"}
     delay = _POST_DELAYS.get(action, 0.3 if action in _FAST else 1.0)
     await asyncio.sleep(delay)
 
@@ -702,7 +714,7 @@ async def _execute_action(req: ActionRequest):
             (element for element in pre_elements if element.get("index") == args.get("index")),
             None,
         )
-    elif action == "tap":
+    elif action in {"tap", "long_press"}:
         tap_x, tap_y = args.get("x"), args.get("y")
         target_element = None
         if isinstance(tap_x, (int, float)) and isinstance(tap_y, (int, float)):
@@ -747,7 +759,7 @@ async def _execute_action(req: ActionRequest):
             value(item, "selected", False), value(item, "checked", False),
         ) for item in items)
     state_changed = _state_signature(pre_elements) != _state_signature(snap.elements)
-    if action in {"tap", "tap_element", "input_text", "scroll", "swipe"}:
+    if action in {"tap", "tap_element", "long_press", "input_text", "scroll", "swipe"}:
         event_payload["verification"] = {
             "action_dispatched": True,
             "ui_state_changed": state_changed,
