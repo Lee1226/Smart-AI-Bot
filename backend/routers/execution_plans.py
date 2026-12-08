@@ -156,7 +156,7 @@ def _validate_lifecycle_actions(metadata: Dict[str, Any]) -> None:
                 wait_after_ms = -1
             if not 0 <= wait_after_ms <= 60000:
                 raise HTTPException(status_code=422, detail=f"metadata.{phase}[{index}].wait_after_ms must be 0..60000")
-            if action not in {"stop_app", "start_app", "global_action", "press_key", "wait", "tap", "long_press", "input_text", "swipe", "scroll"}:
+            if action not in {"stop_app", "start_app", "global_action", "press_key", "wait", "tap", "input_text", "swipe", "scroll"}:
                 raise HTTPException(status_code=422, detail=f"metadata.{phase}[{index}] unsupported action: {action}")
             if action in {"stop_app", "start_app"} and not str(args.get("package_name") or args.get("package") or "").strip():
                 raise HTTPException(status_code=422, detail=f"metadata.{phase}[{index}] requires args.package_name")
@@ -480,6 +480,8 @@ async def run_execution_plan(
         action = str(step.get("action") or "").lower()
         if executor not in {"deterministic", "ai", "hybrid", "system"}:
             raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 执行方式无效")
+        if action == "long_press" and executor != "deterministic":
+            raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的长按操作目前仅支持 UI 确定性自动执行")
         if action not in SUPPORTED_ACTIONS and action != "wait":
             raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 动作类型不受支持：{action}")
         if executor in {"ai", "hybrid"}:
