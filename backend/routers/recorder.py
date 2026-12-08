@@ -158,8 +158,9 @@ def _to_replay_steps(
                 step["text"] = args.get("text")
             if args.get("className"):
                 step["className"] = args.get("className")
-            # Coordinates from Portal are physical device pixels; browser actions
-            # retain the legacy model-image coordinate space.
+            # Preserve an explicit coordinate-space marker from the caller.
+            # New execution-flow coordinates use device_px; unmarked legacy
+            # browser actions retain their historical model-image interpretation.
             coordinate_space = args.get("coordinate_space") or args.get("coordinateSpace")
             if coordinate_space:
                 step["coordinate_space"] = coordinate_space
@@ -693,9 +694,9 @@ async def _execute_action(req: ActionRequest):
             "captured_at_ms": int(time.time() * 1000),
         },
     }
-    # Enrich element-based browser actions with the element metadata and its
-    # center point from the pre-action UI tree. Coordinates stay in the
-    # screenshot/model-image space used by this recorder surface.
+    # Enrich element-based browser actions with metadata and their center point.
+    # UI-tree centers are reported in native device pixels; explicit coordinate
+    # markers on raw pointer actions are preserved as supplied.
     if action == "tap_element":
         target_element = next(
             (element for element in pre_elements if element.get("index") == args.get("index")),
