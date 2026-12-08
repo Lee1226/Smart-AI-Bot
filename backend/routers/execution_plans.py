@@ -76,7 +76,7 @@ class ExecutionPlanOut(BaseModel):
 def _validate_tap_step(step: Dict[str, Any], index: int) -> None:
     """Reject deterministic taps whose selected mode has no usable target."""
     action = str(step.get("action") or "").strip().lower()
-    if action not in {"tap", "tap_element"} or step.get("executor") not in {"deterministic", "system"}:
+    if action not in {"tap", "tap_element"} or step.get("executor") not in {"deterministic", "hybrid", "system"}:
         return
 
     args = step.get("args") if isinstance(step.get("args"), dict) else {}
