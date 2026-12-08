@@ -134,6 +134,36 @@ async def test_replay_step_uses_text_after_ambiguous_resource_id():
 
 
 
+def test_tap_step_validation_requires_locator_for_element_first():
+    from fastapi import HTTPException
+    from routers.execution_plans import _validate_tap_step
+
+    with pytest.raises(HTTPException) as exc:
+        _validate_tap_step({
+            "action": "tap", "executor": "deterministic",
+            "force_coordinate": False, "locator": {}, "fallback": {},
+        }, 1)
+    assert exc.value.status_code == 422
+    assert "控件定位条件" in exc.value.detail
+
+
+def test_tap_step_validation_accepts_coordinate_first_and_requires_valid_xy():
+    from fastapi import HTTPException
+    from routers.execution_plans import _validate_tap_step
+
+    _validate_tap_step({
+        "action": "tap", "executor": "deterministic",
+        "force_coordinate": True, "fallback": {"coordinates": {"x": 10, "y": 20}},
+    }, 0)
+    with pytest.raises(HTTPException) as exc:
+        _validate_tap_step({
+            "action": "tap", "executor": "deterministic",
+            "force_coordinate": True, "fallback": {"coordinates": {"x": 10}},
+        }, 0)
+    assert exc.value.status_code == 422
+    assert "X/Y" in exc.value.detail
+
+
 def test_build_replay_step_normalizes_legacy_tap_element_with_locator():
     replay = build_replay_step({
         "action": "tap_element",
