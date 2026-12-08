@@ -170,6 +170,7 @@ async def _execute_ai(
     expected = str(intent.get("expected_result") or "").strip()
     if not description or not expected or intent.get("status") != "confirmed":
         raise ValueError("AI 执行步骤必须先填写并确认操作意图和预期结果")
+    action = str(step.get("action") or "").strip().lower()
     locator = step.get("locator") if isinstance(step.get("locator"), dict) else {}
     fallback = step.get("fallback") if isinstance(step.get("fallback"), dict) else {}
     args = step.get("args") if isinstance(step.get("args"), dict) else {}
