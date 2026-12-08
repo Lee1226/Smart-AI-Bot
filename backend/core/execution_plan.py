@@ -131,7 +131,6 @@ def legacy_replay_to_plan(replay_steps: str) -> Tuple[List[Dict[str, Any]], List
             "execution_channel": "system_api" if executor == "system" else ("ui_automation" if executor in {"deterministic", "hybrid"} else "ai_agent"),
             "locator": locator,
             "fallback": fallback,
-            "force_coordinate": action == "long_press" and not locator and bool(fallback),
             "precondition": None,
             "wait_condition": None,
             "timing": {"inter_action_gap_ms": delay_ms} if delay_ms else {},
@@ -148,6 +147,8 @@ def legacy_replay_to_plan(replay_steps: str) -> Tuple[List[Dict[str, Any]], List
             "import_status": import_status,
             "warnings": step_warnings,
         }
+        if action == "long_press" and not locator and fallback:
+            step["force_coordinate"] = True
         if action == "tap_element":
             step_warnings.append(f"步骤 {index + 1}: 原始 element index 不具备跨页面稳定性")
             step["import_status"] = "needs_locator"
