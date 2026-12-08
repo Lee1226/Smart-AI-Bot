@@ -70,7 +70,7 @@ def build_replay_step(step: Dict[str, Any]) -> Dict[str, Any]:
             raw["kind"] = "tap"
     if action == "swipe":
         for key in ("x1", "y1", "x2", "y2", "duration_ms"):
-            if key in coords and key not in raw:
+            if key in coords and raw.get(key) is None:
                 raw[key] = coords[key]
         # Swipe coordinates are action arguments; keep their coordinate-space
         # marker with args too. Fallback metadata is only for legacy steps
