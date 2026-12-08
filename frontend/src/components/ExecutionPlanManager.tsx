@@ -20,7 +20,7 @@ const STATUS_STYLE: Record<string, string> = {
 
 const ACTIONS = [
   { value: 'tap', label: '点击控件' },
-  { value: 'long_press', label: '长按控件' },
+  { value: 'long_press', label: '长按屏幕位置' },
   { value: 'input_text', label: '输入文本' },
   { value: 'swipe', label: '滑动屏幕' },
   { value: 'scroll', label: '滚动页面' },
@@ -61,6 +61,13 @@ function hasTapLocator(step: ExecutionPlanStep): boolean {
 function hasValidLongPressDuration(step: ExecutionPlanStep): boolean {
   const duration = Number(step.args?.duration_ms ?? 1000)
   return Number.isInteger(duration) && duration >= 500 && duration <= 10000
+}
+
+function hasValidLongPressCoordinates(step: ExecutionPlanStep): boolean {
+  return ['x', 'y'].every(key => {
+    const value = step.args?.[key]
+    return value !== undefined && value !== null && value !== '' && Number.isFinite(Number(value))
+  }) && step.args?.coordinate_space === 'device_px'
 }
 
 function hasValidSwipeCoordinates(step: ExecutionPlanStep): boolean {
@@ -187,6 +194,11 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       if (['tap', 'tap_element'].includes(normalized.action) && !hasTapLocator(normalized) && hasValidTapCoordinates(normalized)) {
         normalized.force_coordinate = true
       }
+      if (normalized.action === 'long_press') {
+        normalized.locator = {}
+        normalized.fallback = null
+        normalized.force_coordinate = undefined
+      }
       return normalized
     }))
     setEditError('')
@@ -212,6 +224,13 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
   }
   const patchCoordinate = (index: number, key: string, value: string) => {
     const step = draftSteps[index]
+    if (step.action === 'long_press') {
+      patchStep(index, {
+        args: { ...(step.args || {}), [key]: value === '' ? '' : Number(value), coordinate_space: 'device_px' },
+        fallback: null,
+      })
+      return
+    }
     const fallback = (step.fallback || { type: 'coordinate', coordinates: {} }) as Record<string, unknown>
     const coordinates = { ...((fallback.coordinates as Record<string, unknown>) || {}), [key]: value === '' ? '' : Number(value) }
     // New and edited coordinates in execution flows always use native device pixels.
@@ -422,8 +441,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
-      (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element', 'long_press'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
-      (step.action === 'long_press' && (step.executor !== 'deterministic' || !hasValidLongPressDuration(step))) ||
+      (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
+      (step.action === 'long_press' && (step.executor !== 'deterministic' || !hasValidLongPressCoordinates(step) || !hasValidLongPressDuration(step))) ||
       (['ai', 'hybrid'].includes(step.executor) && (step.intent?.status !== 'confirmed' || !step.intent?.description?.trim() || !step.intent?.expected_result?.trim())) ||
       (step.action === 'swipe' && (!hasValidSwipeCoordinates(step) || step.args?.coordinate_space !== 'device_px')) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
@@ -436,13 +455,9 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         : step.action === 'long_press'
           ? (step.executor !== 'deterministic'
             ? '第 ' + (invalid + 1) + ' 步的长按仅支持 UI 确定性自动执行。'
-            : !hasValidLongPressDuration(step)
-              ? '第 ' + (invalid + 1) + ' 步的长按时长必须为 500–10000 毫秒的整数。'
-              : step.force_coordinate
-                ? '第 ' + (invalid + 1) + ' 步选择了坐标优先，但没有有效的 X/Y 坐标。'
-                : !hasTapLocator(step)
-                  ? '第 ' + (invalid + 1) + ' 步选择了控件优先，但没有填写控件定位条件。'
-                  : '第 ' + (invalid + 1) + ' 步的坐标兜底必须同时填写有效的 X/Y。')
+            : !hasValidLongPressCoordinates(step)
+              ? '第 ' + (invalid + 1) + ' 步的长按必须填写设备物理像素 X/Y 坐标。'
+              : '第 ' + (invalid + 1) + ' 步的长按时长必须为 500–10000 毫秒的整数。')
         : step.action === 'swipe'
           ? '第 ' + (invalid + 1) + ' 步必须填写有效的起点和终点坐标，并使用设备物理像素。'
           : ['tap', 'tap_element'].includes(step.action)
@@ -471,8 +486,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
-      (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element', 'long_press'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
-      (step.action === 'long_press' && (step.executor !== 'deterministic' || !hasValidLongPressDuration(step))) ||
+      (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
+      (step.action === 'long_press' && (step.executor !== 'deterministic' || !hasValidLongPressCoordinates(step) || !hasValidLongPressDuration(step))) ||
       (step.action === 'swipe' && (!hasValidSwipeCoordinates(step) || step.args?.coordinate_space !== 'device_px')) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
     )
@@ -483,13 +498,9 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         : invalidStep.action === 'long_press'
           ? (invalidStep.executor !== 'deterministic'
             ? `第 ${invalid + 1} 步的长按仅支持 UI 确定性自动执行。`
-            : !hasValidLongPressDuration(invalidStep)
-              ? `第 ${invalid + 1} 步的长按时长必须为 500–10000 毫秒的整数。`
-              : invalidStep.force_coordinate
-                ? `第 ${invalid + 1} 步选择了坐标优先，但没有有效的 X/Y 坐标。`
-                : !hasTapLocator(invalidStep)
-                  ? `第 ${invalid + 1} 步选择了控件优先，但没有填写控件定位条件。`
-                  : `第 ${invalid + 1} 步的坐标兜底必须同时填写有效的 X/Y。`)
+            : !hasValidLongPressCoordinates(invalidStep)
+              ? `第 ${invalid + 1} 步的长按必须填写设备物理像素 X/Y 坐标。`
+              : `第 ${invalid + 1} 步的长按时长必须为 500–10000 毫秒的整数。`)
         : invalidStep.action === 'swipe'
           ? `第 ${invalid + 1} 步是坐标滑动，必须填写有效的起点 X/Y、终点 X/Y，并使用设备物理像素。`
           : ['tap', 'tap_element'].includes(invalidStep.action)
@@ -777,7 +788,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
 
                     <div>
                       <label className={labelClass}>{t('操作类型', 'Action')}</label>
-                      <select className={fieldClass} value={step.action} onChange={e => { const action = e.target.value; patchStep(index, { action, ...(action === 'long_press' ? { executor: 'deterministic' as const, args: { ...(step.args || {}), duration_ms: step.args?.duration_ms ?? 1000 } } : ['start_app', 'global_action', 'press_key', 'audio_play'].includes(action) ? { executor: 'system' } : step.executor === 'system' ? { executor: 'deterministic' } : {}) }) }}>
+                      <select className={fieldClass} value={step.action} onChange={e => { const action = e.target.value; patchStep(index, { action, ...(action === 'long_press' ? { executor: 'deterministic' as const, args: { ...(step.args || {}), duration_ms: step.args?.duration_ms ?? 1000, coordinate_space: 'device_px' }, locator: {}, fallback: null, force_coordinate: undefined } : ['start_app', 'global_action', 'press_key', 'audio_play'].includes(action) ? { executor: 'system' } : step.executor === 'system' ? { executor: 'deterministic' } : {}) }) }}>
                         {ACTIONS.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}
                         {step.action === 'tap_element' && <option value="tap_element">兼容旧步骤（点击页面元素）</option>}
                       </select>
