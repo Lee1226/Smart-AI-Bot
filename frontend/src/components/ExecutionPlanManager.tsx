@@ -137,6 +137,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
 
   const beginEdit = () => {
     if (!selectedPlan) return
+    setTargetStepIndex(0)
     setDraftPreActions(Array.isArray(selectedPlan.metadata?.pre_actions) ? selectedPlan.metadata.pre_actions as LifecycleAction[] : [])
     setDraftPostActions(Array.isArray(selectedPlan.metadata?.post_actions) ? selectedPlan.metadata.post_actions as LifecycleAction[] : [])
     setDraftExpected(String(selectedPlan.metadata?.expected || ''))
@@ -197,6 +198,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       const target = index + delta
       if (target < 0 || target >= next.length) return current
       ;[next[index], next[target]] = [next[target], next[index]]
+      setTargetStepIndex(current => current === index ? target : current === target ? index : current)
       return next.map((step, i) => ({ ...step, sequence: i + 1 }))
     })
   }
@@ -213,6 +215,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
   }
   const removeStep = (index: number) => {
     setDraftSteps(current => current.filter((_, i) => i !== index).map((step, i) => ({ ...step, sequence: i + 1 })))
+    setTargetStepIndex(current => Math.max(0, current > index ? current - 1 : current === index ? Math.min(index, draftSteps.length - 2) : current))
   }
   const executeDeviceStep = async (step: ExecutionPlanStep, index: number) => {
     if (!device || device.platform !== 'android' || device.connection_type !== 'adb_usb') {
@@ -422,22 +425,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
           </>
         )}
 
-        <section className="rounded-2xl border border-slate-200/80 bg-slate-50/40 p-4">
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-gray-700">单步执行日志</h3>
-            <button type="button" onClick={() => setExecutionLogs([])} className="text-[11px] text-gray-400 hover:text-gray-700">清空</button>
-          </div>
-          {executionLogs.length === 0 ? <p className="py-3 text-center text-[11px] text-gray-400">尚无执行记录。点击步骤右侧“单步执行”后，这里会显示设备实际返回结果。</p> : (
-            <div className="max-h-40 space-y-1.5 overflow-auto">
-              {executionLogs.map(log => <div key={log.id} className="flex items-start gap-2 text-[11px]">
-                <span className="shrink-0 text-gray-400">{log.time}</span>
-                <span className="shrink-0 text-gray-500">第 {log.step} 步</span>
-                <span className={log.status === 'success' ? 'text-green-700' : 'text-red-700'}>{log.status === 'success' ? '成功' : '失败'}</span>
-                <span className="min-w-0 break-all text-gray-600">{log.message}</span>
-              </div>)}
-            </div>
-          )}
-        </section>
+
 
         {selectedPlan && !editing && (
           <div className="space-y-3">
@@ -539,7 +527,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                               setDraftSteps(current => [...current.slice(0, index + 1), copied, ...current.slice(index + 1)].map((item, i) => ({ ...item, sequence: i + 1 })))
                               setTargetStepIndex(index + 1)
                             }} className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-100">复制</button>
-                            <button type="button" title="删除步骤" onClick={() => { removeStep(index); setTargetStepIndex(Math.max(0, Math.min(targetStepIndex, draftSteps.length - 2))) }} className="rounded px-2 py-1 text-[11px] text-red-600 hover:bg-red-50">删除</button>
+                            <button type="button" title="删除步骤" onClick={() => removeStep(index)} className="rounded px-2 py-1 text-[11px] text-red-600 hover:bg-red-50">删除</button>
                           </div>
                         </div>
                       )
@@ -785,6 +773,23 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
             </div>
           </div>
         )}
+
+        <section className="rounded-2xl border border-slate-200/80 bg-slate-50/40 p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-xs font-semibold text-gray-700">单步执行日志</h3>
+            <button type="button" onClick={() => setExecutionLogs([])} className="text-[11px] text-gray-400 hover:text-gray-700">清空</button>
+          </div>
+          {executionLogs.length === 0 ? <p className="py-3 text-center text-[11px] text-gray-400">尚无执行记录。点击步骤右侧“单步执行”后，这里会显示设备实际返回结果。</p> : (
+            <div className="max-h-40 space-y-1.5 overflow-auto">
+              {executionLogs.map(log => <div key={log.id} className="flex items-start gap-2 text-[11px]">
+                <span className="shrink-0 text-gray-400">{log.time}</span>
+                <span className="shrink-0 text-gray-500">第 {log.step} 步</span>
+                <span className={log.status === 'success' ? 'text-green-700' : 'text-red-700'}>{log.status === 'success' ? '成功' : '失败'}</span>
+                <span className="min-w-0 break-all text-gray-600">{log.message}</span>
+              </div>)}
+            </div>
+          )}
+        </section>
 
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs leading-5 text-gray-500">
           <strong className="text-gray-700">{t('说明：', 'Note: ')}</strong>{t('操作意图会随执行流程保存；AI / 混合步骤必须先确认操作意图和预期结果。运行时按步骤分发确定性、AI、混合或系统执行器。', 'Step intent is saved with the execution flow. AI / hybrid steps require a confirmed intent and expected result. The runner dispatches each step to the selected executor.')}
