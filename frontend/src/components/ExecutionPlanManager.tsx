@@ -308,7 +308,6 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         if (step.force_coordinate && !hasValidTapCoordinates(step)) throw new Error('坐标优先模式必须填写有效的 X/Y 坐标。')
         if (!step.force_coordinate && !hasTapLocator(step)) throw new Error('控件优先模式必须填写 Resource ID、控件文本或控件描述。')
         if (!step.force_coordinate && hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step)) throw new Error('坐标兜底必须同时填写有效的 X/Y 坐标。')
-        if (action === 'long_press' && (!Number.isFinite(Number(args.duration_ms ?? 1000)) || Number(args.duration_ms ?? 1000) < 500 || Number(args.duration_ms ?? 1000) > 10000)) throw new Error('长按时长必须在 500–10000 毫秒之间。')
       }
       if (action === 'long_press') {
         if (!hasValidLongPressCoordinates(step)) throw new Error('长按必须填写有效的设备物理像素 X/Y 坐标。')
@@ -336,15 +335,14 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         const x = coordinates.x !== undefined && coordinates.x !== null && coordinates.x !== '' ? coordinates.x : args.x
         const y = coordinates.y !== undefined && coordinates.y !== null && coordinates.y !== '' ? coordinates.y : args.y
         if (x === undefined || y === undefined || x === null || y === null || x === '' || y === '') {
-          throw new Error(action === 'long_press' ? '已启用长按坐标优先，但该步骤没有有效的 X/Y 坐标。' : '已启用强制坐标点击，但该步骤没有有效的 X/Y 坐标。')
+          throw new Error('已启用强制坐标点击，但该步骤没有有效的 X/Y 坐标。')
         }
         const coordinateSpace = (step.fallback?.coordinate_space || args.coordinate_space) === 'device_px' ? 'device_px' : 'model_image_px'
-        const gestureAction = action === 'long_press' ? 'long_press' : 'tap'
         const { data } = await api.post('/recorder/gesture', {
-          device_id: device.id, action: gestureAction,
-          args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace, ...(action === 'long_press' ? { duration_ms: Number(args.duration_ms ?? 1000) } : {}) },
+          device_id: device.id, action: 'tap',
+          args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace },
         })
-        addLog('success', data.description || (action === 'long_press' ? `已长按坐标 (${x}, ${y})` : `已直接点击坐标 (${x}, ${y})`))
+        addLog('success', data.description || `已直接点击坐标 (${x}, ${y})`)
         return
       }
       if (action === 'tap' || action === 'tap_element' || action === 'input_text') {
@@ -807,7 +805,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                       <>
                         {step.executor !== 'ai' ? (
                         <div className="md:col-span-2 space-y-3">
-                          <label className={labelClass}>{step.action === 'long_press' ? t('长按执行方式', 'Long-press execution mode') : t('点击执行方式', 'Tap execution mode')}</label>
+                          <label className={labelClass}>{t('点击执行方式', 'Tap execution mode')}</label>
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             <button type="button" onClick={() => patchStep(index, { force_coordinate: false })} className={`rounded-xl border p-3 text-left transition ${!step.force_coordinate ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-500/10' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
                               <span className="flex items-center gap-2 text-xs font-semibold text-slate-800"><span className={`flex h-4 w-4 items-center justify-center rounded-full border ${!step.force_coordinate ? 'border-blue-600' : 'border-slate-300'}`}>{!step.force_coordinate && <span className="h-2 w-2 rounded-full bg-blue-600" />}</span>{t('控件优先（推荐）', 'Element first (recommended)')}</span>
@@ -815,7 +813,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                             </button>
                             <button type="button" onClick={() => patchStep(index, { force_coordinate: true })} className={`rounded-xl border p-3 text-left transition ${step.force_coordinate ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-500/10' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
                               <span className="flex items-center gap-2 text-xs font-semibold text-slate-800"><span className={`flex h-4 w-4 items-center justify-center rounded-full border ${step.force_coordinate ? 'border-blue-600' : 'border-slate-300'}`}>{step.force_coordinate && <span className="h-2 w-2 rounded-full bg-blue-600" />}</span>{t('坐标优先', 'Coordinate first')}</span>
-                              <span className="mt-1 block pl-6 text-[11px] leading-5 text-slate-500">{step.action === 'long_press' ? t('跳过控件识别，直接在指定坐标按住。', 'Skip element lookup and hold at the specified coordinates.') : t('跳过控件识别，直接点击指定坐标。', 'Skip element lookup and tap the specified coordinates.')}</span>
+                              <span className="mt-1 block pl-6 text-[11px] leading-5 text-slate-500">{t('跳过控件识别，直接点击指定坐标。', 'Skip element lookup and tap the specified coordinates.')}</span>
                             </button>
                           </div>
                         </div>
@@ -840,15 +838,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                             </div>
                           </div>
                         )}
-                        {step.action === 'long_press' && (
-                          <div className="md:col-span-2">
-                            <label className={labelClass}>{t('长按时长（毫秒）', 'Long-press duration (ms)')}</label>
-                            <input type="number" min="500" max="10000" step="100" className={fieldClass} value={asNumber(step.args?.duration_ms ?? 1000)} onChange={e => patchArgs(index, 'duration_ms', Number(e.target.value) || 0)} />
-                            <p className="mt-1 text-[11px] text-slate-500">{t('建议使用 1000 ms；系统通常需要约 500 ms 才会识别为长按。', '1000 ms is recommended; Android typically needs about 500 ms to recognize a long press.')}</p>
-                          </div>
-                        )}
                         <div className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                          <div className="text-xs font-semibold text-slate-700">{step.executor === 'ai' ? t('参考坐标（可选）', 'Reference coordinates (optional)') : step.force_coordinate ? (step.action === 'long_press' ? t('直接长按坐标', 'Long-press coordinates directly') : t('直接点击坐标', 'Tap coordinates directly')) : t('坐标兜底（可选）', 'Coordinate fallback (optional)')}</div>
+                          <div className="text-xs font-semibold text-slate-700">{step.executor === 'ai' ? t('参考坐标（可选）', 'Reference coordinates (optional)') : step.force_coordinate ? t('直接点击坐标', 'Tap coordinates directly') : t('坐标兜底（可选）', 'Coordinate fallback (optional)')}</div>
                           <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div>
                               <label className={labelClass}>X</label>
