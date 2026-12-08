@@ -50,22 +50,22 @@ async def execute_manual_device_control(
     coordinate_space='device_px' means recorder coordinates are already native
     device pixels and must not be scaled a second time.
     """
-    if action in ("tap", "swipe"):
+    if action in ("tap", "long_press", "swipe"):
         if coordinate_space == "model_image_px":
-            if action == "tap":
+            if action in {"tap", "long_press"}:
                 if x is None or y is None:
                     raise ValueError("触控坐标缺失")
+                if action == "long_press":
+                    return await transport.long_press(x, y, duration_ms)
                 return await transport.tap(x, y)
-            else:
-                if any(value is None for value in (x, y, x2, y2)):
-                    raise ValueError("触控坐标缺失")
-                return await transport.swipe(x, y, x2, y2, duration_ms)
-            return
+            if any(value is None for value in (x, y, x2, y2)):
+                raise ValueError("触控坐标缺失")
+            return await transport.swipe(x, y, x2, y2, duration_ms)
 
-        required = (x, y) if action == "tap" else (x, y, x2, y2)
+        required = (x, y) if action in {"tap", "long_press"} else (x, y, x2, y2)
         if any(value is None for value in required):
             raise ValueError("触控坐标缺失")
-        points = [(x, y)] if action == "tap" else [(x, y), (x2, y2)]
+        points = [(x, y)] if action in {"tap", "long_press"} else [(x, y), (x2, y2)]
 
         if coordinate_space != "device_px":
             cached = _screen_dimensions_cache.get(device_id)
@@ -118,9 +118,10 @@ async def execute_manual_device_control(
 
         if action == "tap":
             return await transport.tap_absolute(*points[0])
-        else:
-            bounded_duration = max(80, min(duration_ms, 2000)) if coordinate_space != "device_px" else duration_ms
-            return await transport.swipe_absolute(*points[0], *points[1], bounded_duration)
+        if action == "long_press":
+            return await transport.long_press_absolute(*points[0], duration_ms)
+        bounded_duration = max(80, min(duration_ms, 2000)) if coordinate_space != "device_px" else duration_ms
+        return await transport.swipe_absolute(*points[0], *points[1], bounded_duration)
         return
 
     key = {"back": "back", "home": "home", "recent": "recent", "power": "power"}.get(action)
