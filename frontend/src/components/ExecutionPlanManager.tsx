@@ -26,7 +26,6 @@ const ACTIONS = [
   { value: 'start_app', label: '系统启动应用' },
   { value: 'press_key', label: '按下按键' },
   { value: 'global_action', label: '系统操作' },
-  { value: 'tap_element', label: '点击页面元素（旧格式）' },
   { value: 'audio_play', label: '播放音频语料' },
 ]
 
@@ -558,7 +557,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                   <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600">{i + 1}</span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-gray-800">{ACTIONS.find(a => a.value === step.action)?.label || step.action}</span>
+                      <span className="text-sm font-medium text-gray-800">{ACTIONS.find(a => a.value === step.action)?.label || (step.action === 'tap_element' ? '点击控件（兼容旧步骤）' : step.action)}</span>
                       <span className={`rounded px-1.5 py-0.5 text-[10px] ${step.executor === 'system' ? 'bg-sky-50 text-sky-700' : step.executor === 'deterministic' ? 'bg-green-50 text-green-700' : step.executor === 'hybrid' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-700'}`}>{step.executor === 'system' ? t('系统 API', 'System API') : step.executor === 'deterministic' ? t('UI 自动化', 'UI automation') : step.executor === 'hybrid' ? t('混合执行', 'Hybrid') : 'AI'}</span>
                       {typeof step.import_status === 'string' && step.import_status !== 'ready' && <span className="text-[10px] text-amber-600">{step.import_status === 'needs_locator' ? t('需要补充定位', 'Locator needed') : t('待检查', 'Review')}</span>}
                     </div>
@@ -597,6 +596,16 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                   <button type="button" onClick={addStep} className="rounded-md px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50">＋ 添加</button>
                 </div>
                 <div className="space-y-3 p-3">
+                  <details className="group rounded-lg border border-blue-100 bg-blue-50/40" open={Boolean(draftExpected.trim())}>
+                    <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-slate-700">
+                      <span>流程最终预期结果 <span className="font-normal text-slate-500">（流程级）</span></span>
+                      <span className="text-slate-400 group-open:rotate-180">⌄</span>
+                    </summary>
+                    <div className="border-t border-blue-100 bg-white px-3 py-3">
+                      <textarea rows={3} className={fieldClass} value={draftExpected} onChange={e => setDraftExpected(e.target.value)} placeholder="描述全部步骤执行完成后，设备最终应达到的状态或呈现的结果" />
+                      <p className="mt-1 text-[11px] text-slate-500">运行结束后由最终验证器统一判断，不属于当前步骤的操作意图。</p>
+                    </div>
+                  </details>
                   <details className="group rounded-lg border border-slate-200 bg-slate-50/70" open={draftPreActions.length > 0}>
                     <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-slate-700">
                       <span>执行前处理 <span className="font-normal text-slate-400">（{draftPreActions.filter(action => action.enabled !== false).length} 个启用）</span></span>
@@ -696,11 +705,6 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                   </div>
                 </div>
                 <div className="space-y-3 p-4">
-                  <div className="rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3">
-                    <label className={labelClass}>流程级最终预期结果</label>
-                    <textarea rows={2} className={fieldClass} value={draftExpected} onChange={e => setDraftExpected(e.target.value)} placeholder="描述全部步骤执行完成后，设备最终应达到的状态或呈现的结果" />
-                    <p className="mt-1 text-[11px] text-slate-500">运行结束后由最终验证器统一判断。</p>
-                  </div>
                   {draftSteps.length > 0 ? (
                                 draftSteps.map((step, index) => { if (index !== targetStepIndex) return null;
               const fallback = (step.fallback || {}) as Record<string, unknown>
@@ -721,7 +725,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                   <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-4 py-3">
                     <div className="flex items-center gap-2">
                       <button type="button" onClick={() => setTargetStepIndex(index)} title="将真机控件绑定到此步骤" className={targetStepIndex === index ? "flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-xs font-semibold text-white" : "flex h-6 w-6 items-center justify-center rounded-full bg-blue-100 text-xs font-semibold text-blue-700"}>{index + 1}</button>
-                      <span className="text-xs font-semibold text-gray-700">{ACTIONS.find(a => a.value === step.action)?.label || step.action}</span>
+                      <span className="text-xs font-semibold text-gray-700">{ACTIONS.find(a => a.value === step.action)?.label || (step.action === 'tap_element' ? '点击控件（兼容旧步骤）' : step.action)}</span>
                     </div>
                     <div className="flex items-center gap-1">
                       <button type="button" title={step.action === 'audio_play' ? '请运行整份计划执行' : step.executor === 'ai' || step.executor === 'hybrid' ? 'AI / 混合计划执行器尚未接入' : '在真机上执行当前步骤'} disabled={!device || executingStep !== null || step.executor === 'ai' || step.executor === 'hybrid' || step.action === 'audio_play'} onClick={() => void executeDeviceStep(step, index)} className="rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] text-blue-700 disabled:opacity-40">{step.action === 'audio_play' || step.executor === 'ai' || step.executor === 'hybrid' ? '请运行整份计划' : executingStep === index ? '执行中…' : '单步执行'}</button>
@@ -731,22 +735,14 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                     </div>
                   </div>
                   <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
-                    <div className={`md:col-span-2 space-y-3 rounded-xl border border-blue-100 bg-blue-50/50 p-4`}>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div><div className="text-xs font-semibold text-gray-800">{t('操作意图', 'Operation intent')}</div><p className="mt-0.5 text-[11px] text-gray-500">{t('描述这一步要完成什么。录制坐标和控件属性不能代替操作目的。', 'Describe what this step should accomplish. Coordinates and element attributes are not a substitute for intent.')}</p></div>
-                        <span className={step.intent?.status === 'confirmed' ? 'rounded-full bg-green-100 px-2 py-1 text-[10px] text-green-700' : 'rounded-full bg-amber-100 px-2 py-1 text-[10px] text-amber-700'}>{step.intent?.status === 'confirmed' ? t('已确认', 'Confirmed') : t('待确认', 'Needs confirmation')}</span>
-                      </div>
-                      <div><label className={labelClass}>{t('这一步要做什么', 'What should this step do?')}</label><textarea rows={2} className={fieldClass} value={String(step.intent?.description || '')} onChange={e => patchIntent(index, { description: e.target.value })} placeholder={t('例如：点击搜索入口，进入应用搜索页面', 'e.g. Open the app search page by selecting its search entry')} /></div>
-                      <div><label className={labelClass}>{t('预期结果', 'Expected result')}</label><textarea rows={2} className={fieldClass} value={String(step.intent?.expected_result || '')} onChange={e => patchIntent(index, { expected_result: e.target.value })} placeholder={t('例如：搜索页面显示，搜索输入框可见', 'e.g. Search page opens and the search field is visible')} /></div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[10px] text-gray-500">{t('来源', 'Source')}: {String(step.intent?.source || 'legacy_import')}</span>
-                        <label className="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" checked={step.intent?.status === 'confirmed'} disabled={!String(step.intent?.description || '').trim() || !String(step.intent?.expected_result || '').trim()} onChange={e => patchIntent(index, { status: e.target.checked ? 'confirmed' : 'needs_confirmation' })} />{t('我已确认操作意图和预期结果', 'I confirm this intent and expected result')}</label>
-                      </div>
-                    </div>
+                    
+
+
                     <div>
                       <label className={labelClass}>{t('操作类型', 'Action')}</label>
                       <select className={fieldClass} value={step.action} onChange={e => { const action = e.target.value; patchStep(index, { action, ...( ['start_app', 'global_action', 'press_key', 'audio_play'].includes(action) ? { executor: 'system' } : step.executor === 'system' ? { executor: 'deterministic' } : {}) }) }}>
                         {ACTIONS.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}
+                        {step.action === 'tap_element' && <option value="tap_element">兼容旧步骤（点击页面元素）</option>}
                       </select>
                     </div>
                     <div>
@@ -758,7 +754,6 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                         <option value="ai">{t('AI 执行', 'AI execution')}</option>
                       </select>
                     </div>
-
                     {(step.action === 'tap' || step.action === 'tap_element') && (
                       <>
                         {step.executor !== 'ai' ? (
@@ -906,20 +901,43 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                         </select>
                       </div>
                     )}
-                    <div>
-                      <label className={labelClass}>{t('操作后等待（毫秒）', 'Wait after action (ms)')}</label>
-                      <input type="number" min="0" className={fieldClass} value={asNumber(waitMs)} onChange={e => patchWait(index, e.target.value)} placeholder="不额外等待" />
+                    <details className="md:col-span-2 rounded-xl border border-blue-100 bg-blue-50/40 p-3" open={['ai', 'hybrid'].includes(step.executor) || Boolean(step.intent?.description?.trim() || step.intent?.expected_result?.trim())}>
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-semibold text-slate-800">
+                        <span>AI 操作意图与业务说明 <span className="ml-1 font-normal text-slate-500">{['ai', 'hybrid'].includes(step.executor) ? '（AI / 混合执行必填）' : '（选填）'}</span></span>
+                        <span className={step.intent?.status === 'confirmed' ? 'rounded-full bg-green-100 px-2 py-1 text-[10px] text-green-700' : 'rounded-full bg-amber-100 px-2 py-1 text-[10px] text-amber-700'}>{step.intent?.status === 'confirmed' ? t('已确认', 'Confirmed') : t('待确认', 'Needs confirmation')}</span>
+                      </summary>
+                      <div className="mt-3 space-y-3">
+                        <div><label className={labelClass}>{t('这一步要做什么', 'What should this step do?')}</label><textarea rows={2} className={fieldClass} value={String(step.intent?.description || '')} onChange={e => patchIntent(index, { description: e.target.value })} placeholder={t('例如：点击搜索入口，进入应用搜索页面', 'e.g. Open the app search page by selecting its search entry')} /></div>
+                        <div><label className={labelClass}>{t('业务预期结果', 'Business expected result')}</label><textarea rows={2} className={fieldClass} value={String(step.intent?.expected_result || '')} onChange={e => patchIntent(index, { expected_result: e.target.value })} placeholder={t('例如：搜索页面显示，搜索输入框可见', 'e.g. Search page opens and the search field is visible')} /></div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[10px] text-gray-500">{t('来源', 'Source')}: {String(step.intent?.source || 'legacy_import')}</span>
+                          <label className="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" checked={step.intent?.status === 'confirmed'} disabled={!String(step.intent?.description || '').trim() || !String(step.intent?.expected_result || '').trim()} onChange={e => patchIntent(index, { status: e.target.checked ? 'confirmed' : 'needs_confirmation' })} />{t('我已确认操作意图和预期结果', 'I confirm this intent and expected result')}</label>
+                        </div>
+                      </div>
+                    </details>
+                    <div className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                      <div className="mb-2 text-xs font-semibold text-slate-800">执行设置</div>
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                        <div>
+                          <label className={labelClass}>{t('操作后等待（毫秒）', 'Wait after action (ms)')}</label>
+                          <input type="number" min="0" className={fieldClass} value={asNumber(waitMs)} onChange={e => patchWait(index, e.target.value)} placeholder="不额外等待" />
+                        </div>
+                        <details className="rounded-lg border border-slate-200 bg-white p-2">
+                          <summary className="cursor-pointer text-xs font-semibold text-slate-700">失败处理策略</summary>
+                          <div className="mt-2">
+                            <label className={labelClass}>{t('失败时处理', 'On failure')}</label>
+                            <select className={fieldClass} value={step.on_failure || 'fail'} onChange={e => patchStep(index, { on_failure: e.target.value })}>
+                              <option value="fail">{t('终止并报告失败', 'Stop and report failure')}</option>
+                              <option value="ai_recovery">{t('调用 AI 尝试恢复', 'Ask AI to recover')}</option>
+                              <option value="reexplore">{t('重新探索当前页面', 'Re-explore current page')}</option>
+                            </select>
+                          </div>
+                        </details>
+                      </div>
                     </div>
-                    <div>
-                      <label className={labelClass}>{t('失败时处理', 'On failure')}</label>
-                      <select className={fieldClass} value={step.on_failure || 'fail'} onChange={e => patchStep(index, { on_failure: e.target.value })}>
-                        <option value="fail">{t('终止并报告失败', 'Stop and report failure')}</option>
-                        <option value="ai_recovery">{t('调用 AI 尝试恢复', 'Ask AI to recover')}</option>
-                        <option value="reexplore">{t('重新探索当前页面', 'Re-explore current page')}</option>
-                      </select>
-                    </div>
-                    <div className="md:col-span-2">
-                      <label className={labelClass}>{t('结果验证文本（可选）', 'Expected visible text (optional)')}</label>
+                    <div className="md:col-span-2 rounded-xl border border-emerald-100 bg-emerald-50/30 p-3">
+                      <div className="mb-2 text-xs font-semibold text-slate-800">完成条件与结果验证 <span className="font-normal text-slate-500">（选填）</span></div>
+                      <label className={labelClass}>{t('页面需要出现的文本', 'Expected visible text')}</label>
                       <input className={fieldClass} value={String(step.verification?.text || '')} onChange={e => patchStep(index, { verification: e.target.value ? { ...(step.verification || {}), type: 'text_present', text: e.target.value } : null })} placeholder={t('例如：搜索结果、登录成功', 'e.g. Search results, Login successful')} />
                     </div>
                   </div>
