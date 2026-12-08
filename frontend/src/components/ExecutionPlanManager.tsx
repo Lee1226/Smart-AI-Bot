@@ -808,7 +808,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                               <input type="number" className={fieldClass} value={asNumber(coordinateY)} onChange={e => patchCoordinate(index, 'y', e.target.value)} placeholder="Y" />
                             </div>
                             <div className="sm:col-span-2">
-                              <p className="text-[11px] text-slate-500">{(fallback.coordinate_space || step.args?.coordinate_space) === 'model_image_px' ? t('这是历史截图坐标步骤，保留原执行方式；重新录入坐标后将按设备物理像素处理。', 'This legacy step retains screenshot-coordinate behavior; re-entered coordinates use native device pixels.') : t('坐标统一使用设备物理像素（px），直接对应设备原生屏幕分辨率。', 'Coordinates use native physical device pixels (px).')}</p>
+                              <p className="text-[11px] text-slate-500">{(fallback.coordinate_space || step.args?.coordinate_space) !== 'device_px' ? t('这是历史坐标步骤，保留原执行方式；重新录入坐标后将按设备物理像素处理。', 'This legacy step retains its original coordinate behavior; re-entered coordinates use native device pixels.') : t('坐标统一使用设备物理像素（px），直接对应设备原生屏幕分辨率。', 'Coordinates use native physical device pixels (px).')}</p>
                             </div>
                           </div>
                           {!step.force_coordinate && <p className="mt-2 text-[11px] text-slate-500">{t('仅当控件定位失败时使用；留空则定位失败后停止该步骤。', 'Used only if element lookup fails. If empty, the step stops when lookup fails.')}</p>}
