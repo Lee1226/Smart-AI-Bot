@@ -304,7 +304,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         if (x === undefined || y === undefined || x === null || y === null || x === '' || y === '') {
           throw new Error('已启用强制坐标点击，但该步骤没有有效的 X/Y 坐标。')
         }
-        const coordinateSpace = String(step.fallback?.coordinate_space || args.coordinate_space || 'model_image_px')
+        const coordinateSpace = (step.fallback?.coordinate_space || args.coordinate_space) === 'device_px' ? 'device_px' : 'model_image_px'
         const { data } = await api.post('/recorder/gesture', {
           device_id: device.id, action: 'tap',
           args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace },
@@ -354,7 +354,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         const x = coordinates.x !== undefined && coordinates.x !== null && coordinates.x !== '' ? coordinates.x : args.x
         const y = coordinates.y !== undefined && coordinates.y !== null && coordinates.y !== '' ? coordinates.y : args.y
         if (x !== undefined && y !== undefined && x !== null && y !== null && x !== '' && y !== '') {
-          const coordinateSpace = String(step.fallback?.coordinate_space || args.coordinate_space || 'model_image_px')
+          const coordinateSpace = (step.fallback?.coordinate_space || args.coordinate_space) === 'device_px' ? 'device_px' : 'model_image_px'
           const { data } = await api.post('/recorder/gesture', {
             device_id: device.id, action: 'tap',
             args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace },
