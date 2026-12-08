@@ -312,6 +312,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
       (step.force_coordinate && (!['tap', 'tap_element'].includes(step.action) || !hasValidTapCoordinates(step))) ||
+      (['ai', 'hybrid'].includes(step.executor) && (step.intent?.status !== 'confirmed' || !step.intent?.description?.trim() || !step.intent?.expected_result?.trim())) ||
       (step.action === 'swipe' && !hasValidSwipeCoordinates(step)) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
     )
