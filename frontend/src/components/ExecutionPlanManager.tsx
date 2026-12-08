@@ -58,6 +58,11 @@ function hasTapLocator(step: ExecutionPlanStep): boolean {
   )
 }
 
+function hasValidLongPressDuration(step: ExecutionPlanStep): boolean {
+  const duration = Number(step.args?.duration_ms ?? 1000)
+  return Number.isInteger(duration) && duration >= 500 && duration <= 10000
+}
+
 function hasValidSwipeCoordinates(step: ExecutionPlanStep): boolean {
   return ['x1', 'y1', 'x2', 'y2'].every(key => {
     const value = step.args?.[key]
@@ -417,7 +422,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
-      (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
+      (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element', 'long_press'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
+      (step.action === 'long_press' && (step.executor !== 'deterministic' || !hasValidLongPressDuration(step))) ||
       (['ai', 'hybrid'].includes(step.executor) && (step.intent?.status !== 'confirmed' || !step.intent?.description?.trim() || !step.intent?.expected_result?.trim())) ||
       (step.action === 'swipe' && (!hasValidSwipeCoordinates(step) || step.args?.coordinate_space !== 'device_px')) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
@@ -427,6 +433,16 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       setTargetStepIndex(invalid)
       setEditError(step.action === 'audio_play'
         ? '第 ' + (invalid + 1) + ' 步尚未选择有效的音频语料。'
+        : step.action === 'long_press'
+          ? (step.executor !== 'deterministic'
+            ? '第 ' + (invalid + 1) + ' 步的长按仅支持 UI 确定性自动执行。'
+            : !hasValidLongPressDuration(step)
+              ? '第 ' + (invalid + 1) + ' 步的长按时长必须为 500–10000 毫秒的整数。'
+              : step.force_coordinate
+                ? '第 ' + (invalid + 1) + ' 步选择了坐标优先，但没有有效的 X/Y 坐标。'
+                : !hasTapLocator(step)
+                  ? '第 ' + (invalid + 1) + ' 步选择了控件优先，但没有填写控件定位条件。'
+                  : '第 ' + (invalid + 1) + ' 步的坐标兜底必须同时填写有效的 X/Y。')
         : step.action === 'swipe'
           ? '第 ' + (invalid + 1) + ' 步必须填写有效的起点和终点坐标，并使用设备物理像素。'
           : ['tap', 'tap_element'].includes(step.action)
@@ -455,7 +471,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
-      (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
+      (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element', 'long_press'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
+      (step.action === 'long_press' && (step.executor !== 'deterministic' || !hasValidLongPressDuration(step))) ||
       (step.action === 'swipe' && (!hasValidSwipeCoordinates(step) || step.args?.coordinate_space !== 'device_px')) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
     )
@@ -463,6 +480,16 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       const invalidStep = draftSteps[invalid]
       setEditError(invalidStep.action === 'audio_play'
         ? `第 ${invalid + 1} 步尚未选择有效的音频语料。`
+        : invalidStep.action === 'long_press'
+          ? (invalidStep.executor !== 'deterministic'
+            ? `第 ${invalid + 1} 步的长按仅支持 UI 确定性自动执行。`
+            : !hasValidLongPressDuration(invalidStep)
+              ? `第 ${invalid + 1} 步的长按时长必须为 500–10000 毫秒的整数。`
+              : invalidStep.force_coordinate
+                ? `第 ${invalid + 1} 步选择了坐标优先，但没有有效的 X/Y 坐标。`
+                : !hasTapLocator(invalidStep)
+                  ? `第 ${invalid + 1} 步选择了控件优先，但没有填写控件定位条件。`
+                  : `第 ${invalid + 1} 步的坐标兜底必须同时填写有效的 X/Y。`)
         : invalidStep.action === 'swipe'
           ? `第 ${invalid + 1} 步是坐标滑动，必须填写有效的起点 X/Y、终点 X/Y，并使用设备物理像素。`
           : ['tap', 'tap_element'].includes(invalidStep.action)
