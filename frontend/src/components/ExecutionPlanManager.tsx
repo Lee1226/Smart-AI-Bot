@@ -776,14 +776,14 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
 
         <section className="rounded-2xl border border-slate-200/80 bg-slate-50/40 p-4">
           <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-gray-700">单步执行日志</h3>
+            <h3 className="text-xs font-semibold text-gray-700">调试与执行结果</h3>
             <button type="button" onClick={() => setExecutionLogs([])} className="text-[11px] text-gray-400 hover:text-gray-700">清空</button>
           </div>
           {executionLogs.length === 0 ? <p className="py-3 text-center text-[11px] text-gray-400">尚无执行记录。点击步骤右侧“单步执行”后，这里会显示设备实际返回结果。</p> : (
             <div className="max-h-40 space-y-1.5 overflow-auto">
               {executionLogs.map(log => <div key={log.id} className="flex items-start gap-2 text-[11px]">
                 <span className="shrink-0 text-gray-400">{log.time}</span>
-                <span className="shrink-0 text-gray-500">第 {log.step} 步</span>
+                <span className="shrink-0 text-gray-500">{log.step > 0 ? "第 " + log.step + " 步" : "流程检查"}</span>
                 <span className={log.status === 'success' ? 'text-green-700' : 'text-red-700'}>{log.status === 'success' ? '成功' : '失败'}</span>
                 <span className="min-w-0 break-all text-gray-600">{log.message}</span>
               </div>)}
