@@ -201,6 +201,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     })
   }
   const addStep = () => {
+    setTargetStepIndex(draftSteps.length)
     setDraftSteps(current => [...current, {
       step_id: `manual_${Date.now()}`, sequence: current.length + 1,
       action: 'tap', args: {}, executor: 'deterministic',
@@ -298,6 +299,39 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     } finally {
       setExecutingStep(null)
     }
+  }
+
+  const checkFlow = () => {
+    if (draftSteps.length === 0) {
+      setEditError(t('至少添加一个执行步骤。', 'Add at least one execution step.'))
+      return
+    }
+    const invalid = draftSteps.findIndex(step =>
+      !step.action || !step.executor ||
+      (step.force_coordinate && (!['tap', 'tap_element'].includes(step.action) || !hasValidTapCoordinates(step))) ||
+      (step.action === 'swipe' && !hasValidSwipeCoordinates(step)) ||
+      (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
+    )
+    if (invalid >= 0) {
+      const step = draftSteps[invalid]
+      setTargetStepIndex(invalid)
+      setEditError(step.action === 'audio_play'
+        ? '第 ' + (invalid + 1) + ' 步尚未选择有效的音频语料。'
+        : step.action === 'swipe'
+          ? '第 ' + (invalid + 1) + ' 步必须填写有效的起点和终点坐标。'
+          : step.force_coordinate
+            ? '第 ' + (invalid + 1) + ' 步启用了坐标点击，但没有有效的 X/Y 坐标。'
+            : '第 ' + (invalid + 1) + ' 步缺少操作类型或执行策略。')
+      return
+    }
+    setEditError('')
+    setExecutionLogs(current => [{
+      id: String(Date.now()),
+      time: new Date().toLocaleTimeString(),
+      step: 0,
+      status: 'success',
+      message: '流程配置检查通过，共 ' + draftSteps.length + ' 个步骤。'
+    }, ...current].slice(0, 30))
   }
 
   const saveVersion = () => {
@@ -446,36 +480,103 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
           </div>
         )}
 
+
         {editing && selectedPlan && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="text-sm font-semibold text-gray-800">{t('步骤编辑器', 'Step editor')}</div>
-                <p className="text-xs text-gray-500">{t('修改操作步骤、执行方式和参数；保存后更新当前执行流程。', 'Edit actions, execution strategies, and parameters, then save the flow.')}</p>
+                <h3 className="text-base font-semibold text-slate-900">流程编辑工作区</h3>
+                <p className="mt-1 text-xs text-slate-500">左侧管理流程步骤，右侧配置当前选中的步骤。</p>
               </div>
-              <button className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100" onClick={addStep}>＋ {t('新增步骤', 'Add step')}</button>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={addStep} className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100">＋ 添加步骤</button>
+                <button type="button" onClick={checkFlow} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">检查流程</button>
+              </div>
             </div>
 
-            <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-4">
-              <label className={labelClass}>{t('流程级最终预期结果', 'Final expected result for this flow')}</label>
-              <textarea rows={2} className={fieldClass} value={draftExpected} onChange={e => setDraftExpected(e.target.value)} placeholder={t('描述全部步骤执行完成后，设备最终应达到的状态或呈现的结果', 'Describe the final device state or outcome expected after all steps finish')} />
-              <p className="mt-1 text-[11px] text-gray-500">{t('录制用例会自动带入保存时填写的期望结果；手动创建的流程可在这里填写。运行结束后由最终验证器统一判断。', 'Recorded cases carry over the expected result entered when saving; enter it here for manually created flows. The final verifier evaluates it after all steps finish.')}</p>
-            </div>
-            <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-              <LifecycleActionEditor
-                title="执行前处理（可选）"
-                description="在正常测试步骤开始前执行；不添加操作则完全跳过。"
-                actions={draftPreActions}
-                onChange={setDraftPreActions}
-              />
-              <LifecycleActionEditor
-                title="执行后处理（可选）"
-                description="在正常测试步骤结束后执行；可配置清理应用或其他设备操作。"
-                actions={draftPostActions}
-                onChange={setDraftPostActions}
-              />
-            </div>
-            {draftSteps.map((step, index) => {
+            <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(280px,0.82fr)_minmax(0,1.55fr)]">
+              <section className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-slate-900">流程总览</h4>
+                    <p className="mt-0.5 text-[11px] text-slate-500">共 {draftSteps.length} 个执行步骤</p>
+                  </div>
+                  <button type="button" onClick={addStep} className="rounded-md px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50">＋ 添加</button>
+                </div>
+                <div className="space-y-3 p-3">
+                  <details className="group rounded-lg border border-slate-200 bg-slate-50/70" open={draftPreActions.length > 0}>
+                    <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-slate-700">
+                      <span>执行前处理 <span className="font-normal text-slate-400">（{draftPreActions.filter(action => action.enabled !== false).length} 个启用）</span></span>
+                      <span className="text-slate-400 group-open:rotate-180">⌄</span>
+                    </summary>
+                    <div className="border-t border-slate-200 bg-white px-3 py-2">
+                      <LifecycleActionEditor title="执行前处理" description="可选；不添加操作则跳过。" actions={draftPreActions} onChange={setDraftPreActions} />
+                    </div>
+                  </details>
+
+                  <div className="space-y-1">
+                    <div className="px-1 pb-1 text-xs font-semibold text-slate-700">执行步骤</div>
+                    {draftSteps.map((step, index) => {
+                      const selected = targetStepIndex === index
+                      const actionLabel = ACTIONS.find(action => action.value === step.action)?.label || step.action
+                      const summary = step.intent?.description || step.locator?.text || step.locator?.resource_id || step.args?.package_name || step.args?.text || ''
+                      return (
+                        <div key={step.step_id || index} className={selected ? 'rounded-lg border border-blue-500 bg-blue-50/60 shadow-sm' : 'rounded-lg border border-slate-200 bg-white hover:border-slate-300'}>
+                          <button type="button" onClick={() => setTargetStepIndex(index)} className="flex w-full min-w-0 items-center gap-2 px-3 py-3 text-left">
+                            <span className="text-slate-300" title="步骤顺序">⠿</span>
+                            <span className={selected ? 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-semibold text-white' : 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600'}>{String(index + 1).padStart(2, '0')}</span>
+                            <span className="min-w-0 flex-1">
+                              <span className={selected ? 'block truncate text-xs font-semibold text-blue-800' : 'block truncate text-xs font-semibold text-slate-800'}>{actionLabel}</span>
+                              <span className="mt-1 block truncate text-[11px] text-slate-500">{String(summary || '尚未配置操作内容')}</span>
+                            </span>
+                            <span className={step.intent?.status === 'confirmed' || step.import_status === 'ready' ? 'h-2 w-2 shrink-0 rounded-full bg-emerald-500' : 'h-2 w-2 shrink-0 rounded-full bg-amber-400'} title={step.intent?.status === 'confirmed' ? '已确认' : '待检查'} />
+                          </button>
+                          <div className="flex items-center justify-end gap-1 border-t border-slate-100 px-2 py-1">
+                            <button type="button" title="上移" disabled={index === 0} onClick={() => moveStep(index, -1)} className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-100 disabled:opacity-30">↑</button>
+                            <button type="button" title="下移" disabled={index === draftSteps.length - 1} onClick={() => moveStep(index, 1)} className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-100 disabled:opacity-30">↓</button>
+                            <button type="button" title="复制步骤" onClick={() => {
+                              const copied = { ...step, step_id: 'copy_' + Date.now(), args: { ...(step.args || {}) }, locator: { ...(step.locator || {}) }, sequence: index + 2 }
+                              setDraftSteps(current => [...current.slice(0, index + 1), copied, ...current.slice(index + 1)].map((item, i) => ({ ...item, sequence: i + 1 })))
+                              setTargetStepIndex(index + 1)
+                            }} className="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-100">复制</button>
+                            <button type="button" title="删除步骤" onClick={() => { removeStep(index); setTargetStepIndex(Math.max(0, Math.min(targetStepIndex, draftSteps.length - 2))) }} className="rounded px-2 py-1 text-[11px] text-red-600 hover:bg-red-50">删除</button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                    {draftSteps.length === 0 && <p className="rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-400">还没有步骤，点击上方「添加步骤」开始编排。</p>}
+                  </div>
+
+                  <details className="group rounded-lg border border-slate-200 bg-slate-50/70" open={draftPostActions.length > 0}>
+                    <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-slate-700">
+                      <span>执行后处理 <span className="font-normal text-slate-400">（{draftPostActions.filter(action => action.enabled !== false).length} 个启用）</span></span>
+                      <span className="text-slate-400 group-open:rotate-180">⌄</span>
+                    </summary>
+                    <div className="border-t border-slate-200 bg-white px-3 py-2">
+                      <LifecycleActionEditor title="执行后处理" description="可选；不添加操作则跳过。" actions={draftPostActions} onChange={setDraftPostActions} />
+                    </div>
+                  </details>
+                </div>
+              </section>
+
+              <section className="min-w-0 rounded-xl border border-slate-200 bg-white">
+                <div className="border-b border-slate-100 px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-semibold text-slate-900">步骤配置</h4>
+                      <p className="mt-0.5 text-[11px] text-slate-500">配置当前选中步骤的操作参数</p>
+                    </div>
+                    <span className="rounded-md bg-slate-100 px-2 py-1 text-[11px] text-slate-600">步骤 {draftSteps.length ? targetStepIndex + 1 : 0} / {draftSteps.length}</span>
+                  </div>
+                </div>
+                <div className="space-y-3 p-4">
+                  <div className="rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3">
+                    <label className={labelClass}>流程级最终预期结果</label>
+                    <textarea rows={2} className={fieldClass} value={draftExpected} onChange={e => setDraftExpected(e.target.value)} placeholder="描述全部步骤执行完成后，设备最终应达到的状态或呈现的结果" />
+                    <p className="mt-1 text-[11px] text-slate-500">运行结束后由最终验证器统一判断。</p>
+                  </div>
+                  {draftSteps.length > 0 ? (
+                                {draftSteps.map((step, index) => { if (index !== targetStepIndex) return null;
               const fallback = (step.fallback || {}) as Record<string, unknown>
               const coords = (fallback.coordinates || {}) as Record<string, unknown>
               const coordinateX = step.args?.x ?? coords.x
@@ -666,13 +767,20 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                 </div>
               )
             })}
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-slate-200 px-4 py-12 text-center text-sm text-slate-400">请先从左侧添加一个执行步骤。</div>
+                  )}
+                </div>
+              </section>
+            </div>
 
-            {editError && <div className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{editError}</div>}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-              <span className="text-xs text-gray-500">{draftSteps.length} {t('个步骤', 'steps')}</span>
-              <div className="flex gap-2">
-                <button className="rounded-md border border-gray-200 px-3 py-2 text-xs hover:bg-gray-50" onClick={() => { setEditing(false); setEditError('') }}>{t('取消', 'Cancel')}</button>
-                <button className="rounded-md bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50" disabled={saveMut.isPending} onClick={saveVersion}>{saveMut.isPending ? t('保存中…', 'Saving…') : t('保存', 'Save')}</button>
+            {editError && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{editError}</div>}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
+              <span className="text-xs text-slate-500">{draftSteps.length} 个步骤 · 配置修改尚未保存</span>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-600 hover:bg-slate-50" onClick={() => { setEditing(false); setEditError('') }}>取消</button>
+                <button type="button" disabled={!draftSteps[targetStepIndex] || !device || executingStep !== null || draftSteps[targetStepIndex]?.executor === 'ai' || draftSteps[targetStepIndex]?.executor === 'hybrid' || draftSteps[targetStepIndex]?.action === 'audio_play'} onClick={() => { const step = draftSteps[targetStepIndex]; if (step) void executeDeviceStep(step, targetStepIndex) }} className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-medium text-blue-700 disabled:opacity-40">{executingStep === targetStepIndex ? '执行中…' : '单步调试'}</button>
+                <button type="button" disabled={saveMut.isPending} onClick={saveVersion} className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50">{saveMut.isPending ? '保存中…' : '保存流程'}</button>
               </div>
             </div>
           </div>
