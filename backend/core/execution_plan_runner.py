@@ -173,6 +173,8 @@ async def _execute_ai(
     locator = step.get("locator") if isinstance(step.get("locator"), dict) else {}
     fallback = step.get("fallback") if isinstance(step.get("fallback"), dict) else {}
     args = step.get("args") if isinstance(step.get("args"), dict) else {}
+    if action == "swipe":
+        fallback = {}
     context = (
         f"执行计划步骤 {step.get('sequence', '?')}：{description}\n"
         f"动作类型：{step.get('action', '')}\n"
