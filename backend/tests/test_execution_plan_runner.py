@@ -395,25 +395,29 @@ def test_legacy_swipe_import_keeps_coordinates_only_in_args():
     assert step["fallback"] is None
 
 
-def test_build_replay_step_maps_long_press_locator_and_fallback_coordinates():
+def test_build_replay_step_long_press_uses_only_args_coordinates():
     replay = build_replay_step({
         "action": "long_press",
-        "args": {"duration_ms": 1250},
-        "locator": {"resource_id": "com.demo:id/item"},
-        "fallback": {
-            "coordinates": {"x": 40, "y": 80},
+        "args": {
+            "x": 41, "y": 81, "duration_ms": 1250,
             "coordinate_space": "device_px",
+        },
+        "locator": {"resource_id": "com.demo:id/item", "text": "Item"},
+        "fallback": {
+            "coordinates": {"x": 400, "y": 800},
+            "coordinate_space": "model_image_px",
         },
     })
     assert replay["kind"] == "long_press"
-    assert replay["resourceId"] == "com.demo:id/item"
-    assert (replay["x"], replay["y"]) == (40, 80)
+    assert (replay["x"], replay["y"]) == (41, 81)
     assert replay["duration_ms"] == 1250
-    assert replay["force_coordinate"] is False
     assert replay["coordinate_space"] == "device_px"
+    assert "resourceId" not in replay
+    assert "text" not in replay
+    assert "force_coordinate" not in replay
 
 
-def test_legacy_coordinate_only_long_press_imports_as_coordinate_first():
+def test_legacy_long_press_imports_as_coordinate_only():
     import json
     from core.execution_plan import legacy_replay_to_plan
 
@@ -422,17 +426,22 @@ def test_legacy_coordinate_only_long_press_imports_as_coordinate_first():
         "x": 40, "y": 80,
         "duration_ms": 900,
         "coordinate_space": "device_px",
+        "resourceId": "com.demo:id/item",
+        "text": "Item",
     }]))
     step = steps[0]
     assert step["action"] == "long_press"
     assert step["executor"] == "deterministic"
-    assert step["force_coordinate"] is True
-    assert step["fallback"]["coordinates"] == {"x": 40, "y": 80}
+    assert step["locator"] == {}
+    assert step["fallback"] is None
+    assert step["args"]["x"] == 40
+    assert step["args"]["y"] == 80
     assert step["args"]["duration_ms"] == 900
+    assert "force_coordinate" not in step
 
 
 @pytest.mark.asyncio
-async def test_replay_long_press_coordinate_first_skips_locator():
+async def test_replay_long_press_uses_only_device_pixel_coordinates():
     from core.test_runner import _replay_step
 
     class Device:
@@ -440,50 +449,42 @@ async def test_replay_long_press_coordinate_first_skips_locator():
             self.calls = []
 
         async def long_press_absolute(self, x, y, duration_ms):
-            self.calls.append(("coordinate", x, y, duration_ms))
+            self.calls.append((x, y, duration_ms))
 
         async def long_press_element_by_id(self, *_args):
-            raise AssertionError("coordinate-first must skip semantic lookup")
+            raise AssertionError("long press must never perform semantic lookup")
 
     async def emit(_message):
         pass
 
     device = Device()
     result = await _replay_step(device, {
-        "kind": "long_press", "force_coordinate": True,
-        "resourceId": "com.demo:id/item", "x": 40, "y": 80,
-        "duration_ms": 900, "coordinate_space": "device_px",
+        "kind": "long_press",
+        "resourceId": "com.demo:id/item",
+        "x": 40, "y": 80,
+        "duration_ms": 900,
+        "coordinate_space": "device_px",
     }, emit)
-    assert device.calls == [("coordinate", 40, 80, 900)]
-    assert result == "long_press coordinate (40,80) for 900ms"
+    assert device.calls == [(40, 80, 900)]
+    assert result == "long_press device_px (40,80) for 900ms"
 
 
 @pytest.mark.asyncio
-async def test_replay_long_press_prefers_unique_semantic_locator():
+async def test_replay_long_press_rejects_non_device_pixel_coordinates():
     from core.test_runner import _replay_step
 
     class Device:
-        def __init__(self):
-            self.calls = []
-
-        async def long_press_element_by_id(self, resource_id, duration_ms):
-            self.calls.append(("locator", resource_id, duration_ms))
-            return "Long-pressed target"
-
         async def long_press_absolute(self, *_args):
-            raise AssertionError("coordinate fallback should not run after a locator match")
+            raise AssertionError("invalid coordinate space must be rejected")
 
     async def emit(_message):
         pass
 
-    device = Device()
-    result = await _replay_step(device, {
-        "kind": "long_press", "force_coordinate": False,
-        "resourceId": "com.demo:id/item", "x": 40, "y": 80,
-        "duration_ms": 900, "coordinate_space": "device_px",
-    }, emit)
-    assert device.calls == [("locator", "com.demo:id/item", 900)]
-    assert result == "Long-pressed target"
+    with pytest.raises(ValueError, match="设备物理像素"):
+        await _replay_step(Device(), {
+            "kind": "long_press", "x": 40, "y": 80,
+            "duration_ms": 900, "coordinate_space": "model_image_px",
+        }, emit)
 
 
 @pytest.mark.asyncio
