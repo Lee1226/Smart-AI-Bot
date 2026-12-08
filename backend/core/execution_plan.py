@@ -101,6 +101,9 @@ def legacy_replay_to_plan(replay_steps: str) -> Tuple[List[Dict[str, Any]], List
         elif action in {"tap", "long_press"} and locator:
             executor = "deterministic"
             import_status = "ready"
+        elif action == "long_press" and not locator and fallback:
+            executor = "deterministic"
+            import_status = "ready"
         elif action in {"tap", "tap_element", "long_press"} and not locator:
             executor = "hybrid"
             import_status = "needs_locator"
@@ -128,6 +131,7 @@ def legacy_replay_to_plan(replay_steps: str) -> Tuple[List[Dict[str, Any]], List
             "execution_channel": "system_api" if executor == "system" else ("ui_automation" if executor in {"deterministic", "hybrid"} else "ai_agent"),
             "locator": locator,
             "fallback": fallback,
+            "force_coordinate": action == "long_press" and not locator and bool(fallback),
             "precondition": None,
             "wait_condition": None,
             "timing": {"inter_action_gap_ms": delay_ms} if delay_ms else {},
