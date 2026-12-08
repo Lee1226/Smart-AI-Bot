@@ -330,3 +330,38 @@ async def test_replay_step_force_coordinate_requires_coordinates():
             "kind": "tap", "force_coordinate": True,
             "resourceId": "com.demo:id/button",
         }, emit)
+
+
+def test_build_replay_step_swipe_keeps_coordinate_space_with_primary_args():
+    replay = build_replay_step({
+        "action": "swipe",
+        "args": {
+            "x1": 10, "y1": 20, "x2": 30, "y2": 40,
+            "duration_ms": 650, "coordinate_space": "model_image_px",
+        },
+        "fallback": {
+            "coordinates": {"x1": 110, "y1": 120, "x2": 130, "y2": 140, "duration_ms": 900},
+            "coordinate_space": "device_px",
+        },
+    })
+
+    # The primary gesture coordinates and their coordinate-space marker
+    # must be resolved from the same source.
+    assert (replay["x1"], replay["y1"], replay["x2"], replay["y2"]) == (10, 20, 30, 40)
+    assert replay["duration_ms"] == 650
+    assert replay["coordinate_space"] == "model_image_px"
+
+
+def test_build_replay_step_swipe_uses_fallback_coordinates_and_space_when_args_missing():
+    replay = build_replay_step({
+        "action": "swipe",
+        "args": {},
+        "fallback": {
+            "coordinates": {"x1": 11, "y1": 22, "x2": 33, "y2": 44, "duration_ms": 500},
+            "coordinate_space": "device_px",
+        },
+    })
+
+    assert (replay["x1"], replay["y1"], replay["x2"], replay["y2"]) == (11, 22, 33, 44)
+    assert replay["duration_ms"] == 500
+    assert replay["coordinate_space"] == "device_px"
