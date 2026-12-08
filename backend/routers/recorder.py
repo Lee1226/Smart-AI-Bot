@@ -565,6 +565,8 @@ async def execute_recorder_gesture(req: ActionRequest, request: Request):
                 duration_ms=args.get("duration_ms", 1000 if req.action == "long_press" else 450),
                 coordinate_space=coordinate_space or "model_image_px",
             )
+        except HTTPException:
+            raise
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc))
         description = _step_description(req.action, args, [])
