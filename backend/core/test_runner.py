@@ -816,6 +816,24 @@ async def _replay_step(device: WebSocketDevice, step: dict, emit) -> str:
                 return result
             except Exception as exc:
                 await emit(f"    Text 定位未采用：{exc}")
+        if step.get("contentDescription"):
+            await emit(f"    定位尝试：Content Description={step['contentDescription']}")
+            try:
+                _, elements = await device.get_ui_state()
+                expected = str(step["contentDescription"])
+                matches = [
+                    element for element in elements
+                    if element.get("visible", True) is not False
+                    and expected in str(element.get("contentDescription") or element.get("content_description") or "")
+                ]
+                if len(matches) == 1:
+                    await emit("    定位结果：Content Description 唯一匹配")
+                    return await device.tap_element(matches[0]["index"])
+                if len(matches) > 1:
+                    raise ValueError(f"Content Description 匹配到 {len(matches)} 个控件")
+                raise ValueError("未找到可见控件")
+            except Exception as exc:
+                await emit(f"    Content Description 定位未采用：{exc}")
         if step.get("className"):
             await emit(
                 f"    忽略 ClassName={step['className']}：通用控件类型不能单独确定点击目标"
