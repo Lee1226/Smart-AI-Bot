@@ -596,9 +596,9 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                   <button type="button" onClick={addStep} className="rounded-md px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50">＋ 添加</button>
                 </div>
                 <div className="space-y-3 p-3">
-                  <details className="group rounded-lg border border-blue-100 bg-blue-50/40" open={Boolean(draftExpected.trim())}>
+                  <details className="group rounded-lg border border-blue-100 bg-blue-50/40" >
                     <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-slate-700">
-                      <span>流程最终预期结果 <span className="font-normal text-slate-500">（流程级）</span></span>
+                      <span>流程最终预期结果 <span className="font-normal text-slate-500">（流程级）</span>{draftExpected.trim() && <span className="ml-2 font-normal text-emerald-700">已填写</span>}</span>
                       <span className="text-slate-400 group-open:rotate-180">⌄</span>
                     </summary>
                     <div className="border-t border-blue-100 bg-white px-3 py-3">
@@ -620,7 +620,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                     <div className="px-1 pb-1 text-xs font-semibold text-slate-700">执行步骤</div>
                     {draftSteps.map((step, index) => {
                       const selected = targetStepIndex === index
-                      const actionLabel = ACTIONS.find(action => action.value === step.action)?.label || step.action
+                      const actionLabel = ACTIONS.find(action => action.value === step.action)?.label || (step.action === 'tap_element' ? '点击控件（兼容旧步骤）' : step.action)
                       const summary = step.intent?.description || step.locator?.text || step.locator?.resource_id || step.args?.package_name || step.args?.text || ''
                       return (
                         <div
@@ -901,7 +901,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                         </select>
                       </div>
                     )}
-                    <details className="md:col-span-2 rounded-xl border border-blue-100 bg-blue-50/40 p-3" open={['ai', 'hybrid'].includes(step.executor) || Boolean(step.intent?.description?.trim() || step.intent?.expected_result?.trim())}>
+                    <details className="md:col-span-2 rounded-xl border border-blue-100 bg-blue-50/40 p-3" open={['ai', 'hybrid'].includes(step.executor)}>
                       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-semibold text-slate-800">
                         <span>AI 操作意图与业务说明 <span className="ml-1 font-normal text-slate-500">{['ai', 'hybrid'].includes(step.executor) ? '（AI / 混合执行必填）' : '（选填）'}</span></span>
                         <span className={step.intent?.status === 'confirmed' ? 'rounded-full bg-green-100 px-2 py-1 text-[10px] text-green-700' : 'rounded-full bg-amber-100 px-2 py-1 text-[10px] text-amber-700'}>{step.intent?.status === 'confirmed' ? t('已确认', 'Confirmed') : t('待确认', 'Needs confirmation')}</span>
