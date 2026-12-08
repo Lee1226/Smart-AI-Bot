@@ -794,12 +794,16 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                     </div>
                     <div>
                       <label className={labelClass}>{t('执行方式', 'Execution strategy')}</label>
-                      <select className={fieldClass} value={step.executor} onChange={e => patchStep(index, { executor: e.target.value as ExecutionPlanStep['executor'] })}>
-                        <option value="system" disabled={!["start_app", "global_action", "press_key", "audio_play"].includes(step.action)}>{t('系统 API / Package 执行', 'System API / Package')}</option>
-                        <option value="deterministic">{t('UI 确定性自动执行（优先）', 'Deterministic UI automation (preferred)')}</option>
-                        <option value="hybrid" disabled={step.action === 'long_press'}>{t('混合执行（必要时调用 AI）', 'Hybrid (AI fallback)')}</option>
-                        <option value="ai" disabled={step.action === 'long_press'}>{t('AI 执行', 'AI execution')}</option>
-                      </select>
+                      {step.action === 'long_press' ? (
+                        <div className={fieldClass}>{t('UI 确定性自动执行', 'Deterministic UI automation')}</div>
+                      ) : (
+                        <select className={fieldClass} value={step.executor} onChange={e => patchStep(index, { executor: e.target.value as ExecutionPlanStep['executor'] })}>
+                          <option value="system" disabled={!["start_app", "global_action", "press_key", "audio_play"].includes(step.action)}>{t('系统 API / Package 执行', 'System API / Package')}</option>
+                          <option value="deterministic">{t('UI 确定性自动执行（优先）', 'Deterministic UI automation (preferred)')}</option>
+                          <option value="hybrid">{t('混合执行（必要时调用 AI）', 'Hybrid (AI fallback)')}</option>
+                          <option value="ai">{t('AI 执行', 'AI execution')}</option>
+                        </select>
+                      )}
                     </div>
                     {(step.action === 'tap' || step.action === 'tap_element') && (
                       <>
