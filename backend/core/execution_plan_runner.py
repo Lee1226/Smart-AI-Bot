@@ -69,16 +69,9 @@ def build_replay_step(step: Dict[str, Any]) -> Dict[str, Any]:
         if action == "tap_element" and step.get("force_coordinate"):
             raw["kind"] = "tap"
     if action == "swipe":
-        for key in ("x1", "y1", "x2", "y2", "duration_ms"):
-            if key in coords and raw.get(key) is None:
-                raw[key] = coords[key]
-        # Swipe coordinates are action arguments; keep their coordinate-space
-        # marker with args too. Fallback metadata is only for legacy steps
-        # whose args do not carry an explicit marker.
-        if args.get("coordinate_space"):
-            raw["coordinate_space"] = args["coordinate_space"]
-        elif fallback.get("coordinate_space"):
-            raw["coordinate_space"] = fallback["coordinate_space"]
+        # Swipe is a coordinate gesture: all parameters, including coordinate
+        # space, come exclusively from args.
+        raw["coordinate_space"] = args.get("coordinate_space")
     if action == "tap_element":
         raw["index"] = args.get("index", 0)
         # Legacy tap_element steps should use the same safe locator/coordinate
