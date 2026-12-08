@@ -52,6 +52,8 @@ async def execute_manual_device_control(
     """
     if action in ("tap", "long_press", "swipe"):
         if action == "long_press":
+            if coordinate_space != "device_px":
+                raise ValueError("长按坐标必须使用设备物理像素（device_px）")
             try:
                 duration_ms = int(duration_ms)
             except (TypeError, ValueError):
