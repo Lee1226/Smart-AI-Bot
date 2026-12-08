@@ -44,6 +44,13 @@ function hasValidTapCoordinates(step: ExecutionPlanStep): boolean {
   return [x, y].every(value => value !== undefined && value !== null && value !== '' && Number.isFinite(Number(value)))
 }
 
+function hasTapLocator(step: ExecutionPlanStep): boolean {
+  const locator = (step.locator || {}) as Record<string, unknown>
+  return ['resource_id', 'resourceId', 'text', 'content_description', 'contentDescription'].some(
+    key => typeof locator[key] === 'string' && String(locator[key]).trim().length > 0,
+  )
+}
+
 function hasValidSwipeCoordinates(step: ExecutionPlanStep): boolean {
   const fallbackCoordinates = (step.fallback?.coordinates || {}) as Record<string, unknown>
   return ['x1', 'y1', 'x2', 'y2'].every(key => {
@@ -288,28 +295,43 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
           ['contentDescription', locator.content_description || locator.contentDescription],
           ['text', locator.text],
         ].filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !!entry[1].trim())
-        if (!keys.length) throw new Error('该步骤没有语义定位条件。请先从实时 UI Tree 选择控件并绑定，暂不使用不可靠的旧 index/坐标自动点击。')
         let matches = tree.elements
+        let matchedBy = ''
         for (const [key, value] of keys) {
           const found = matches.filter(element => String(element[key] || '') === value)
-          if (found.length) { matches = found; break }
-        }
-        if (matches.length !== 1) throw new Error(matches.length ? `定位到 ${matches.length} 个同名控件，存在歧义；请补充 Resource ID。` : '当前页面未找到目标控件，请刷新 UI Tree 并重新绑定。')
-        const target = matches[0]
-        if (target.visible === false || target.enabled === false) throw new Error('目标控件不可见或已禁用，已阻止操作。')
-        if (action === 'tap' || action === 'tap_element' || action === 'input_text') {
-          await api.post('/recorder/action', { device_id: device.id, action: 'tap_element', args: { index: target.index } })
+          if (found.length) { matches = found; matchedBy = key; break }
         }
         if (action === 'input_text') {
+          if (!matchedBy || matches.length !== 1) throw new Error(matches.length > 1 ? '输入目标定位存在歧义，请补充 Resource ID。' : '输入步骤未找到唯一的目标控件。')
+          const target = matches[0]
+          if (target.visible === false || target.enabled === false) throw new Error('目标控件不可见或已禁用，已阻止操作。')
           if (typeof args.text !== 'string' || !args.text.length) throw new Error('输入步骤缺少文本内容。')
+          await api.post('/recorder/action', { device_id: device.id, action: 'tap_element', args: { index: target.index } })
           const { data } = await api.post('/recorder/action', { device_id: device.id, action: 'input_text', args: { text: args.text, clear: !!args.clear } })
           addLog('success', data.description || '控件已聚焦并输入文本')
           return
         }
-        if (action === 'tap' || action === 'tap_element') {
-          addLog('success', `已点击控件：${target.text || target.contentDescription || target.resourceId || target.className}`)
+        if (matchedBy && matches.length === 1) {
+          const target = matches[0]
+          if (target.visible === false || target.enabled === false) throw new Error('目标控件不可见或已禁用，已阻止操作。')
+          await api.post('/recorder/action', { device_id: device.id, action: 'tap_element', args: { index: target.index } })
+          addLog('success', `已通过${matchedBy}定位并点击控件：${target.text || target.contentDescription || target.resourceId || target.className}`)
           return
         }
+        const coordinates = (step.fallback?.coordinates || {}) as Record<string, unknown>
+        const x = coordinates.x ?? args.x
+        const y = coordinates.y ?? args.y
+        if (x !== undefined && y !== undefined && x !== null && y !== null && x !== '' && y !== '') {
+          const coordinateSpace = String(step.fallback?.coordinate_space || args.coordinate_space || 'device_px')
+          const { data } = await api.post('/recorder/gesture', {
+            device_id: device.id, action: 'tap',
+            args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace },
+          })
+          addLog('success', data.description || `控件定位未命中，已使用坐标兜底 (${x}, ${y})`)
+          return
+        }
+        if (matches.length > 1) throw new Error('定位到多个同名控件，且未配置坐标兜底；请补充 Resource ID。')
+        throw new Error(keys.length ? '当前页面未找到目标控件，且未配置坐标兜底。' : '该步骤没有控件定位条件或有效坐标。')
       } else if (action === 'start_app') {
         const pkg = String(args.package_name || args.package || '').trim()
         if (!pkg) throw new Error('启动应用步骤缺少 Package 名称。')
@@ -341,7 +363,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
-      (step.force_coordinate && (!['tap', 'tap_element'].includes(step.action) || !hasValidTapCoordinates(step))) ||
+      (['tap', 'tap_element'].includes(step.action) && step.force_coordinate && !hasValidTapCoordinates(step)) ||
       (['ai', 'hybrid'].includes(step.executor) && (step.intent?.status !== 'confirmed' || !step.intent?.description?.trim() || !step.intent?.expected_result?.trim())) ||
       (step.action === 'swipe' && !hasValidSwipeCoordinates(step)) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
@@ -375,7 +397,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
-      (step.force_coordinate && (!['tap', 'tap_element'].includes(step.action) || !hasValidTapCoordinates(step))) ||
+      (['tap', 'tap_element'].includes(step.action) && step.force_coordinate && !hasValidTapCoordinates(step)) ||
       (step.action === 'swipe' && !hasValidSwipeCoordinates(step)) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
     )
@@ -687,28 +709,48 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
 
                     {(step.action === 'tap' || step.action === 'tap_element') && (
                       <>
-                        <div className="md:col-span-2 rounded-md border border-gray-200 bg-slate-50 p-3">
-                          <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
-                            <input type="checkbox" checked={!!step.force_coordinate} onChange={e => patchStep(index, { force_coordinate: e.target.checked })} />
-                            {t('强制使用坐标点击', 'Force coordinate tap')}
-                          </label>
-                          <p className="mt-1 text-[11px] text-gray-500">{t('开启后跳过 UI 元素查找，直接使用下方录制坐标；关闭时保持 UI 定位优先、失败后坐标兜底。', 'When enabled, skip UI lookup and tap the recorded coordinates directly. When disabled, keep UI-first lookup with coordinate fallback.')}</p>
+                        <div className="md:col-span-2 space-y-3">
+                          <label className={labelClass}>{t('点击执行方式', 'Tap execution mode')}</label>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <button type="button" onClick={() => patchStep(index, { force_coordinate: false })} className={`rounded-xl border p-3 text-left transition ${!step.force_coordinate ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-500/10' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
+                              <span className="flex items-center gap-2 text-xs font-semibold text-slate-800"><span className={`flex h-4 w-4 items-center justify-center rounded-full border ${!step.force_coordinate ? 'border-blue-600' : 'border-slate-300'}`}>{!step.force_coordinate && <span className="h-2 w-2 rounded-full bg-blue-600" />}</span>{t('控件优先（推荐）', 'Element first (recommended)')}</span>
+                              <span className="mt-1 block pl-6 text-[11px] leading-5 text-slate-500">{t('先识别控件；定位失败后使用坐标兜底。', 'Find the element first, then use coordinates if lookup fails.')}</span>
+                            </button>
+                            <button type="button" onClick={() => patchStep(index, { force_coordinate: true })} className={`rounded-xl border p-3 text-left transition ${step.force_coordinate ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-500/10' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
+                              <span className="flex items-center gap-2 text-xs font-semibold text-slate-800"><span className={`flex h-4 w-4 items-center justify-center rounded-full border ${step.force_coordinate ? 'border-blue-600' : 'border-slate-300'}`}>{step.force_coordinate && <span className="h-2 w-2 rounded-full bg-blue-600" />}</span>{t('坐标优先', 'Coordinate first')}</span>
+                              <span className="mt-1 block pl-6 text-[11px] leading-5 text-slate-500">{t('跳过控件识别，直接点击指定坐标。', 'Skip element lookup and tap the specified coordinates.')}</span>
+                            </button>
+                          </div>
                         </div>
-                        <div>
-                          <label className={labelClass}>{t('控件文本', 'Visible text')}</label>
-                          <input className={fieldClass} value={String(step.locator?.text || '')} onChange={e => patchLocator(index, 'text', e.target.value)} placeholder={t('例如：搜索、确定、登录', 'e.g. Search, Confirm, Login')} />
-                        </div>
-                        <div>
-                          <label className={labelClass}>Resource ID</label>
-                          <input className={fieldClass} value={String(step.locator?.resource_id || '')} onChange={e => patchLocator(index, 'resource_id', e.target.value)} placeholder="com.example:id/search" />
-                        </div>
-                        <div>
-                          <label className={labelClass}>{t('坐标兜底 X', 'Fallback X')}</label>
-                          <input type="number" className={fieldClass} value={asNumber(coordinateX)} onChange={e => patchCoordinate(index, 'x', e.target.value)} placeholder="X" />
-                        </div>
-                        <div>
-                          <label className={labelClass}>{t('坐标兜底 Y', 'Fallback Y')}</label>
-                          <input type="number" className={fieldClass} value={asNumber(coordinateY)} onChange={e => patchCoordinate(index, 'y', e.target.value)} placeholder="Y" />
+                        {!step.force_coordinate && (
+                          <div className="md:col-span-2 grid grid-cols-1 gap-3 md:grid-cols-2">
+                            <div>
+                              <label className={labelClass}>{t('控件文本', 'Visible text')}</label>
+                              <input className={fieldClass} value={String(step.locator?.text || '')} onChange={e => patchLocator(index, 'text', e.target.value)} placeholder={t('例如：搜索、确定、登录', 'e.g. Search, Confirm, Login')} />
+                            </div>
+                            <div>
+                              <label className={labelClass}>Resource ID</label>
+                              <input className={fieldClass} value={String(step.locator?.resource_id || '')} onChange={e => patchLocator(index, 'resource_id', e.target.value)} placeholder="com.example:id/search" />
+                            </div>
+                            <div className="md:col-span-2">
+                              <label className={labelClass}>{t('控件描述', 'Content description')}</label>
+                              <input className={fieldClass} value={String(step.locator?.content_description || '')} onChange={e => patchLocator(index, 'content_description', e.target.value)} placeholder={t('例如：开始翻译按钮', 'e.g. Start translation button')} />
+                            </div>
+                          </div>
+                        )}
+                        <div className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                          <div className="text-xs font-semibold text-slate-700">{step.force_coordinate ? t('直接点击坐标', 'Tap coordinates directly') : t('坐标兜底（可选）', 'Coordinate fallback (optional)')}</div>
+                          <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className={labelClass}>X</label>
+                              <input type="number" className={fieldClass} value={asNumber(coordinateX)} onChange={e => patchCoordinate(index, 'x', e.target.value)} placeholder="X" />
+                            </div>
+                            <div>
+                              <label className={labelClass}>Y</label>
+                              <input type="number" className={fieldClass} value={asNumber(coordinateY)} onChange={e => patchCoordinate(index, 'y', e.target.value)} placeholder="Y" />
+                            </div>
+                          </div>
+                          {!step.force_coordinate && <p className="mt-2 text-[11px] text-slate-500">{t('仅当控件定位失败时使用；留空则定位失败后停止该步骤。', 'Used only if element lookup fails. If empty, the step stops when lookup fails.')}</p>}
                         </div>
                       </>
                     )}
