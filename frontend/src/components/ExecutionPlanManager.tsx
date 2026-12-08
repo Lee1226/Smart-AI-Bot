@@ -193,12 +193,12 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     patchStep(index, { wait_condition: value === '' ? null : { type: 'delay', duration_ms: Math.max(0, Number(value) || 0) } })
   }
   const moveStep = (index: number, delta: number) => {
+    const target = index + delta
+    if (target < 0 || target >= draftSteps.length) return
+    setTargetStepIndex(current => current === index ? target : current === target ? index : current)
     setDraftSteps(current => {
       const next = [...current]
-      const target = index + delta
-      if (target < 0 || target >= next.length) return current
       ;[next[index], next[target]] = [next[target], next[index]]
-      setTargetStepIndex(current => current === index ? target : current === target ? index : current)
       return next.map((step, i) => ({ ...step, sequence: i + 1 }))
     })
   }
@@ -374,8 +374,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_10px_32px_rgba(31,75,135,0.06)]">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-5 py-4">
         <div>
-          <h2 className="text-sm font-semibold text-gray-800">{t('执行流程', 'Execution flow')}</h2>
-          <p className="mt-0.5 text-xs text-gray-500">{t('独立于步骤树，按配置的操作步骤、执行方式和验证条件运行。', 'An editable action sequence, independent of the AI step tree.')}</p>
+          <h2 className="text-sm font-semibold text-gray-800">{t('自动化操作 · 执行流程', 'Automation · Execution flow')}</h2>
+          <p className="mt-0.5 text-xs text-gray-500">{t('组织执行步骤、配置操作参数并进行单步调试。', 'Organize actions, configure steps, and debug execution.')}</p>
         </div>
         <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] text-blue-700">{t('可视化编辑', 'Visual editor')}</span>
       </div>
