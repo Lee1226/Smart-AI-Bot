@@ -209,12 +209,11 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     const step = draftSteps[index]
     const fallback = (step.fallback || { type: 'coordinate', coordinates: {} }) as Record<string, unknown>
     const coordinates = { ...((fallback.coordinates as Record<string, unknown>) || {}), [key]: value === '' ? '' : Number(value) }
-    patchStep(index, { fallback: { ...fallback, type: 'coordinate', coordinates } })
-  }
-  const patchTapCoordinateSpace = (index: number, value: string) => {
-    const step = draftSteps[index]
-    const fallback = (step.fallback || { type: 'coordinate', coordinates: {} }) as Record<string, unknown>
-    patchStep(index, { fallback: { ...fallback, type: 'coordinate', coordinate_space: value } })
+    // New and edited coordinates in execution flows always use native device pixels.
+    patchStep(index, {
+      args: { ...(step.args || {}), [key]: value === '' ? '' : Number(value), coordinate_space: 'device_px' },
+      fallback: { ...fallback, type: 'coordinate', coordinates, coordinate_space: 'device_px' },
+    })
   }
   const patchSwipeCoordinate = (index: number, key: 'x1' | 'y1' | 'x2' | 'y2', value: string) => {
     const step = draftSteps[index]
@@ -224,8 +223,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     // The replay adapter gives args precedence over fallback.coordinates.
     // Keep both representations in sync so edited coordinates always take effect.
     patchStep(index, {
-      args: { ...(step.args || {}), [key]: nextValue },
-      fallback: { ...fallback, type: 'coordinate', coordinates },
+      args: { ...(step.args || {}), [key]: nextValue, coordinate_space: 'device_px' },
+      fallback: { ...fallback, type: 'coordinate', coordinates, coordinate_space: 'device_px' },
     })
   }
   const patchWait = (index: number, value: string) => {
@@ -261,7 +260,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     setTargetStepIndex(draftSteps.length)
     setDraftSteps(current => [...current, {
       step_id: `manual_${Date.now()}`, sequence: current.length + 1,
-      action: 'tap', args: {}, executor: 'deterministic',
+      action: 'tap', args: { coordinate_space: 'device_px' }, executor: 'deterministic',
       locator: {}, fallback: null, precondition: null,
       wait_condition: null, verification: null, on_failure: 'fail',
       intent: { description: '', expected_result: '', source: 'manual', status: 'needs_confirmation' },
@@ -295,6 +294,10 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         await new Promise(resolve => window.setTimeout(resolve, Math.max(0, Math.min(ms, 60000))))
         addLog('success', `等待 ${ms} ms 完成`)
         return
+      }
+      if (action === 'swipe') {
+        const fallback = (step.fallback || {}) as Record<string, any>
+        args.coordinate_space = fallback.coordinate_space || args.coordinate_space || 'device_px'
       }
       if ((action === 'tap' || action === 'tap_element') && step.force_coordinate) {
         const coordinates = (step.fallback?.coordinates || {}) as Record<string, unknown>
@@ -718,7 +721,6 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                 y2: step.args?.y2 ?? coords.y2,
               }
               const swipeDuration = step.args?.duration_ms ?? coords.duration_ms ?? ''
-              const swipeCoordinateSpace = fallback.coordinate_space ?? step.args?.coordinate_space
               const waitMs = step.wait_condition?.type === 'delay' ? step.wait_condition.duration_ms : ''
               return (
                 <div key={step.step_id || index} className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
@@ -803,11 +805,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                               <input type="number" className={fieldClass} value={asNumber(coordinateY)} onChange={e => patchCoordinate(index, 'y', e.target.value)} placeholder="Y" />
                             </div>
                             <div className="sm:col-span-2">
-                              <label className={labelClass}>{t('坐标系', 'Coordinate space')}</label>
-                              <select className={fieldClass} value={((fallback.coordinate_space || step.args?.coordinate_space) === 'device_px' ? 'device_px' : 'model_image_px')} onChange={e => patchTapCoordinateSpace(index, e.target.value)}>
-                                <option value="model_image_px">{t('截图坐标（按设备画面映射）', 'Screenshot/model-image coordinates')}</option>
-                                <option value="device_px">{t('设备物理像素', 'Physical device pixels')}</option>
-                              </select>
+                              <p className="text-[11px] text-slate-500">{t('坐标统一使用设备物理像素（px），直接对应设备原生屏幕分辨率。', 'Coordinates always use native physical device pixels (px).')}</p>
                             </div>
                           </div>
                           {!step.force_coordinate && <p className="mt-2 text-[11px] text-slate-500">{t('仅当控件定位失败时使用；留空则定位失败后停止该步骤。', 'Used only if element lookup fails. If empty, the step stops when lookup fails.')}</p>}
@@ -862,9 +860,9 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                         <div className="md:col-span-2 rounded-md border border-blue-100 bg-blue-50/50 p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-xs font-semibold text-gray-700">{t('滑动坐标', 'Swipe coordinates')}</span>
-                            <span className="text-[10px] text-gray-500">{t('坐标空间', 'Coordinate space')}: {String(swipeCoordinateSpace || t('未标注', 'Not specified'))}</span>
+                            <span className="text-[10px] text-gray-500">{t('设备物理像素（px）', 'Physical device pixels (px)')}</span>
                           </div>
-                          <p className="mt-1 text-[11px] text-gray-500">{t('起点和终点坐标来自录制数据。编辑时会同步保存到执行参数和坐标兜底数据，确保运行时使用修改后的值。', 'Coordinates come from the recording. Edits are saved to both execution arguments and fallback data so the updated values are used at runtime.')}</p>
+                          <p className="mt-1 text-[11px] text-gray-500">{t('起点和终点坐标统一按设备原生物理像素（px）解释；编辑后同步保存到执行参数和坐标兜底数据。', 'Start and end coordinates use native physical device pixels (px), synchronized to execution arguments and fallback data when edited.')}</p>
                           <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
                             {([
                               ['x1', t('起点 X', 'Start X')],
