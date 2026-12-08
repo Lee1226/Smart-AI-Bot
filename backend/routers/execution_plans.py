@@ -95,18 +95,9 @@ def _validate_tap_step(step: Dict[str, Any], index: int) -> None:
 
     has_coordinates = valid_number(x) and valid_number(y)
     has_any_coordinate = x not in (None, "") or y not in (None, "")
-    if action == "long_press":
-        try:
-            duration_ms = float(args.get("duration_ms", 1000))
-        except (TypeError, ValueError):
-            duration_ms = -1
-        if not math.isfinite(duration_ms) or not 500 <= duration_ms <= 10000:
-            raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的长按时长必须为 500–10000 毫秒")
-
     if step.get("force_coordinate"):
         if not has_coordinates:
-            action_label = "长按" if action == "long_press" else "点击"
-            raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 选择了坐标优先，但没有有效的 X/Y {action_label}坐标")
+            raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 选择了坐标优先，但没有有效的 X/Y 点击坐标")
         return
     if has_any_coordinate and not has_coordinates:
         raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的坐标兜底必须同时填写有效的 X/Y")
@@ -117,8 +108,7 @@ def _validate_tap_step(step: Dict[str, Any], index: int) -> None:
         for key in ("resource_id", "resourceId", "text", "content_description", "contentDescription")
     )
     if not has_locator:
-        action_label = "长按" if action == "long_press" else "点击"
-        raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 选择了控件优先，但没有填写控件定位条件（{action_label}）")
+        raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 选择了控件优先，但没有填写控件定位条件（点击）")
 
 
 def _validate_long_press_step(step: Dict[str, Any], index: int) -> None:
