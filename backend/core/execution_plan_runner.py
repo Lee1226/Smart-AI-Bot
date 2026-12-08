@@ -41,7 +41,7 @@ def build_replay_step(step: Dict[str, Any]) -> Dict[str, Any]:
 
     raw: Dict[str, Any] = {"kind": action}
     raw.update(args)
-    if action in {"tap", "tap_element"}:
+    if action in {"tap", "tap_element", "long_press"}:
         raw["force_coordinate"] = bool(step.get("force_coordinate", False))
     if locator.get("resource_id") or locator.get("resourceId"):
         raw["resourceId"] = locator.get("resource_id") or locator.get("resourceId")
@@ -55,7 +55,7 @@ def build_replay_step(step: Dict[str, Any]) -> Dict[str, Any]:
     if action == "start_app":
         raw["package"] = args.get("package_name") or args.get("package") or ""
         raw["activity"] = args.get("activity") or ""
-    if action in {"tap", "tap_element"}:
+    if action in {"tap", "tap_element", "long_press"}:
         # Fallback coordinates override matching args when present, while an
         # omitted/blank fallback axis keeps the corresponding args value.
         for key in ("x", "y"):
@@ -128,8 +128,12 @@ async def _execute_deterministic(device: WebSocketDevice, step: Dict[str, Any], 
         if str(result).startswith("ERROR:"):
             raise RuntimeError(result)
         return result
-    if action == "tap" and raw.get("x") is None and not any(raw.get(k) for k in ("resourceId", "text", "contentDescription", "className")):
-        raise ValueError("tap requires a locator or recorded coordinates")
+    if action in {"tap", "long_press"} and raw.get("x") is None and not any(raw.get(k) for k in ("resourceId", "text", "contentDescription", "className")):
+        raise ValueError(f"{action} requires a locator or recorded coordinates")
+    if action == "long_press":
+        duration = int(raw.get("duration_ms", 1000))
+        if not 500 <= duration <= 10000:
+            raise ValueError("long_press duration_ms must be between 500 and 10000")
     if action == "swipe":
         if not all(raw.get(k) is not None for k in ("x1", "y1", "x2", "y2")):
             raise ValueError("swipe requires x1/y1/x2/y2 coordinates in args")
