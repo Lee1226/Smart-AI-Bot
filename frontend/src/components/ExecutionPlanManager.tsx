@@ -44,6 +44,13 @@ function hasValidTapCoordinates(step: ExecutionPlanStep): boolean {
   return [x, y].every(value => value !== undefined && value !== null && value !== '' && Number.isFinite(Number(value)))
 }
 
+function hasAnyTapCoordinate(step: ExecutionPlanStep): boolean {
+  const fallbackCoordinates = (step.fallback?.coordinates || {}) as Record<string, unknown>
+  const x = step.args?.x ?? fallbackCoordinates.x
+  const y = step.args?.y ?? fallbackCoordinates.y
+  return [x, y].some(value => value !== undefined && value !== null && value !== '')
+}
+
 function hasTapLocator(step: ExecutionPlanStep): boolean {
   const locator = (step.locator || {}) as Record<string, unknown>
   return ['resource_id', 'resourceId', 'text', 'content_description', 'contentDescription'].some(
@@ -302,11 +309,13 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
           ['contentDescription', locator.content_description || locator.contentDescription],
           ['text', locator.text],
         ].filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !!entry[1].trim())
-        let matches = tree.elements
+        let matches: Array<Record<string, any>> = []
         let matchedBy = ''
+        let ambiguousLocator = false
         for (const [key, value] of keys) {
-          const found = matches.filter(element => String(element[key] || '') === value)
-          if (found.length) { matches = found; matchedBy = key; break }
+          const found = tree.elements.filter(element => String(element[key] || '') === value)
+          if (found.length === 1) { matches = found; matchedBy = key; break }
+          if (found.length > 1) ambiguousLocator = true
         }
         if (action === 'input_text') {
           if (!matchedBy || matches.length !== 1) throw new Error(matches.length > 1 ? '输入目标定位存在歧义，请补充 Resource ID。' : '输入步骤未找到唯一的目标控件。')
@@ -337,7 +346,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
           addLog('success', data.description || `控件定位未命中，已使用坐标兜底 (${x}, ${y})`)
           return
         }
-        if (matches.length > 1) throw new Error('定位到多个同名控件，且未配置坐标兜底；请补充 Resource ID。')
+        if (ambiguousLocator) throw new Error('定位到多个同名控件，且未配置坐标兜底；请补充 Resource ID。')
         throw new Error(keys.length ? '当前页面未找到目标控件，且未配置坐标兜底。' : '该步骤没有控件定位条件或有效坐标。')
       } else if (action === 'start_app') {
         const pkg = String(args.package_name || args.package || '').trim()
@@ -370,7 +379,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
-      (['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : !hasTapLocator(step))) ||
+      (['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
       (['ai', 'hybrid'].includes(step.executor) && (step.intent?.status !== 'confirmed' || !step.intent?.description?.trim() || !step.intent?.expected_result?.trim())) ||
       (step.action === 'swipe' && !hasValidSwipeCoordinates(step)) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
@@ -404,7 +413,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
-      (['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : !hasTapLocator(step))) ||
+      (['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
       (step.action === 'swipe' && !hasValidSwipeCoordinates(step)) ||
       (step.action === 'audio_play' && (!Array.isArray(step.args?.turns) || step.args.turns.length === 0 || step.args.turns.some((turn: any) => !String(turn?.corpus_id || '').trim())))
     )
