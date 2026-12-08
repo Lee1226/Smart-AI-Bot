@@ -548,8 +548,17 @@ async def execute_recorder_gesture(req: ActionRequest, request: Request):
             pass
         try:
             coordinate_space = args.get("coordinate_space") or args.get("coordinateSpace")
-            if req.action == "long_press" and coordinate_space != "device_px":
-                raise HTTPException(status_code=422, detail="长按坐标必须使用设备物理像素（device_px）")
+            if req.action == "long_press":
+                if coordinate_space != "device_px":
+                    raise HTTPException(status_code=422, detail="长按坐标必须使用设备物理像素（device_px）")
+                try:
+                    raw_duration = float(args.get("duration_ms", 1000))
+                except (TypeError, ValueError):
+                    raw_duration = -1
+                if not raw_duration.is_integer() or not 500 <= raw_duration <= 10000:
+                    raise HTTPException(status_code=422, detail="长按时长必须为 500–10000 毫秒的整数")
+                if args.get("x") is None or args.get("y") is None:
+                    raise HTTPException(status_code=422, detail="长按必须填写有效的 X/Y 坐标")
             # Capture accessibility semantics before the gesture so the event can
             # retain the control that occupied the touched coordinates.
             try:
