@@ -164,6 +164,18 @@ def test_tap_step_validation_accepts_coordinate_first_and_requires_valid_xy():
     assert "X/Y" in exc.value.detail
 
 
+def test_build_replay_step_merges_partial_fallback_coordinates_with_args():
+    replay = build_replay_step({
+        "action": "tap",
+        "args": {"x": 30, "y": 40, "coordinate_space": "device_px"},
+        "locator": {},
+        "fallback": {"coordinates": {"x": 10}},
+    })
+    assert replay["x"] == 10
+    assert replay["y"] == 40
+    assert replay["coordinate_space"] == "device_px"
+
+
 def test_build_replay_step_normalizes_legacy_tap_element_with_locator():
     replay = build_replay_step({
         "action": "tap_element",
