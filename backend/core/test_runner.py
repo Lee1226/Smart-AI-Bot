@@ -824,6 +824,7 @@ async def _replay_step(device: WebSocketDevice, step: dict, emit) -> str:
                 matches = [
                     element for element in elements
                     if element.get("visible", True) is not False
+                    and element.get("enabled", True) is not False
                     and expected in str(element.get("contentDescription") or element.get("content_description") or "")
                 ]
                 if len(matches) == 1:
