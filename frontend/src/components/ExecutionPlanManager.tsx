@@ -576,7 +576,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                     <p className="mt-1 text-[11px] text-slate-500">运行结束后由最终验证器统一判断。</p>
                   </div>
                   {draftSteps.length > 0 ? (
-                                {draftSteps.map((step, index) => { if (index !== targetStepIndex) return null;
+                                draftSteps.map((step, index) => { if (index !== targetStepIndex) return null;
               const fallback = (step.fallback || {}) as Record<string, unknown>
               const coords = (fallback.coordinates || {}) as Record<string, unknown>
               const coordinateX = step.args?.x ?? coords.x
@@ -766,7 +766,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                   </div>
                 </div>
               )
-            })}
+            })
                   ) : (
                     <div className="rounded-xl border border-dashed border-slate-200 px-4 py-12 text-center text-sm text-slate-400">请先从左侧添加一个执行步骤。</div>
                   )}
