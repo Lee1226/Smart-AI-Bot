@@ -305,8 +305,10 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
             args[key] = fallbackCoordinates[key]
           }
         }
-        if (fallback.coordinate_space || args.coordinate_space) {
-          args.coordinate_space = fallback.coordinate_space || args.coordinate_space
+        // Swipe coordinates come from args first, so their coordinate-space
+        // marker must follow the same precedence. Fallback is legacy-only.
+        if (args.coordinate_space || fallback.coordinate_space) {
+          args.coordinate_space = args.coordinate_space || fallback.coordinate_space
         }
       }
       if ((action === 'tap' || action === 'tap_element') && step.force_coordinate) {
@@ -731,7 +733,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                 y2: step.args?.y2 ?? coords.y2,
               }
               const swipeDuration = step.args?.duration_ms ?? coords.duration_ms ?? ''
-              const swipeUsesLegacyCoordinates = (fallback.coordinate_space || step.args?.coordinate_space) !== 'device_px'
+              const swipeUsesLegacyCoordinates = (step.args?.coordinate_space || fallback.coordinate_space) !== 'device_px'
               const waitMs = step.wait_condition?.type === 'delay' ? step.wait_condition.duration_ms : ''
               return (
                 <div key={step.step_id || index} className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
