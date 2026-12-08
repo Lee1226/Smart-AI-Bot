@@ -41,6 +41,9 @@ def build_replay_step(step: Dict[str, Any]) -> Dict[str, Any]:
 
     raw: Dict[str, Any] = {"kind": action}
     raw.update(args)
+    if action == "long_press":
+        for key in ("resourceId", "text", "contentDescription", "className", "locator", "target"):
+            raw.pop(key, None)
     if action in {"tap", "tap_element"}:
         raw["force_coordinate"] = bool(step.get("force_coordinate", False))
     if action != "long_press":
