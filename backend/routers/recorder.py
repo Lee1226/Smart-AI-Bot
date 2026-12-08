@@ -110,7 +110,7 @@ def _to_replay_steps(
             else s.action
         )
         step: dict = {"kind": replay_action, "delay_ms": int(args.get("delay_ms", 0))}
-        if target and any(target.get(key) for key in (
+        if s.action != "long_press" and target and any(target.get(key) for key in (
             "text", "resource_id", "resourceId", "content_description",
             "contentDescription", "class_name", "className",
         )):
@@ -120,13 +120,13 @@ def _to_replay_steps(
         # A touched child may delegate interaction to its clickable ancestor.
         # Keep the raw child evidence, but prefer the recorded tap target for replay.
         tap_target = target.get("tap_target") if isinstance(target.get("tap_target"), dict) else {}
-        locator_source = target if s.action == "long_press" else (tap_target or target)
+        locator_source = tap_target or target
         locator = {
             "resource_id": locator_source.get("resource_id") or locator_source.get("resourceId"),
             "text": locator_source.get("text"),
             "content_description": locator_source.get("content_description") or locator_source.get("contentDescription"),
             "class_name": locator_source.get("class_name") or locator_source.get("className"),
-        }
+        } if s.action != "long_press" else {}
         locator = {key: value for key, value in locator.items() if value}
         if locator:
             step["locator"] = locator
@@ -150,14 +150,14 @@ def _to_replay_steps(
                 step["x"] = args.get("x")
             if args.get("y") is not None:
                 step["y"] = args.get("y")
-            # Also carry element identity (id/text/class) so replay can prefer
-            # element matching over stale coordinates.
-            if args.get("resourceId"):
-                step["resourceId"] = args.get("resourceId")
-            if args.get("text"):
-                step["text"] = args.get("text")
-            if args.get("className"):
-                step["className"] = args.get("className")
+            # Click replay may use semantic identity; long press is coordinate-only.
+            if s.action == "tap":
+                if args.get("resourceId"):
+                    step["resourceId"] = args.get("resourceId")
+                if args.get("text"):
+                    step["text"] = args.get("text")
+                if args.get("className"):
+                    step["className"] = args.get("className")
             # Preserve an explicit coordinate-space marker from the caller.
             # New execution-flow coordinates use device_px; unmarked legacy
             # browser actions retain their historical model-image interpretation.
@@ -548,6 +548,8 @@ async def execute_recorder_gesture(req: ActionRequest, request: Request):
             pass
         try:
             coordinate_space = args.get("coordinate_space") or args.get("coordinateSpace")
+            if req.action == "long_press" and coordinate_space != "device_px":
+                raise ValueError("长按坐标必须使用设备物理像素（device_px）")
             # Capture accessibility semantics before the gesture so the event can
             # retain the control that occupied the touched coordinates.
             try:
@@ -656,10 +658,9 @@ async def _execute_action(req: ActionRequest):
             duration_ms = int(args.get("duration_ms", 1000))
             if not 500 <= duration_ms <= 10000:
                 raise ValueError("长按时长必须在 500–10000 毫秒之间")
-            if (args.get("coordinate_space") or args.get("coordinateSpace")) == "device_px":
-                result = await device.long_press_absolute(args["x"], args["y"], duration_ms)
-            else:
-                result = await device.long_press(args["x"], args["y"], duration_ms)
+            if (args.get("coordinate_space") or args.get("coordinateSpace")) != "device_px":
+                raise ValueError("长按坐标必须使用设备物理像素（device_px）")
+            result = await device.long_press_absolute(args["x"], args["y"], duration_ms)
         elif action == "input_text":
             result = await device.input_text(args["text"], args.get("clear", False))
         elif action == "scroll":
