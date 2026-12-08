@@ -301,7 +301,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         // Match build_replay_step(): args take precedence, but coordinates stored
         // only in fallback.coordinates must still be available to single-step debug.
         for (const key of ['x1', 'y1', 'x2', 'y2', 'duration_ms']) {
-          if (args[key] === undefined && fallbackCoordinates[key] !== undefined) {
+          if ((args[key] === undefined || args[key] === null) && fallbackCoordinates[key] !== undefined) {
             args[key] = fallbackCoordinates[key]
           }
         }
