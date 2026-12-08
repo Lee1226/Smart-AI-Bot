@@ -308,17 +308,24 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         return
       }
       if (action === 'tap' || action === 'tap_element' || action === 'input_text') {
-        const { data: tree } = await api.get<{ elements: Array<Record<string, any>> }>(`/recorder/elements?device_id=${encodeURIComponent(device.id)}`)
+        let elements: Array<Record<string, any>> = []
+        try {
+          const { data: tree } = await api.get<{ elements: Array<Record<string, any>> }>(`/recorder/elements?device_id=${encodeURIComponent(device.id)}`)
+          elements = Array.isArray(tree.elements) ? tree.elements : []
+        } catch (error) {
+          if (action === 'input_text' || !hasValidTapCoordinates(step)) throw error
+          addLog('error', '读取 UI Tree 失败，将尝试使用已配置的坐标兜底。')
+        }
         const keys = [
           ['resourceId', locator.resource_id || locator.resourceId],
-          ['contentDescription', locator.content_description || locator.contentDescription],
           ['text', locator.text],
+          ['contentDescription', locator.content_description || locator.contentDescription],
         ].filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !!entry[1].trim())
         let matches: Array<Record<string, any>> = []
         let matchedBy = ''
         let ambiguousLocator = false
         for (const [key, value] of keys) {
-          const found = tree.elements.filter(element => String(element[key] || '') === value)
+          const found = elements.filter(element => String(element[key] || '') === value)
           if (found.length === 1) { matches = found; matchedBy = key; break }
           if (found.length > 1) ambiguousLocator = true
         }
