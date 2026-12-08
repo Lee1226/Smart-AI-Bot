@@ -212,6 +212,11 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     const coordinates = { ...((fallback.coordinates as Record<string, unknown>) || {}), [key]: value === '' ? '' : Number(value) }
     patchStep(index, { fallback: { ...fallback, type: 'coordinate', coordinates } })
   }
+  const patchTapCoordinateSpace = (index: number, value: string) => {
+    const step = draftSteps[index]
+    const fallback = (step.fallback || { type: 'coordinate', coordinates: {} }) as Record<string, unknown>
+    patchStep(index, { fallback: { ...fallback, type: 'coordinate', coordinate_space: value } })
+  }
   const patchSwipeCoordinate = (index: number, key: 'x1' | 'y1' | 'x2' | 'y2', value: string) => {
     const step = draftSteps[index]
     const nextValue = value === '' ? '' : Number(value)
@@ -299,7 +304,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         if (x === undefined || y === undefined || x === null || y === null || x === '' || y === '') {
           throw new Error('已启用强制坐标点击，但该步骤没有有效的 X/Y 坐标。')
         }
-        const coordinateSpace = String(step.fallback?.coordinate_space || args.coordinate_space || 'device_px')
+        const coordinateSpace = String(step.fallback?.coordinate_space || args.coordinate_space || 'image_px')
         const { data } = await api.post('/recorder/gesture', {
           device_id: device.id, action: 'tap',
           args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace },
@@ -349,7 +354,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         const x = coordinates.x !== undefined && coordinates.x !== null && coordinates.x !== '' ? coordinates.x : args.x
         const y = coordinates.y !== undefined && coordinates.y !== null && coordinates.y !== '' ? coordinates.y : args.y
         if (x !== undefined && y !== undefined && x !== null && y !== null && x !== '' && y !== '') {
-          const coordinateSpace = String(step.fallback?.coordinate_space || args.coordinate_space || 'device_px')
+          const coordinateSpace = String(step.fallback?.coordinate_space || args.coordinate_space || 'image_px')
           const { data } = await api.post('/recorder/gesture', {
             device_id: device.id, action: 'tap',
             args: { x: Number(x), y: Number(y), coordinate_space: coordinateSpace },
@@ -783,6 +788,13 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                             <div>
                               <label className={labelClass}>Y</label>
                               <input type="number" className={fieldClass} value={asNumber(coordinateY)} onChange={e => patchCoordinate(index, 'y', e.target.value)} placeholder="Y" />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className={labelClass}>{t('坐标系', 'Coordinate space')}</label>
+                              <select className={fieldClass} value={String(fallback.coordinate_space || step.args?.coordinate_space || 'image_px')} onChange={e => patchTapCoordinateSpace(index, e.target.value)}>
+                                <option value="image_px">{t('截图坐标（按截图比例换算）', 'Screenshot coordinates')}</option>
+                                <option value="device_px">{t('设备物理像素', 'Physical device pixels')}</option>
+                              </select>
                             </div>
                           </div>
                           {!step.force_coordinate && <p className="mt-2 text-[11px] text-slate-500">{t('仅当控件定位失败时使用；留空则定位失败后停止该步骤。', 'Used only if element lookup fails. If empty, the step stops when lookup fails.')}</p>}
