@@ -397,7 +397,7 @@ class WebSocketDevice:
             return None
         element = matches[0]
         cx, cy = element.get("cx"), element.get("cy")
-        if cx in (None, 0) and cy in (None, 0):
+        if cx is None or cy is None or (cx == 0 and cy == 0):
             return None
         await self.long_press_absolute(cx, cy, duration_ms)
         return f"Long-pressed '{element.get('text', '')}' ({key}={value}) at ({cx}, {cy})"
