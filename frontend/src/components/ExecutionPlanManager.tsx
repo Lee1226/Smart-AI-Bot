@@ -185,7 +185,6 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         ...step,
         args: {
           ...(step.args || {}),
-          ...(step.action === 'scroll' && !step.args?.direction ? { direction: 'up' } : {}),
         },
         locator: { ...(step.locator || {}) },
         intent: step.intent ? { ...step.intent } : { description: '', expected_result: '', source: 'legacy_import', status: 'needs_confirmation' },
@@ -307,6 +306,9 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
       const args = { ...(step.args || {}) } as Record<string, any>
       const locator = (step.locator || {}) as Record<string, any>
       let action = step.action
+      if (action === 'scroll' && !String(args.direction || '').trim()) {
+        throw new Error('请先选择滚动方向。')
+      }
       if (['tap', 'tap_element'].includes(action)) {
         if (step.force_coordinate && !hasValidTapCoordinates(step)) throw new Error('坐标优先模式必须填写有效的 X/Y 坐标。')
         if (!step.force_coordinate && !hasTapLocator(step)) throw new Error('控件优先模式必须填写 Resource ID、控件文本或控件描述。')
@@ -424,11 +426,6 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         addLog('success', data.description || data.result || '设备操作已返回')
         return
       } else if (action === 'scroll' || action === 'swipe') {
-        // The editor displays "up" as the default scroll direction; older steps may not
-        // persist that fallback in args. Ensure the device API always receives it.
-        if (action === 'scroll' && (args.direction === undefined || args.direction === null || args.direction === '')) {
-          args.direction = 'up'
-        }
         const { data } = await api.post('/recorder/action', { device_id: device.id, action, args })
         addLog('success', data.description || data.result || '设备操作已返回')
         return
@@ -448,6 +445,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
+      (step.action === 'scroll' && !String(step.args?.direction || '').trim()) ||
       (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
       (step.action === 'long_press' && (step.executor !== 'deterministic' || !hasValidLongPressCoordinates(step) || !hasValidLongPressDuration(step))) ||
       (['ai', 'hybrid'].includes(step.executor) && (step.intent?.status !== 'confirmed' || !step.intent?.description?.trim() || !step.intent?.expected_result?.trim())) ||
@@ -457,9 +455,11 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     if (invalid >= 0) {
       const step = draftSteps[invalid]
       setTargetStepIndex(invalid)
-      setEditError(step.action === 'audio_play'
-        ? '第 ' + (invalid + 1) + ' 步尚未选择有效的音频语料。'
-        : step.action === 'long_press'
+      setEditError(step.action === 'scroll' && !String(step.args?.direction || '').trim()
+        ? '第 ' + (invalid + 1) + ' 步请先选择滚动方向。'
+        : step.action === 'audio_play'
+          ? '第 ' + (invalid + 1) + ' 步尚未选择有效的音频语料。'
+          : step.action === 'long_press'
           ? (step.executor !== 'deterministic'
             ? '第 ' + (invalid + 1) + ' 步的长按仅支持 UI 确定性自动执行。'
             : !hasValidLongPressCoordinates(step)
@@ -493,6 +493,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     }
     const invalid = draftSteps.findIndex(step =>
       !step.action || !step.executor ||
+      (step.action === 'scroll' && !String(step.args?.direction || '').trim()) ||
       (['deterministic', 'hybrid'].includes(step.executor) && ['tap', 'tap_element'].includes(step.action) && (step.force_coordinate ? !hasValidTapCoordinates(step) : (!hasTapLocator(step) || (hasAnyTapCoordinate(step) && !hasValidTapCoordinates(step))))) ||
       (step.action === 'long_press' && (step.executor !== 'deterministic' || !hasValidLongPressCoordinates(step) || !hasValidLongPressDuration(step))) ||
       (step.action === 'swipe' && (!hasValidSwipeCoordinates(step) || step.args?.coordinate_space !== 'device_px')) ||
@@ -500,9 +501,11 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     )
     if (invalid >= 0) {
       const invalidStep = draftSteps[invalid]
-      setEditError(invalidStep.action === 'audio_play'
-        ? `第 ${invalid + 1} 步尚未选择有效的音频语料。`
-        : invalidStep.action === 'long_press'
+      setEditError(invalidStep.action === 'scroll' && !String(invalidStep.args?.direction || '').trim()
+        ? `第 ${invalid + 1} 步请先选择滚动方向。`
+        : invalidStep.action === 'audio_play'
+          ? `第 ${invalid + 1} 步尚未选择有效的音频语料。`
+          : invalidStep.action === 'long_press'
           ? (invalidStep.executor !== 'deterministic'
             ? `第 ${invalid + 1} 步的长按仅支持 UI 确定性自动执行。`
             : !hasValidLongPressCoordinates(invalidStep)
@@ -795,7 +798,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
 
                     <div>
                       <label className={labelClass}>{t('操作类型', 'Action')}</label>
-                      <select className={fieldClass} value={step.action} onChange={e => { const action = e.target.value; patchStep(index, { action, ...(action === 'scroll' ? { args: { ...(step.args || {}), direction: step.args?.direction || 'up' } } : {}), ...(action === 'long_press' ? { executor: 'deterministic' as const, args: { duration_ms: step.args?.duration_ms ?? 1000, coordinate_space: 'device_px' }, locator: {}, fallback: null, force_coordinate: undefined } : ['start_app', 'global_action', 'press_key', 'audio_play'].includes(action) ? { executor: 'system' } : step.executor === 'system' ? { executor: 'deterministic' } : {}) }) }}>
+                      <select className={fieldClass} value={step.action} onChange={e => { const action = e.target.value; patchStep(index, { action, ...(action === 'scroll' ? { args: { ...(step.args || {}), direction: step.action === 'scroll' ? (step.args?.direction || '') : '' } } : {}), ...(action === 'long_press' ? { executor: 'deterministic' as const, args: { duration_ms: step.args?.duration_ms ?? 1000, coordinate_space: 'device_px' }, locator: {}, fallback: null, force_coordinate: undefined } : ['start_app', 'global_action', 'press_key', 'audio_play'].includes(action) ? { executor: 'system' } : step.executor === 'system' ? { executor: 'deterministic' } : {}) }) }}>
                         {ACTIONS.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}
                         {step.action === 'tap_element' && <option value="tap_element">兼容旧步骤（点击页面元素）</option>}
                       </select>
@@ -923,7 +926,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                       <>
                         <div>
                           <label className={labelClass}>{t('滚动方向', 'Scroll direction')}</label>
-                          <select className={fieldClass} value={String(step.args?.direction || 'up')} onChange={e => patchArgs(index, 'direction', e.target.value)}>
+                          <select className={fieldClass} value={String(step.args?.direction || '')} onChange={e => patchArgs(index, 'direction', e.target.value)}>
+                            <option value="">{t('选择方向', 'Select direction')}</option>
                             <option value="up">{t('向上', 'Up')}</option><option value="down">{t('向下', 'Down')}</option><option value="left">{t('向左', 'Left')}</option><option value="right">{t('向右', 'Right')}</option>
                           </select>
                         </div>
