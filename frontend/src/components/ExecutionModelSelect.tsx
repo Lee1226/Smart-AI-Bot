@@ -50,11 +50,6 @@ export function ExecutionModelSelect({
       {!!defaultModelId && !isLoading && !isError && !models.some(model => model.id === defaultModelId) && (
         <p className="mt-1.5 text-xs text-amber-600">平台默认模型当前不可用，请重新选择模型或到平台设置中更新默认模型。</p>
       )}
-      {selected && (
-        <p className="mt-1.5 text-xs text-slate-400">
-          {selected.description || selected.capabilities?.join(' / ') || selected.model_name}
-        </p>
-      )}
     </div>
   )
 }
