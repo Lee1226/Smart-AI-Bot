@@ -183,7 +183,10 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
     setDraftSteps(selectedPlan.steps.map(step => {
       const normalized: ExecutionPlanStep = {
         ...step,
-        args: { ...(step.args || {}) },
+        args: {
+          ...(step.args || {}),
+          ...(step.action === 'scroll' && !step.args?.direction ? { direction: 'up' } : {}),
+        },
         locator: { ...(step.locator || {}) },
         intent: step.intent ? { ...step.intent } : { description: '', expected_result: '', source: 'legacy_import', status: 'needs_confirmation' },
         fallback: step.action === 'swipe' ? null : step.fallback ? { ...step.fallback } : null,
@@ -421,6 +424,11 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         addLog('success', data.description || data.result || '设备操作已返回')
         return
       } else if (action === 'scroll' || action === 'swipe') {
+        // The editor displays "up" as the default scroll direction; older steps may not
+        // persist that fallback in args. Ensure the device API always receives it.
+        if (action === 'scroll' && (args.direction === undefined || args.direction === null || args.direction === '')) {
+          args.direction = 'up'
+        }
         const { data } = await api.post('/recorder/action', { device_id: device.id, action, args })
         addLog('success', data.description || data.result || '设备操作已返回')
         return
@@ -787,7 +795,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
 
                     <div>
                       <label className={labelClass}>{t('操作类型', 'Action')}</label>
-                      <select className={fieldClass} value={step.action} onChange={e => { const action = e.target.value; patchStep(index, { action, ...(action === 'long_press' ? { executor: 'deterministic' as const, args: { duration_ms: step.args?.duration_ms ?? 1000, coordinate_space: 'device_px' }, locator: {}, fallback: null, force_coordinate: undefined } : ['start_app', 'global_action', 'press_key', 'audio_play'].includes(action) ? { executor: 'system' } : step.executor === 'system' ? { executor: 'deterministic' } : {}) }) }}>
+                      <select className={fieldClass} value={step.action} onChange={e => { const action = e.target.value; patchStep(index, { action, ...(action === 'scroll' ? { args: { ...(step.args || {}), direction: step.args?.direction || 'up' } } : {}), ...(action === 'long_press' ? { executor: 'deterministic' as const, args: { duration_ms: step.args?.duration_ms ?? 1000, coordinate_space: 'device_px' }, locator: {}, fallback: null, force_coordinate: undefined } : ['start_app', 'global_action', 'press_key', 'audio_play'].includes(action) ? { executor: 'system' } : step.executor === 'system' ? { executor: 'deterministic' } : {}) }) }}>
                         {ACTIONS.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}
                         {step.action === 'tap_element' && <option value="tap_element">兼容旧步骤（点击页面元素）</option>}
                       </select>
