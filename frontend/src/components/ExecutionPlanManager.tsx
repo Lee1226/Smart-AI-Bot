@@ -633,7 +633,6 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                 <p className="mt-1 text-xs text-slate-500">左侧管理流程步骤，右侧配置当前选中的步骤。</p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={addStep} className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100">＋ 添加步骤</button>
                 <button type="button" onClick={checkFlow} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">检查流程</button>
               </div>
             </div>
@@ -645,7 +644,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                     <h4 className="text-sm font-semibold text-slate-900">流程总览</h4>
                     <p className="mt-0.5 text-[11px] text-slate-500">共 {draftSteps.length} 个执行步骤</p>
                   </div>
-                  <button type="button" onClick={addStep} className="rounded-md px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50">＋ 添加</button>
+                  <button type="button" onClick={addStep} className="rounded-md px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50">+ 添加步骤</button>
                 </div>
                 <div className="space-y-3 p-3">
                   <details className="group rounded-lg border border-blue-100 bg-blue-50/40" >
@@ -731,7 +730,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                         </div>
                       )
                     })}
-                    {draftSteps.length === 0 && <p className="rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-400">还没有步骤，点击上方「添加步骤」开始编排。</p>}
+                    {draftSteps.length === 0 && <p className="rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-400">还没有步骤，点击「+ 添加步骤」开始编排。</p>}
                   </div>
 
                   <details className="group rounded-lg border border-slate-200 bg-slate-50/70" open={draftPostActions.length > 0}>
@@ -780,9 +779,6 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                     </div>
                     <div className="flex items-center gap-1">
                       <button type="button" title={step.action === 'audio_play' ? '请运行整份计划执行' : step.executor === 'ai' || step.executor === 'hybrid' ? 'AI / 混合计划执行器尚未接入' : '在真机上执行当前步骤'} disabled={!device || executingStep !== null || step.executor === 'ai' || step.executor === 'hybrid' || step.action === 'audio_play'} onClick={() => void executeDeviceStep(step, index)} className="rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] text-blue-700 disabled:opacity-40">{step.action === 'audio_play' || step.executor === 'ai' || step.executor === 'hybrid' ? '请运行整份计划' : executingStep === index ? '执行中…' : '单步执行'}</button>
-                      <button title={t('上移', 'Move up')} disabled={index === 0} onClick={() => moveStep(index, -1)} className="rounded border px-2 py-1 text-xs disabled:opacity-30">↑</button>
-                      <button title={t('下移', 'Move down')} disabled={index === draftSteps.length - 1} onClick={() => moveStep(index, 1)} className="rounded border px-2 py-1 text-xs disabled:opacity-30">↓</button>
-                      <button title={t('删除步骤', 'Delete step')} onClick={() => removeStep(index)} className="rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50">×</button>
                     </div>
                   </div>
                   <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
@@ -858,10 +854,8 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                               <input type="number" className={fieldClass} value={asNumber(coordinateY)} onChange={e => patchCoordinate(index, 'y', e.target.value)} placeholder="Y" />
                             </div>
                             <div className="sm:col-span-2">
-                              <p className="text-[11px] text-slate-500">{(fallback.coordinate_space || step.args?.coordinate_space) !== 'device_px' ? t('这是历史坐标步骤，保留原执行方式；重新录入坐标后将按设备物理像素处理。', 'This legacy step retains its original coordinate behavior; re-entered coordinates use native device pixels.') : t('坐标统一使用设备物理像素（px），直接对应设备原生屏幕分辨率。', 'Coordinates use native physical device pixels (px).')}</p>
                             </div>
                           </div>
-                          {!step.force_coordinate && <p className="mt-2 text-[11px] text-slate-500">{t('仅当控件定位失败时使用；留空则定位失败后停止该步骤。', 'Used only if element lookup fails. If empty, the step stops when lookup fails.')}</p>}
                         </div>
                       </>
                     )}
