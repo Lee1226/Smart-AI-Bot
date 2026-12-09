@@ -29,21 +29,23 @@ export function ExecutionModelSelect({
     if (models.some(model => model.id === defaultModelId)) onChange(defaultModelId)
   }, [value, defaultModelId, models, isLoading, isError, onChange])
   return (
-    <div>
-      <label className="mb-2 block text-sm font-semibold text-slate-700">执行模型</label>
-      <select
-        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-500/10"
-        value={value}
-        disabled={disabled || isLoading || isError || models.length === 0}
-        onChange={event => onChange(event.target.value)}
-      >
-        <option value="">{isLoading ? '正在加载模型…' : isError ? '模型列表加载失败' : '请选择模型'}</option>
-        {models.map(model => (
-          <option key={model.id} value={model.id}>
-            {model.connection_name || '未命名连接'} · {model.provider || 'provider'} · {model.model_name}
-          </option>
-        ))}
-      </select>
+    <div className="min-w-0">
+      <div className="flex min-w-0 items-center gap-3">
+        <label className="shrink-0 whitespace-nowrap text-sm font-semibold text-slate-700">执行模型</label>
+        <select
+          className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-500/10"
+          value={value}
+          disabled={disabled || isLoading || isError || models.length === 0}
+          onChange={event => onChange(event.target.value)}
+        >
+          <option value="">{isLoading ? '正在加载模型…' : isError ? '模型列表加载失败' : '请选择模型'}</option>
+          {models.map(model => (
+            <option key={model.id} value={model.id}>
+              {model.connection_name || '未命名连接'} · {model.provider || 'provider'} · {model.model_name}
+            </option>
+          ))}
+        </select>
+      </div>
       {models.length === 0 && !isLoading && !isError && (
         <p className="mt-1.5 text-xs text-amber-600">模型仓库中没有已启用的模型，请先添加并启用模型。</p>
       )}
