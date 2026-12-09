@@ -549,21 +549,27 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
         {plansLoading ? <div className="text-sm text-gray-400">{t('读取执行流程…', 'Loading execution flow…')}</div> : (
           <>
             {plans.length > 0 && selectedPlan && (
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-100 bg-blue-50/50 p-4">
-                <span className="text-xs font-medium text-gray-700">{t('当前执行流程', 'Current execution flow')}</span>
-                <span className={`rounded-full px-2 py-1 text-[11px] ${STATUS_STYLE[selectedPlan.status] || 'bg-gray-100 text-gray-600'}`}>{selectedPlan.status}</span>
-                <span className="text-xs text-gray-400">{selectedPlan.steps.length} {t('个步骤', 'steps')}</span>
-                {!editing && <div className="ml-auto flex items-center gap-2">
-                  <div className="mb-3 max-w-md">
-                    <ExecutionModelSelect value={modelId} onChange={setModelId} disabled={runMut.isPending} />
+              <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-slate-800">{t('当前执行流程', 'Current execution flow')}</span>
+                  <span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${STATUS_STYLE[selectedPlan.status] || 'bg-gray-100 text-gray-600'}`}>{selectedPlan.status}</span>
+                  <span className="text-xs text-slate-500">{selectedPlan.steps.length} {t('个步骤', 'steps')}</span>
+                </div>
+                {!editing && (
+                  <div className="mt-4 flex flex-col gap-3 border-t border-blue-100/80 pt-4 sm:flex-row sm:items-end sm:justify-between">
+                    <div className="w-full sm:max-w-xs sm:flex-1">
+                      <ExecutionModelSelect value={modelId} onChange={setModelId} disabled={runMut.isPending} />
+                    </div>
+                    <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0">
+                      <button className="h-10 flex-1 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
+                        disabled={!device || !selectedModel || runMut.isPending || selectedPlan.steps.length === 0 || selectedPlan.steps.some(step => ['ai', 'hybrid'].includes(step.executor) && (step.intent?.status !== 'confirmed' || !step.intent?.description?.trim() || !step.intent?.expected_result?.trim()))}
+                        onClick={() => runMut.mutate()}>
+                        {runMut.isPending ? t('启动中…', 'Starting…') : t('运行执行流程', 'Run flow')}
+                      </button>
+                      <button className="h-10 flex-1 rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 sm:flex-none" onClick={beginEdit}>{t('编辑步骤', 'Edit steps')}</button>
+                    </div>
                   </div>
-                  <button className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={!device || !selectedModel || runMut.isPending || selectedPlan.steps.length === 0 || selectedPlan.steps.some(step => ['ai', 'hybrid'].includes(step.executor) && (step.intent?.status !== 'confirmed' || !step.intent?.description?.trim() || !step.intent?.expected_result?.trim()))}
-                    onClick={() => runMut.mutate()}>
-                    {runMut.isPending ? t('启动中…', 'Starting…') : t('运行执行流程', 'Run flow')}
-                  </button>
-                  <button className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs hover:bg-gray-50" onClick={beginEdit}>{t('编辑步骤', 'Edit steps')}</button>
-                </div>}
+                )}
               </div>
             )}
 
