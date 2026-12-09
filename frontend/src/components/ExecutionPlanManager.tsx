@@ -1024,7 +1024,6 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
               <span className="text-xs text-slate-500">{draftSteps.length} 个步骤 · 配置修改尚未保存</span>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-600 hover:bg-slate-50" onClick={() => { setEditing(false); setEditError('') }}>取消</button>
-                <button type="button" disabled={!draftSteps[targetStepIndex] || !device || executingStep !== null || draftSteps[targetStepIndex]?.executor === 'ai' || draftSteps[targetStepIndex]?.executor === 'hybrid' || draftSteps[targetStepIndex]?.action === 'audio_play'} onClick={() => { const step = draftSteps[targetStepIndex]; if (step) void executeDeviceStep(step, targetStepIndex) }} className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-medium text-blue-700 disabled:opacity-40">{executingStep === targetStepIndex ? '执行中…' : '单步调试'}</button>
                 <button type="button" disabled={saveMut.isPending} onClick={saveVersion} className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50">{saveMut.isPending ? '保存中…' : '保存流程'}</button>
               </div>
             </div>
