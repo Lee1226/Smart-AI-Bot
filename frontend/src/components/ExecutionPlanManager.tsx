@@ -556,7 +556,6 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                 {!editing && <div className="ml-auto flex items-center gap-2">
                   <div className="mb-3 max-w-md">
                     <ExecutionModelSelect value={modelId} onChange={setModelId} disabled={runMut.isPending} />
-                    <p className="mt-1 text-[11px] text-gray-500">执行计划严格使用所选模型及其连接凭据，不启用隐式模型切换。</p>
                   </div>
                   <button className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={!device || !selectedModel || runMut.isPending || selectedPlan.steps.length === 0 || selectedPlan.steps.some(step => ['ai', 'hybrid'].includes(step.executor) && (step.intent?.status !== 'confirmed' || !step.intent?.description?.trim() || !step.intent?.expected_result?.trim()))}
