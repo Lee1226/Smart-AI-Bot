@@ -529,7 +529,6 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
           <h2 className="text-sm font-semibold text-gray-800">{t('自动化操作 · 执行流程', 'Automation · Execution flow')}</h2>
           <p className="mt-0.5 text-xs text-gray-500">{t('组织执行步骤、配置操作参数并进行单步调试。', 'Organize actions, configure steps, and debug execution.')}</p>
         </div>
-        <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] text-blue-700">{t('可视化编辑', 'Visual editor')}</span>
       </div>
       <div className="space-y-5 p-5">
         <div className="flex flex-wrap items-center gap-2">
