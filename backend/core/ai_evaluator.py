@@ -392,16 +392,21 @@ def _grade_for_score(dimension: dict, score: float) -> str:
 
 async def _actual_model_id(db, account_id: str, primary_model_id: str, response_model: str, fallback_ids: list[str]) -> str:
     candidate_ids = [primary_model_id, *fallback_ids]
-    rows = (await db.execute(select(LLMModel).where(
-        LLMModel.account_id == account_id, LLMModel.id.in_(candidate_ids)
-    ))).scalars().all()
+    rows = (await db.execute(
+        select(LLMModel, LLMConnection)
+        .join(LLMConnection, LLMConnection.id == LLMModel.connection_id)
+        .where(LLMModel.account_id == account_id, LLMModel.id.in_(candidate_ids))
+    )).all()
     response_name = _text(response_model).lower()
-    for model in rows:
+    response_provider = response_name.split("/", 1)[0] if "/" in response_name else ""
+    normalized_name = response_name.rsplit("/", 1)[-1]
+    rows.sort(key=lambda row: len(row[0].model_name or ""), reverse=True)
+    for model, connection in rows:
         name = (model.model_name or "").lower()
-        if response_name and (
-            response_name == name
-            or response_name.endswith("/" + name)
-            or response_name.startswith(name + "-")
+        if response_provider and connection.provider and connection.provider.lower() != response_provider:
+            continue
+        if normalized_name and (
+            normalized_name == name or normalized_name.startswith(name + "-")
         ):
             return model.id
     return primary_model_id
