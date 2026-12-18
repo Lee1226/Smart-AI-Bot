@@ -1179,6 +1179,7 @@ async def _evaluation_case_snapshots(result: TestResult, case: TestCase, db: Asy
     input_snapshot = _evaluation_snapshot(result.input_snapshot_json, {})
     if not isinstance(input_snapshot, dict) or not input_snapshot or (
         not input_snapshot.get("items") and not input_snapshot.get("resolved_materials")
+        and not input_snapshot.get("content") and not input_snapshot.get("type")
     ):
         try:
             case_input = json.loads(case.input_config_json or "{}")
