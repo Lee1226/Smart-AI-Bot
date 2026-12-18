@@ -1471,6 +1471,7 @@ async def get_ai_evaluation_detail(
         TestRun.id == result.run_id, TestRun.account_id == account_id,
     ))).scalar_one_or_none() if result else None
     case = await db.get(TestCase, result.case_id) if result and result.case_id else None
+    suite = await db.get(TestSuite, run.suite_id) if run and run.suite_id else None
     dimensions = (await db.execute(select(AIQualityDimensionResult).where(
         AIQualityDimensionResult.evaluation_id == evaluation.id
     ))).scalars().all()
@@ -1480,8 +1481,9 @@ async def get_ai_evaluation_detail(
     return {
         "id": evaluation.id, "status": evaluation.status,
         "test_result_id": evaluation.test_result_id, "run_id": run.id if run else None,
-        "test_case_name": (case.name or result.target_name or case.path) if case and result else "",
+        "test_case_name": (case.name or case.path) if case else (result.target_name if result else ""),
         "suite_id": run.suite_id if run else None,
+        "suite_name": suite.name if suite else "已归档",
         "total_score": float(evaluation.total_score) if evaluation.total_score is not None else None,
         "evaluation_summary": evaluation.evaluation_summary,
         "error_message": evaluation.error_message,
