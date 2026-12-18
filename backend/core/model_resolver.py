@@ -54,8 +54,12 @@ async def resolve_model_config(db, account_id: str, model_id: str) -> dict:
     }
 
 
-async def resolve_model_fallbacks(db, account_id: str, model_id: str):
-    """Resolve only the selected model's direct fallback list (never recursively)."""
+async def resolve_model_fallbacks(db, account_id: str, model_id: str, fallback_ids_override=None):
+    """Resolve only the selected model's direct fallback list (never recursively).
+
+    An optional ID snapshot lets a historical evaluation use the fallback policy
+    captured when that evaluation was created.
+    """
     import json
     import logging
 
@@ -64,7 +68,10 @@ async def resolve_model_fallbacks(db, account_id: str, model_id: str):
     logger = logging.getLogger(__name__)
     model, _ = await validate_model_selection(db, account_id, model_id)
     try:
-        fallback_ids = json.loads(model.fallback_model_ids_json or "[]")
+        fallback_ids = (
+            fallback_ids_override if fallback_ids_override is not None
+            else json.loads(model.fallback_model_ids_json or "[]")
+        )
     except (TypeError, ValueError):
         logger.warning("Ignoring malformed fallback model list for model %s", model_id)
         return []
