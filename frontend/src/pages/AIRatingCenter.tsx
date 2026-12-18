@@ -68,7 +68,8 @@ export default function AIRatingCenter() {
   const { notify } = useToast()
   const navigate = useNavigate()
   const location = useLocation()
-  const isEvaluationPage = location.pathname === '/ratings/evaluations'
+  const evaluationId = location.pathname.match(/^\/ratings\/evaluations\/([^/]+)$/)?.[1] || ''
+  const isEvaluationPage = location.pathname === '/ratings/evaluations' || !!evaluationId
   const ruleSetId = location.pathname.match(/^\/ratings\/([^/]+)$/)?.[1] || ''
   const isRuleSetDetail = !!ruleSetId && !isEvaluationPage
   const [file, setFile] = useState<File | null>(null)
@@ -375,7 +376,7 @@ export default function AIRatingCenter() {
         <button type="button" aria-current="page"
           className="border-b-2 border-blue-600 px-4 py-2.5 text-sm font-semibold text-blue-700">AI评测</button>
       </nav>
-      <AIRatingEvaluation />
+      <AIRatingEvaluation evaluationId={evaluationId || undefined} />
     </div>
   )
 
