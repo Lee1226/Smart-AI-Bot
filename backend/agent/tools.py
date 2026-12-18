@@ -276,6 +276,34 @@ TOOLS: list[dict] = [
     {
         "type": "function",
         "function": {
+            "name": "capture_output",
+            "description": (
+                "Capture the current app response as explicit evidence for later AI quality evaluation. "
+                "Call this after the app under test has displayed the AI-generated answer or result that "
+                "the test case is evaluating, and before navigating away. It captures visible UI text "
+                "and/or a screenshot. Do NOT use it for navigation screenshots, Agent thoughts, or logs. "
+                "This does not decide whether the test passed or failed."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "include": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["text", "screenshot"]},
+                        "description": "Evidence types to capture. Defaults to both visible UI text and screenshot."
+                    },
+                    "note": {
+                        "type": "string",
+                        "description": "Optional short note identifying the response or output being captured."
+                    }
+                },
+                "required": []
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "request_screenshot",
             "description": (
                 "Request a screenshot to be included in the NEXT step's input. "
