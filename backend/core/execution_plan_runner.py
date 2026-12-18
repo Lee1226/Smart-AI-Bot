@@ -366,6 +366,7 @@ async def execute_execution_plan_run(
 
         await run_lifecycle_actions(device, lifecycle_pre_actions, "执行前处理", emit)
         action_history = []
+        captured_outputs: list[dict] = []
         step_count = 0
         total_tokens = 0
         final_status = "pass"
@@ -383,7 +384,7 @@ async def execute_execution_plan_run(
                 raise ValueError(f"步骤 {index + 1} 动作类型不受支持：{action}")
             if executor not in {"deterministic", "ai", "hybrid", "system"}:
                 raise ValueError(f"步骤 {index + 1} 执行方式无效：{executor}")
-            if executor == "system" and action not in {"start_app", "global_action", "press_key", "audio_play"}:
+            if executor == "system" and action not in {"start_app", "global_action", "press_key", "audio_play", "capture_output"}:
                 raise ValueError(f"步骤 {index + 1} 不支持系统动作：{action}")
             if executor in {"ai", "hybrid"}:
                 intent = step.get("intent") if isinstance(step.get("intent"), dict) else {}
@@ -397,7 +398,50 @@ async def execute_execution_plan_run(
             step_tokens = 0
             step_verified = False
             try:
-                if action == "audio_play":
+                if action == "capture_output":
+                    args = step.get("args") if isinstance(step.get("args"), dict) else {}
+                    include = args.get("include") if isinstance(args.get("include"), list) else ["text", "screenshot"]
+                    include = [item for item in include if item in {"text", "screenshot"}]
+                    if not include:
+                        include = ["text", "screenshot"]
+                    captured_items = []
+                    if "text" in include:
+                        try:
+                            ui_text, elements = await device.get_ui_state()
+                            if not ui_text and elements:
+                                visible = []
+                                for element in elements:
+                                    if element.get("visible", True) is False:
+                                        continue
+                                    value = str(element.get("text") or element.get("contentDescription") or element.get("content_description") or "").strip()
+                                    if value and value not in visible:
+                                        visible.append(value)
+                                ui_text = "\\n".join(visible)
+                            if ui_text.strip():
+                                captured_items.append({"type": "text", "content": ui_text[:20000], "source": "visible_ui_text"})
+                        except Exception as ui_error:
+                            await emit(f"  输出文本采集失败：{ui_error}")
+                    if "screenshot" in include:
+                        try:
+                            image_bytes = await device.screenshot()
+                            captured_items.append({
+                                "type": "image", "mime_type": "image/png",
+                                "content_base64": base64.b64encode(image_bytes).decode("ascii"),
+                                "source": "device_screenshot",
+                            })
+                        except Exception as screenshot_error:
+                            await emit(f"  输出截图采集失败：{screenshot_error}")
+                    if not captured_items:
+                        raise RuntimeError("未能采集到可用的 UI 文本或截图")
+                    captured_outputs.append({
+                        "step": index + 1,
+                        "captured_at": datetime.utcnow().isoformat() + "Z",
+                        "note": str(args.get("note") or "").strip()[:300],
+                        "items": captured_items,
+                    })
+                    step_result = f"已采集当前应用输出，保存 {len(captured_items)} 项评分证据"
+                    step_verified = True
+                elif action == "audio_play":
                     from db.audio_models import AudioCorpus
                     from core.audio_player import play_audio_file
                     turns = step.get("args", {}).get("turns", [])
@@ -452,6 +496,17 @@ async def execute_execution_plan_run(
                             "transcript": audio_transcript, "expected_result": audio_expected,
                             "playback": playback, "wait_after_ms": wait_ms,
                         })
+                        round_items = []
+                        if response_text:
+                            round_items.append({"type": "text", "content": response_text, "source": "visible_ui_text"})
+                        if round_shot:
+                            round_items.append({"type": "image", "mime_type": "image/png", "content_base64": round_shot, "source": "device_screenshot"})
+                        if round_items:
+                            captured_outputs.append({
+                                "step": index + 1, "round": round_index + 1,
+                                "captured_at": datetime.utcnow().isoformat() + "Z",
+                                "note": f"音频语料轮次：{audio_name}", "items": round_items,
+                            })
                         async with AsyncSessionLocal() as audio_db:
                             audio_db.add(TestStepLog(
                                 result_id=result.id, step=index + 1,
@@ -472,6 +527,10 @@ async def execute_execution_plan_run(
                         v_provider, v_model, v_key, v_base, verifier_fallbacks, verifier_extra_kwargs,
                     )
                     step_tokens = ai_result.total_tokens
+                    for captured in getattr(ai_result, "actual_outputs", []) or []:
+                        record = dict(captured)
+                        record["plan_step"] = index + 1
+                        captured_outputs.append(record)
                     step_result = ai_result.reason
                     if ai_result.status != "pass":
                         raise RuntimeError(ai_result.reason or "AI 未能完成当前步骤")
@@ -561,10 +620,24 @@ async def execute_execution_plan_run(
 
         validation_passed = final_status == "pass"
         async with AsyncSessionLocal() as db:
+            capture_updates = {}
+            if captured_outputs:
+                capture_updates = {
+                    "actual_output_snapshot_json": json.dumps({
+                        "version": 1, "source": "explicit_capture_action", "items": captured_outputs,
+                    }, ensure_ascii=False),
+                    "result_capture_status": "ready",
+                    "result_capture_error": "",
+                    "result_capture_metadata_json": json.dumps({
+                        "capture_count": len(captured_outputs),
+                        "capture_steps": sorted({int(item.get("step") or 0) for item in captured_outputs if isinstance(item, dict)}),
+                    }, ensure_ascii=False),
+                }
             await db.execute(update(TestResult).where(TestResult.id == result.id).values(
                 status=final_status, reason=final_reason, steps=step_count,
                 screenshot_b64=final_screenshot, action_history_json=json.dumps(action_history, ensure_ascii=False),
                 total_tokens=total_tokens, finished_at=datetime.utcnow(),
+                **capture_updates,
             ))
             await db.execute(update(TestRun).where(TestRun.id == run_id).values(
                 status="done", finished_at=datetime.utcnow()
