@@ -180,6 +180,8 @@ async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple
     config = snapshot if isinstance(snapshot, dict) else {}
     parts: list[dict] = []
     evidence: list[dict] = []
+    if _text(config.get("snapshot_error")):
+        raise ValueError("测试执行时未能冻结输入语料：" + _text(config.get("snapshot_error")))
 
     frozen_materials = config.get("resolved_materials")
     if isinstance(frozen_materials, list):
