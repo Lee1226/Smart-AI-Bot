@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import logging
 import math
@@ -91,7 +92,7 @@ def _extract_file_text(path: Path) -> str:
             if len(blocks) >= 1200:
                 break
         workbook.release_resources()
-        return "\\n".join(blocks)[:30000]
+        return "\n".join(blocks)[:30000]
     if suffix == ".xlsx":
         from openpyxl import load_workbook
         workbook = load_workbook(str(path), read_only=True, data_only=True)
@@ -118,7 +119,7 @@ def _extract_file_text(path: Path) -> str:
                 if getattr(shape, "has_text_frame", False) and shape.text.strip():
                     blocks.append(shape.text.strip())
         return "\n".join(blocks)[:30000]
-    raise ValueError(f"暂不支持提取 {suffix or '未知格式'} 文件内容；支持 PDF、DOCX、XLSX、PPTX、TXT、MD、CSV、JSON")
+    raise ValueError(f"暂不支持提取 {suffix or '未知格式'} 文件内容；支持 PDF、DOCX、XLS、XLSX、PPTX、TXT、MD、CSV、JSON")
 
 
 def _extract_video_frames(path: Path, evidence_prefix: str, name: str) -> tuple[list[dict], list[dict]]:
@@ -200,7 +201,7 @@ async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple
                     parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 图片输入：「{name}」"})
                     parts.append({"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}})
             elif content:
-                parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 输入材料「{name}」：\\n{content}"})
+                parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 输入材料「{name}」：\n{content}"})
             evidence.append(item)
         return parts, evidence
 
