@@ -42,6 +42,8 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
   const queryClient = useQueryClient()
   const [view, setView] = useState<View>(() => location.search.includes('view=history') ? 'history' : 'pending')
   const [search, setSearch] = useState('')
+  const [pendingPage, setPendingPage] = useState(1)
+  const [historyPage, setHistoryPage] = useState(1)
   const [materialResultId, setMaterialResultId] = useState('')
   useEffect(() => {
     setView(location.search.includes('view=history') ? 'history' : 'pending')
@@ -54,13 +56,13 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
     refetchInterval: evaluationId ? false : 10000,
   })
   const pending = useQuery({
-    queryKey: ['ai-evaluation-pending', search],
-    queryFn: () => api.get<Page<PendingResult>>('/ratings/evaluations/eligible-results', { params: { q: search, page: 1, page_size: 20 } }).then(r => r.data),
+    queryKey: ['ai-evaluation-pending', search, pendingPage],
+    queryFn: () => api.get<Page<PendingResult>>('/ratings/evaluations/eligible-results', { params: { q: search, page: pendingPage, page_size: 20 } }).then(r => r.data),
     enabled: !evaluationId && view === 'pending',
   })
   const history = useQuery({
-    queryKey: ['ai-evaluation-history', search],
-    queryFn: () => api.get<Page<EvaluationRow>>('/ratings/evaluations', { params: { q: search, page: 1, page_size: 20 } }).then(r => r.data),
+    queryKey: ['ai-evaluation-history', search, historyPage],
+    queryFn: () => api.get<Page<EvaluationRow>>('/ratings/evaluations', { params: { q: search, page: historyPage, page_size: 20 } }).then(r => r.data),
     enabled: !evaluationId && view === 'history',
     refetchInterval: !evaluationId && view === 'history' ? 10000 : false,
   })
@@ -179,18 +181,20 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
             <button type="button" role="tab" aria-selected={view === 'pending'} onClick={() => setView('pending')} className={'border-b-2 px-1 pb-3 text-sm font-semibold ' + (view === 'pending' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800')}>待评测</button>
             <button type="button" role="tab" aria-selected={view === 'history'} onClick={() => setView('history')} className={'border-b-2 px-1 pb-3 text-sm font-semibold ' + (view === 'history' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800')}>评测记录</button>
           </div>
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索测试用例或套件…" className="mb-3 w-full max-w-xs rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-blue-400"/>
+          <input value={search} onChange={e => { setSearch(e.target.value); setPendingPage(1); setHistoryPage(1) }} placeholder="搜索测试用例或套件…" className="mb-3 w-full max-w-xs rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-blue-400"/>
         </div>
         {view === 'pending' ? <div>
           {pending.isLoading && <div className="p-10 text-center text-sm text-slate-400">正在加载待评测结果…</div>}
           {pending.isError && <div className="p-10 text-center text-sm text-rose-600">待评测列表加载失败，请刷新重试。</div>}
           {!pending.isLoading && !pending.isError && !pendingItems.length && <div className="px-5 py-12 text-center"><div className="text-sm font-semibold text-slate-800">暂无执行结果</div><p className="mt-2 text-xs text-slate-500">当前账户下的测试用例执行结果会显示在这里。</p></div>}
           {!!pendingItems.length && <div className="overflow-x-auto"><table className="w-full min-w-[980px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-5 py-3 font-medium">测试用例</th><th className="px-4 py-3 font-medium">所属套件</th><th className="px-4 py-3 font-medium">执行状态</th><th className="px-4 py-3 font-medium">采集证据</th><th className="px-4 py-3 font-medium">评测资格 / 暂不可评测原因</th><th className="px-5 py-3 text-right font-medium">操作</th></tr></thead><tbody>{pendingItems.map(row => <tr key={row.test_result_id} className="border-t border-slate-100"><td className="px-5 py-3"><div className="font-medium text-slate-800">{row.test_case_name}</div>{row.actual_output_preview && <div className="mt-1 max-w-[320px] truncate text-xs font-normal text-slate-400">{row.actual_output_preview}</div>}</td><td className="px-4 py-3 text-slate-600">{row.suite_name}</td><td className="px-4 py-3 text-slate-600">{executionStatusText(row.execution_status)}</td><td className="px-4 py-3 text-slate-600">{row.capture_count} 组</td><td className="px-4 py-3"><div className={'text-xs font-semibold ' + (row.can_evaluate ? 'text-emerald-700' : 'text-amber-700')}>{row.can_evaluate ? '可评测' : '暂不可评测'}</div>{row.ineligible_reasons?.length > 0 && <ul className="mt-1 space-y-1 text-xs leading-5 text-amber-700">{row.ineligible_reasons.map((reason, index) => <li key={index}>· {reason}</li>)}</ul>}{row.eligibility_warnings?.map((warning, index) => <div key={index} className="mt-1 text-xs leading-5 text-slate-500">提示：{warning}</div>)}</td><td className="px-5 py-3 text-right"><button type="button" disabled={start.isPending || !row.can_evaluate} onClick={() => setMaterialResultId(row.test_result_id)} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40">{row.can_evaluate ? '选择材料并评测' : '暂不可评测'}</button></td></tr>)}</tbody></table></div>}
+          {(pending.data?.total || 0) > 20 && <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-xs text-slate-500"><span>共 {pending.data?.total} 条，第 {pendingPage} / {Math.ceil((pending.data?.total || 0) / 20)} 页</span><div className="flex gap-2"><button type="button" disabled={pendingPage <= 1} onClick={() => setPendingPage(p => Math.max(1, p - 1))} className="rounded-md border border-slate-200 px-3 py-1.5 disabled:opacity-40">上一页</button><button type="button" disabled={pendingPage >= Math.ceil((pending.data?.total || 0) / 20)} onClick={() => setPendingPage(p => p + 1)} className="rounded-md border border-slate-200 px-3 py-1.5 disabled:opacity-40">下一页</button></div></div>}
         </div> : <div>
           {history.isLoading && <div className="p-10 text-center text-sm text-slate-400">正在加载评测记录…</div>}
           {history.isError && <div className="p-10 text-center text-sm text-rose-600">评测记录加载失败，请刷新重试。</div>}
           {!history.isLoading && !history.isError && !historyItems.length && <div className="px-5 py-12 text-center"><div className="text-sm font-semibold text-slate-800">暂无评测记录</div><p className="mt-2 text-xs text-slate-500">发起 AI 评测后，每一次评分都会在这里保留独立记录。</p></div>}
           {!!historyItems.length && <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-5 py-3 font-medium">测试用例</th><th className="px-4 py-3 font-medium">评测状态</th><th className="px-4 py-3 font-medium">加权总分</th><th className="px-4 py-3 font-medium">评分模型</th><th className="px-4 py-3 font-medium">评测时间</th><th className="px-5 py-3 text-right font-medium">操作</th></tr></thead><tbody>{historyItems.map(row => <tr key={row.id} className="border-t border-slate-100"><td className="px-5 py-3"><div className="font-medium text-slate-800">{row.test_case_name}</div><div className="mt-0.5 text-xs text-slate-400">{row.suite_name}</div></td><td className="px-4 py-3"><StatusPill status={row.status}/></td><td className="px-4 py-3 font-semibold tabular-nums text-slate-800">{row.total_score === null ? '—' : Number(row.total_score).toFixed(2)}</td><td className="px-4 py-3 text-xs text-slate-600">{row.model_name || '—'}</td><td className="px-4 py-3 text-xs text-slate-500">{timeText(row.finished_at || row.created_at)}</td><td className="px-5 py-3 text-right"><button type="button" onClick={() => navigate('/ratings/evaluations/' + row.id + '?view=history')} className="rounded-md px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50">查看详情</button></td></tr>)}</tbody></table></div>}
+          {(history.data?.total || 0) > 20 && <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-xs text-slate-500"><span>共 {history.data?.total} 条，第 {historyPage} / {Math.ceil((history.data?.total || 0) / 20)} 页</span><div className="flex gap-2"><button type="button" disabled={historyPage <= 1} onClick={() => setHistoryPage(p => Math.max(1, p - 1))} className="rounded-md border border-slate-200 px-3 py-1.5 disabled:opacity-40">上一页</button><button type="button" disabled={historyPage >= Math.ceil((history.data?.total || 0) / 20)} onClick={() => setHistoryPage(p => p + 1)} className="rounded-md border border-slate-200 px-3 py-1.5 disabled:opacity-40">下一页</button></div></div>}
         </div>}
       </section>
       {start.isError && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">{(start.error as any)?.response?.data?.detail || '发起 AI 评测失败，请检查评分模型和评测配置。'}</div>}
