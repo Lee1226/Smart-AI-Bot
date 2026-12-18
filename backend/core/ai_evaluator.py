@@ -376,10 +376,15 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
                 result_row.input_snapshot_json = json.dumps(result_input, ensure_ascii=False)
             evidence_snapshot = []
             for evidence_item in all_evidence:
+                safe_metadata = {
+                    key: value for key, value in (evidence_item.get("metadata") or {}).items()
+                    if key != "content_base64"
+                }
                 descriptor = {
                     key: value for key, value in evidence_item.items()
-                    if key not in {"content_snapshot"}
+                    if key not in {"content_snapshot", "metadata"}
                 }
+                descriptor["metadata"] = safe_metadata
                 evidence_snapshot.append(descriptor)
                 db.add(AIQualityEvidence(
                     evaluation_id=evaluation_id,
@@ -388,7 +393,7 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
                     source_id=evidence_item.get("source_id", ""),
                     content_snapshot=evidence_item.get("content_snapshot", ""),
                     storage_uri="",
-                    metadata_json=json.dumps(evidence_item.get("metadata", {}), ensure_ascii=False),
+                    metadata_json=json.dumps(safe_metadata, ensure_ascii=False),
                     content_hash=evidence_item.get("content_hash", ""),
                 ))
             evaluation.evidence_snapshot_json = json.dumps(evidence_snapshot, ensure_ascii=False)
