@@ -555,6 +555,10 @@ async def execute_execution_plan_run(
                             v_provider, v_model, v_key, v_base, verifier_fallbacks, verifier_extra_kwargs,
                         )
                         step_tokens = ai_result.total_tokens
+                        for captured in getattr(ai_result, "actual_outputs", []) or []:
+                            record = dict(captured)
+                            record["plan_step"] = index + 1
+                            captured_outputs.append(record)
                         step_result = f"AI 恢复：{ai_result.reason}"
                         if ai_result.status != "pass":
                             raise RuntimeError(ai_result.reason or "AI 恢复失败")
