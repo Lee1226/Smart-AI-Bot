@@ -1,8 +1,4 @@
-"""Account-scoped APIs for AI rating rule sets.
-
-This phase manages rules and explicit TestCase bindings only. Evaluation execution
-is intentionally introduced after evidence extraction has been validated.
-"""
+"""Account-scoped APIs for AI rating rules, bindings, and evaluation history."""
 import hashlib
 import json
 from datetime import datetime
