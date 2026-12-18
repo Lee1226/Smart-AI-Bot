@@ -240,7 +240,7 @@ def _resolve_actual_outputs(snapshot: dict, source_id: str = "") -> tuple[list[d
                 parts.append({"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}})
                 evidence.append({
                     "evidence_id": evidence_id, "role": "output", "evidence_type": "image",
-                    "source_type": "test_result_capture", "source_id": "",
+                    "source_type": "test_result_capture", "source_id": source_id,
                     "name": "实际输出截图", "content_snapshot": "",
                     "content_hash": _hash_bytes(payload),
                     "metadata": {"step": capture.get("step"), "plan_step": capture.get("plan_step"), "note": capture.get("note"), "mime_type": mime_type, "content_base64": encoded},
