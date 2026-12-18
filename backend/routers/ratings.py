@@ -1173,6 +1173,40 @@ def _evaluation_snapshot(raw: str, fallback: dict | list) -> dict | list:
         return fallback
 
 
+async def _evaluation_case_snapshots(result: TestResult, case: TestCase, db: AsyncSession,
+                                    account_id: str) -> tuple[dict, dict]:
+    """Use immutable run snapshots when present; fall back to the case's configured inputs for legacy/node runs."""
+    input_snapshot = _evaluation_snapshot(result.input_snapshot_json, {})
+    if not isinstance(input_snapshot, dict) or not input_snapshot or (
+        not input_snapshot.get("items") and not input_snapshot.get("resolved_materials")
+    ):
+        try:
+            case_input = json.loads(case.input_config_json or "{}")
+            if not isinstance(case_input, dict):
+                case_input = {"version": 1, "items": []}
+        except (TypeError, ValueError):
+            case_input = {"version": 1, "items": []}
+        case_input.setdefault("version", 1)
+        case_input.setdefault("items", [])
+        case_input.update({"source": "test_case.input_config",
+                           "test_case_name": case.name or case.path,
+                           "test_case_path": case.path})
+        try:
+            from core.ai_evaluator import _resolve_input_materials
+            _, resolved_materials = await _resolve_input_materials(db, account_id, case_input)
+            case_input["resolved_materials"] = resolved_materials
+        except Exception as exc:
+            case_input["snapshot_error"] = str(exc)[:1000]
+        input_snapshot = case_input
+    expected_snapshot = _evaluation_snapshot(result.expected_output_snapshot_json, {})
+    if not isinstance(expected_snapshot, dict) or not expected_snapshot or (
+        not expected_snapshot.get("content") and case.expected
+    ):
+        expected_snapshot = {"type": "text", "content": case.expected or "",
+                             "source": "test_case.expected" if case.expected else "not_configured"}
+    return input_snapshot, expected_snapshot
+
+
 def _evaluation_material_candidates(result: TestResult, step_logs: list[TestStepLog]) -> list[dict]:
     """Expose selectable execution evidence without modifying the original test result."""
     candidates: list[dict] = []
@@ -1229,14 +1263,14 @@ def _eligible_result_statement(account_id: str):
         RatingRuleSet, RatingRuleSet.id == RatingRuleContent.rule_set_id
     ).where(
         TestCaseRatingBinding.account_id == account_id,
-        TestCaseRatingBinding.test_case_id == TestResult.case_id,
+        TestCaseRatingBinding.test_case_id == func.coalesce(TestResult.case_id, TestRun.test_case_id),
         TestCaseRatingBinding.enabled.is_(True),
         RatingRuleSet.status == "active",
     ).exists()
     return (
         select(TestResult, TestCase, TestRun, TestSuite)
         .join(TestRun, TestRun.id == TestResult.run_id)
-        .join(TestCase, TestCase.id == TestResult.case_id)
+        .join(TestCase, TestCase.id == func.coalesce(TestResult.case_id, TestRun.test_case_id))
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
             and_(
@@ -1246,7 +1280,7 @@ def _eligible_result_statement(account_id: str):
                 ),
                 or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
             ),
-            TestResult.case_id.is_not(None),
+            func.coalesce(TestResult.case_id, TestRun.test_case_id).is_not(None),
             TestResult.finished_at.is_not(None),
             TestRun.status.in_(["done", "error", "cancelled"]),
             active_binding,
@@ -1355,7 +1389,7 @@ async def list_evaluation_eligible_results(
     statement = (
         select(TestResult, TestCase, TestRun, TestSuite)
         .join(TestRun, TestRun.id == TestResult.run_id)
-        .outerjoin(TestCase, TestCase.id == TestResult.case_id)
+        .outerjoin(TestCase, TestCase.id == func.coalesce(TestResult.case_id, TestRun.test_case_id))
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(or_(
             TestRun.account_id == account_id,
@@ -1423,7 +1457,7 @@ async def list_ai_evaluations(
         select(AIQualityEvaluation, TestResult, TestCase, TestRun, TestSuite, LLMModel)
         .join(TestResult, TestResult.id == AIQualityEvaluation.test_result_id)
         .join(TestRun, TestRun.id == TestResult.run_id)
-        .outerjoin(TestCase, TestCase.id == TestResult.case_id)
+        .outerjoin(TestCase, TestCase.id == func.coalesce(TestResult.case_id, TestRun.test_case_id))
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .outerjoin(LLMModel, LLMModel.id == AIQualityEvaluation.model_id)
         .where(AIQualityEvaluation.account_id == account_id,
@@ -1436,7 +1470,7 @@ async def list_ai_evaluations(
         select(func.count(AIQualityEvaluation.id))
         .join(TestResult, TestResult.id == AIQualityEvaluation.test_result_id)
         .join(TestRun, TestRun.id == TestResult.run_id)
-        .outerjoin(TestCase, TestCase.id == TestResult.case_id)
+        .outerjoin(TestCase, TestCase.id == func.coalesce(TestResult.case_id, TestRun.test_case_id))
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(AIQualityEvaluation.account_id == account_id,
             or_(
@@ -1492,7 +1526,7 @@ async def get_evaluation_materials(
     row = (await db.execute(
         select(TestResult, TestRun, TestCase)
         .join(TestRun, TestRun.id == TestResult.run_id)
-        .outerjoin(TestCase, TestCase.id == TestResult.case_id)
+        .outerjoin(TestCase, TestCase.id == func.coalesce(TestResult.case_id, TestRun.test_case_id))
         .where(
             TestResult.id == test_result_id,
             and_(
@@ -1509,16 +1543,16 @@ async def get_evaluation_materials(
     result, run, case = row
     if result.finished_at is None or run.status not in {"done", "error", "cancelled"}:
         raise HTTPException(status_code=409, detail="测试执行尚未结束，暂不能准备 AI 评测材料")
+    if case is None:
+        raise HTTPException(status_code=409, detail="该执行结果未关联普通测试用例，无法读取用例评分配置")
     logs = (await db.execute(
         select(TestStepLog).where(TestStepLog.result_id == result.id).order_by(TestStepLog.step, TestStepLog.id)
     )).scalars().all()
-    return {
-        "test_result_id": result.id,
-        "test_case_name": (case.name or case.path) if case else result.target_name,
-        "input_snapshot": _evaluation_snapshot(result.input_snapshot_json, {}),
-        "expected_output_snapshot": _evaluation_snapshot(result.expected_output_snapshot_json, {}),
-        "materials": _evaluation_material_candidates(result, logs),
-    }
+    input_snapshot, expected_snapshot = await _evaluation_case_snapshots(result, case, db, account_id)
+    return {"test_result_id": result.id, "test_case_id": case.id,
+            "test_case_name": case.name or case.path, "input_snapshot": input_snapshot,
+            "expected_output_snapshot": expected_snapshot,
+            "materials": _evaluation_material_candidates(result, logs)}
 
 
 @router.post("/evaluations/test-results/{test_result_id}", status_code=202)
@@ -1531,7 +1565,7 @@ async def start_ai_evaluation(
     row = (await db.execute(
         select(TestResult, TestRun, TestCase, TestSuite)
         .join(TestRun, TestRun.id == TestResult.run_id)
-        .join(TestCase, TestCase.id == TestResult.case_id)
+        .join(TestCase, TestCase.id == func.coalesce(TestResult.case_id, TestRun.test_case_id))
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
             TestResult.id == test_result_id,
@@ -1547,15 +1581,16 @@ async def start_ai_evaluation(
     if not row:
         raise HTTPException(status_code=404, detail="测试用例执行结果不存在")
     result, run, case, suite = row
+    if case is None:
+        raise HTTPException(status_code=409, detail="该执行结果未关联普通测试用例，无法套用用例评分配置")
     if result.finished_at is None or run.status not in {"done", "error", "cancelled"}:
         raise HTTPException(status_code=409, detail="测试执行尚未结束，暂不能发起 AI 评测")
-    input_snapshot = _evaluation_snapshot(result.input_snapshot_json, {})
+    input_snapshot, expected_snapshot = await _evaluation_case_snapshots(result, case, db, account_id)
     if not isinstance(input_snapshot, dict):
         input_snapshot = {}
     snapshot_warning = input_snapshot.pop("snapshot_error", "")
     if snapshot_warning:
         input_snapshot["snapshot_warning"] = str(snapshot_warning)
-    expected_snapshot = _evaluation_snapshot(result.expected_output_snapshot_json, {})
     logs = (await db.execute(
         select(TestStepLog).where(TestStepLog.result_id == result.id).order_by(TestStepLog.step, TestStepLog.id)
     )).scalars().all()
@@ -1718,7 +1753,8 @@ async def get_ai_evaluation_detail(
             and_(TestRun.account_id.is_(None), result.account_id == account_id),
         ),
     ))).scalar_one_or_none() if result else None
-    case = await db.get(TestCase, result.case_id) if result and result.case_id else None
+    resolved_case_id = (result.case_id or (run.test_case_id if run else None)) if result else None
+    case = await db.get(TestCase, resolved_case_id) if resolved_case_id else None
     suite = await db.get(TestSuite, run.suite_id) if run and run.suite_id else None
     dimensions = (await db.execute(select(AIQualityDimensionResult).where(
         AIQualityDimensionResult.evaluation_id == evaluation.id
