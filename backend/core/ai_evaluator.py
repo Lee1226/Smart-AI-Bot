@@ -76,6 +76,22 @@ def _extract_file_text(path: Path) -> str:
             for row in table.rows:
                 blocks.append(" | ".join(cell.text.strip() for cell in row.cells))
         return "\n".join(blocks)[:30000]
+    if suffix == ".xls":
+        import xlrd
+        workbook = xlrd.open_workbook(str(path), on_demand=True)
+        blocks = []
+        for sheet in workbook.sheets():
+            blocks.append(f"[工作表：{sheet.name}]")
+            for row_index in range(min(sheet.nrows, 1000)):
+                values = [str(value) for value in sheet.row_values(row_index) if value not in ("", None)]
+                if values:
+                    blocks.append(" | ".join(values))
+                if len(blocks) >= 1200:
+                    break
+            if len(blocks) >= 1200:
+                break
+        workbook.release_resources()
+        return "\\n".join(blocks)[:30000]
     if suffix == ".xlsx":
         from openpyxl import load_workbook
         workbook = load_workbook(str(path), read_only=True, data_only=True)
