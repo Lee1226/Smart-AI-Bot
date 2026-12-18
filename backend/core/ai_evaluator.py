@@ -21,7 +21,7 @@ from agent.llm import ModelTarget, resilient_completion
 from core.model_resolver import resolve_model_config, resolve_model_fallbacks
 from core.settings_store import load_settings
 from db.database import AsyncSessionLocal
-from db.models import LLMModel, LLMConnection
+from db.models import LLMModel, LLMConnection, TestResult
 from db.rating_models import (
     AIQualityDimensionResult,
     AIQualityEvidence,
@@ -65,6 +65,27 @@ async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple
     config = snapshot if isinstance(snapshot, dict) else {}
     parts: list[dict] = []
     evidence: list[dict] = []
+
+    frozen_materials = config.get("resolved_materials")
+    if isinstance(frozen_materials, list):
+        for item in frozen_materials:
+            if not isinstance(item, dict):
+                continue
+            evidence_id = _text(item.get("evidence_id"))
+            evidence_type = _text(item.get("evidence_type")).lower()
+            name = _text(item.get("name")) or evidence_id
+            content = _text(item.get("content_snapshot"))
+            metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+            if evidence_type == "image":
+                encoded = _text(metadata.get("content_base64"))
+                mime_type = _text(metadata.get("mime_type")) or "image/png"
+                if encoded:
+                    parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 图片输入：「{name}」"})
+                    parts.append({"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}})
+            elif content:
+                parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 输入材料「{name}」：\\n{content}"})
+            evidence.append(item)
+        return parts, evidence
 
     instruction_text = _text(config.get("instruction_text"))
     if not instruction_text and _text(config.get("type")).lower() == "text":
@@ -254,7 +275,10 @@ def _grade_for_score(dimension: dict, score: float) -> str:
             low, high = float(grade["min_score"]), float(grade["max_score"])
         except (KeyError, TypeError, ValueError):
             continue
-        if low <= score <= high:
+        # Grade ranges are configured with integer inclusive endpoints;
+        # scores may be fractional, so treat each upper endpoint as exclusive
+        # except for the final 100-point boundary.
+        if low <= score < high + 1 or (score == 100 and high == 100):
             return _text(grade.get("code"))
     raise ValueError(f"维度「{dimension.get('name', '')}」的分数 {score} 未匹配任何已配置等级")
 
@@ -335,9 +359,21 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
 
             # Freeze the resolved input material and evidence before the model call,
             # so a failed call can still be audited and later corpus edits do not alter this record.
-            evaluation.input_snapshot_json = json.dumps({
+            resolved_input_snapshot = {
                 **input_snapshot, "resolved_materials": input_evidence,
-            }, ensure_ascii=False)
+            }
+            evaluation.input_snapshot_json = json.dumps(resolved_input_snapshot, ensure_ascii=False)
+            result_row = await db.get(TestResult, evaluation.test_result_id)
+            if result_row is not None and result_row.account_id == account_id:
+                result_input = _load_json(result_row.input_snapshot_json, {})
+                if not isinstance(result_input, dict):
+                    result_input = {}
+                result_input.update({
+                    "test_case_name": input_snapshot.get("test_case_name", ""),
+                    "test_case_path": input_snapshot.get("test_case_path", ""),
+                    "resolved_materials": input_evidence,
+                })
+                result_row.input_snapshot_json = json.dumps(result_input, ensure_ascii=False)
             evidence_snapshot = []
             for evidence_item in all_evidence:
                 descriptor = {
