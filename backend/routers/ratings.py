@@ -1175,30 +1175,51 @@ def _evaluation_snapshot(raw: str, fallback: dict | list) -> dict | list:
 
 async def _evaluation_case_snapshots(result: TestResult, case: TestCase, db: AsyncSession,
                                     account_id: str) -> tuple[dict, dict]:
-    """Use immutable run snapshots when present; fall back to the case's configured inputs for legacy/node runs."""
+    """Use immutable run snapshots when present; fall back to configured case inputs for legacy/node runs."""
     input_snapshot = _evaluation_snapshot(result.input_snapshot_json, {})
-    if not isinstance(input_snapshot, dict) or not input_snapshot or (
-        not input_snapshot.get("items") and not input_snapshot.get("resolved_materials")
-        and not input_snapshot.get("content") and not input_snapshot.get("type")
-    ):
+    if not isinstance(input_snapshot, dict) or not input_snapshot:
         try:
-            case_input = json.loads(case.input_config_json or "{}")
-            if not isinstance(case_input, dict):
-                case_input = {"version": 1, "items": []}
+            input_snapshot = json.loads(case.input_config_json or "{}")
+            if not isinstance(input_snapshot, dict):
+                input_snapshot = {"version": 1, "items": []}
         except (TypeError, ValueError):
-            case_input = {"version": 1, "items": []}
-        case_input.setdefault("version", 1)
-        case_input.setdefault("items", [])
-        case_input.update({"source": "test_case.input_config",
-                           "test_case_name": case.name or case.path,
-                           "test_case_path": case.path})
-        try:
-            from core.ai_evaluator import _resolve_input_materials
-            _, resolved_materials = await _resolve_input_materials(db, account_id, case_input)
-            case_input["resolved_materials"] = resolved_materials
-        except Exception as exc:
-            case_input["snapshot_error"] = str(exc)[:1000]
-        input_snapshot = case_input
+            input_snapshot = {"version": 1, "items": []}
+        input_snapshot.setdefault("version", 1)
+        input_snapshot.setdefault("items", [])
+        input_snapshot.update({"source": "test_case.input_config",
+                               "test_case_name": case.name or case.path,
+                               "test_case_path": case.path})
+
+    # Old snapshots may contain the corpus references but not their resolved payloads.
+    # Resolve those references from the snapshot itself; do not overwrite quick-run text inputs.
+    if "resolved_materials" not in input_snapshot and isinstance(input_snapshot.get("items"), list):
+        if input_snapshot.get("items"):
+            try:
+                from core.ai_evaluator import _resolve_input_materials
+                _, resolved_materials = await _resolve_input_materials(db, account_id, input_snapshot)
+                input_snapshot["resolved_materials"] = resolved_materials
+            except Exception as exc:
+                input_snapshot["snapshot_error"] = str(exc)[:1000]
+        elif not input_snapshot.get("content") and not input_snapshot.get("type"):
+            try:
+                case_input = json.loads(case.input_config_json or "{}")
+                if not isinstance(case_input, dict):
+                    case_input = {"version": 1, "items": []}
+            except (TypeError, ValueError):
+                case_input = {"version": 1, "items": []}
+            case_input.setdefault("version", 1)
+            case_input.setdefault("items", [])
+            case_input.update({"source": "test_case.input_config",
+                               "test_case_name": case.name or case.path,
+                               "test_case_path": case.path})
+            try:
+                from core.ai_evaluator import _resolve_input_materials
+                _, resolved_materials = await _resolve_input_materials(db, account_id, case_input)
+                case_input["resolved_materials"] = resolved_materials
+            except Exception as exc:
+                case_input["snapshot_error"] = str(exc)[:1000]
+            input_snapshot = case_input
+
     expected_snapshot = _evaluation_snapshot(result.expected_output_snapshot_json, {})
     if not isinstance(expected_snapshot, dict) or not expected_snapshot or (
         not expected_snapshot.get("content") and case.expected
@@ -1206,7 +1227,6 @@ async def _evaluation_case_snapshots(result: TestResult, case: TestCase, db: Asy
         expected_snapshot = {"type": "text", "content": case.expected or "",
                              "source": "test_case.expected" if case.expected else "not_configured"}
     return input_snapshot, expected_snapshot
-
 
 def _evaluation_material_candidates(result: TestResult, step_logs: list[TestStepLog]) -> list[dict]:
     """Expose selectable execution evidence without modifying the original test result."""
