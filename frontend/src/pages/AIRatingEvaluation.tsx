@@ -165,19 +165,6 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
           })}</div>
         </section>
       </div>
-      {selectedDelete && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/45 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-evaluation-title">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
-          <h2 id="delete-evaluation-title" className="text-base font-semibold text-slate-900">删除 AI 评测记录</h2>
-          <p className="mt-3 text-sm leading-6 text-slate-600">确定删除测试用例「<span className="font-semibold text-slate-800">{selectedDelete.test_case_name}</span>」的这条评测记录吗？</p>
-          <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">记录编号：{selectedDelete.id.slice(0, 8)} · 状态：{labels[selectedDelete.status] || selectedDelete.status}</div>
-          <p className="mt-3 text-xs leading-5 text-rose-600">删除后无法恢复。本操作只删除本条评测记录及其评分明细、证据，不会删除原始测试任务、执行结果、测试用例或原始截图。</p>
-          {deleteEvaluation.isError && <p role="alert" className="mt-3 text-xs text-rose-700">{(deleteEvaluation.error as any)?.response?.data?.detail || '删除失败，请稍后重试。'}</p>}
-          <div className="mt-5 flex justify-end gap-2">
-            <button type="button" disabled={deleteEvaluation.isPending} onClick={() => { setSelectedDelete(null); deleteEvaluation.reset() }} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50">取消</button>
-            <button type="button" disabled={deleteEvaluation.isPending} onClick={() => deleteEvaluation.mutate(selectedDelete.id)} className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50">{deleteEvaluation.isPending ? '正在删除…' : '确认删除'}</button>
-          </div>
-        </div>
-      </div>}
       {materialResultId && <EvaluationMaterialDialog
         testResultId={materialResultId}
         onClose={() => setMaterialResultId('')}
@@ -195,6 +182,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
   const pendingItems = pending.data?.items || []
   const historyItems = history.data?.items || []
   return (
+    <>
     <div className="space-y-5">
       <div><h1 className="text-xl font-semibold text-slate-900">AI评测</h1><p className="mt-1 text-sm text-slate-500">对测试用例的实际执行结果进行独立质量评测，查看维度得分、评分依据和历史记录。</p></div>
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -240,6 +228,20 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
         submitting={start.isPending}
       />}
     </div>
+      {selectedDelete && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/45 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-evaluation-title">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+          <h2 id="delete-evaluation-title" className="text-base font-semibold text-slate-900">删除 AI 评测记录</h2>
+          <p className="mt-3 text-sm leading-6 text-slate-600">确定删除测试用例「<span className="font-semibold text-slate-800">{selectedDelete.test_case_name}</span>」的这条评测记录吗？</p>
+          <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">记录编号：{selectedDelete.id.slice(0, 8)} · 状态：{labels[selectedDelete.status] || selectedDelete.status}</div>
+          <p className="mt-3 text-xs leading-5 text-rose-600">删除后无法恢复。本操作只删除本条评测记录及其评分明细、证据，不会删除原始测试任务、执行结果、测试用例或原始截图。</p>
+          {deleteEvaluation.isError && <p role="alert" className="mt-3 text-xs text-rose-700">{(deleteEvaluation.error as any)?.response?.data?.detail || '删除失败，请稍后重试。'}</p>}
+          <div className="mt-5 flex justify-end gap-2">
+            <button type="button" disabled={deleteEvaluation.isPending} onClick={() => { setSelectedDelete(null); deleteEvaluation.reset() }} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50">取消</button>
+            <button type="button" disabled={deleteEvaluation.isPending} onClick={() => deleteEvaluation.mutate(selectedDelete.id)} className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50">{deleteEvaluation.isPending ? '正在删除…' : '确认删除'}</button>
+          </div>
+        </div>
+      </div>}
+    </>
   )
 }
 
