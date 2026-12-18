@@ -31,6 +31,7 @@ LEGACY_SETTINGS_PATH = Path(__file__).resolve().parent.parent / "data" / "settin
 DEFAULT_SETTINGS = {
     "default_model_id": "",
     "verifier_model_id": "",
+    "rating_model_id": "",
     "webhook_url": "",
     "webhook_type": "",
     "language": "zh",
