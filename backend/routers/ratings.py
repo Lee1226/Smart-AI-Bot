@@ -11,7 +11,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select, delete, func, or_, and_
+from sqlalchemy import select, delete, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth.access import require_account_id, require_role
@@ -1239,13 +1239,8 @@ def _eligible_result_statement(account_id: str):
         .join(TestCase, TestCase.id == TestResult.case_id)
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
-            and_(
-                or_(
-                    TestRun.account_id == account_id,
-                    and_(TestRun.account_id.is_(None), TestResult.account_id == account_id),
-                ),
-                or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
-            ),
+            TestRun.account_id == account_id,
+            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
             TestResult.case_id.is_not(None),
             TestResult.finished_at.is_not(None),
             TestRun.status.in_(["done", "error", "cancelled"]),
@@ -1261,8 +1256,6 @@ async def _evaluation_eligibility_reasons(db: AsyncSession, account_id: str,
     """Return blockers and informational warnings for a visible execution result."""
     reasons: list[str] = []
     warnings: list[str] = []
-    if run.account_id is None and result.account_id == account_id:
-        warnings.append("所属任务未单独写入账户归属，已根据执行结果确认账户")
     if result.account_id is None and run.account_id == account_id:
         warnings.append("执行结果未单独写入账户归属，已根据所属任务确认账户")
     elif result.account_id is not None and result.account_id != account_id:
@@ -1357,10 +1350,7 @@ async def list_evaluation_eligible_results(
         .join(TestRun, TestRun.id == TestResult.run_id)
         .outerjoin(TestCase, TestCase.id == TestResult.case_id)
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
-        .where(or_(
-            TestRun.account_id == account_id,
-            and_(TestRun.account_id.is_(None), TestResult.account_id == account_id),
-        ))
+        .where(TestRun.account_id == account_id)
     )
     if q.strip():
         term = f"%{q.strip()}%"
@@ -1487,13 +1477,8 @@ async def get_evaluation_materials(
         .outerjoin(TestCase, TestCase.id == TestResult.case_id)
         .where(
             TestResult.id == test_result_id,
-            and_(
-                or_(
-                    TestRun.account_id == account_id,
-                    and_(TestRun.account_id.is_(None), TestResult.account_id == account_id),
-                ),
-                or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
-            ),
+            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
+            TestRun.account_id == account_id,
         )
     )).first()
     if not row:
@@ -1527,13 +1512,8 @@ async def start_ai_evaluation(
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
             TestResult.id == test_result_id,
-            and_(
-                or_(
-                    TestRun.account_id == account_id,
-                    and_(TestRun.account_id.is_(None), TestResult.account_id == account_id),
-                ),
-                or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
-            ),
+            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
+            TestRun.account_id == account_id,
         )
     )).first()
     if not row:
@@ -1701,7 +1681,7 @@ async def get_ai_evaluation_detail(
         raise HTTPException(status_code=404, detail="AI 评测记录不存在")
     result = (await db.execute(select(TestResult).where(
         TestResult.id == evaluation.test_result_id,
-        TestResult.account_id == account_id,
+        or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
     ))).scalar_one_or_none()
     run = (await db.execute(select(TestRun).where(
         TestRun.id == result.run_id, TestRun.account_id == account_id,
