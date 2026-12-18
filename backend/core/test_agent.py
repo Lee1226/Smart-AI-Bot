@@ -448,7 +448,7 @@ class TestCaseAgent:
                             value = str(element.get("text") or element.get("contentDescription") or element.get("content_description") or "").strip()
                             if value and value not in visible:
                                 visible.append(value)
-                        ui_text = "\\n".join(visible)
+                        ui_text = "\n".join(visible)
                     if ui_text.strip():
                         items.append({"type": "text", "content": ui_text[:20000], "source": "visible_ui_text"})
                 except Exception as exc:
