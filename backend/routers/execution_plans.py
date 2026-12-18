@@ -334,6 +334,8 @@ async def update_execution_plan(
             raise HTTPException(status_code=422, detail=f"steps[{index}].executor is invalid")
         if action == "long_press" and executor != "deterministic":
             raise HTTPException(status_code=422, detail=f"steps[{index}] long_press only supports deterministic execution")
+        if action == "capture_output" and executor != "system":
+            raise HTTPException(status_code=422, detail=f"steps[{index}] capture_output requires system execution")
         if executor == "system" and action not in SYSTEM_ACTIONS and action != "audio_play":
             raise HTTPException(status_code=422, detail=f"steps[{index}] system executor only supports {sorted(SYSTEM_ACTIONS | {'audio_play'})}")
         if action == "audio_play":
@@ -507,6 +509,8 @@ async def run_execution_plan(
             raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 执行方式无效")
         if action == "long_press" and executor != "deterministic":
             raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的长按操作目前仅支持 UI 确定性自动执行")
+        if action == "capture_output" and executor != "system":
+            raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 的采集输出动作必须使用系统执行方式")
         if action not in SUPPORTED_ACTIONS and action != "wait":
             raise HTTPException(status_code=422, detail=f"步骤 {index + 1} 动作类型不受支持：{action}")
         if executor in {"ai", "hybrid"}:
