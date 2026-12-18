@@ -136,6 +136,7 @@ async def init_db():
             "checkpoints": "TEXT DEFAULT ''",
             "loop_task": "BOOLEAN DEFAULT 0",
             "input_config_json": "TEXT DEFAULT '{\"version\":1,\"items\":[]}'",
+            "reference_answer": "TEXT DEFAULT ''",
         })
 
         # Backfill a user-facing name for existing cases without changing their
