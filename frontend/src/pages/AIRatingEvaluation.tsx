@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
@@ -33,6 +33,9 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
   const queryClient = useQueryClient()
   const [view, setView] = useState<View>(() => location.search.includes('view=history') ? 'history' : 'pending')
   const [search, setSearch] = useState('')
+  useEffect(() => {
+    setView(location.search.includes('view=history') ? 'history' : 'pending')
+  }, [location.search])
 
   const overview = useQuery({
     queryKey: ['ai-evaluation-overview'],
@@ -54,7 +57,10 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
     queryKey: ['ai-evaluation-detail', evaluationId],
     queryFn: () => api.get<Detail>('/ratings/evaluations/' + evaluationId).then(r => r.data),
     enabled: !!evaluationId,
-    refetchInterval: evaluationId ? 3000 : false,
+    refetchInterval: query => {
+      const status = query.state.data?.status
+      return status === 'pending' || status === 'running' ? 2500 : false
+    },
   })
   const start = useMutation({
     mutationFn: (resultId: string) => api.post('/ratings/evaluations/test-results/' + resultId),
