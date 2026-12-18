@@ -97,6 +97,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
     const captures = Array.isArray(item.actual_output_snapshot?.items) ? item.actual_output_snapshot.items : []
     const dimensions = Array.isArray(item.dimensions) ? item.dimensions : []
     return (
+      <>
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -154,6 +155,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
         }}
         submitting={start.isPending}
       />}
+      </>
     )
   }
 
