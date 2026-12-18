@@ -35,7 +35,7 @@ from agent.ws_device import WebSocketDevice
 router = APIRouter(prefix="/api/runs", tags=["runs"])
 
 
-def _initial_result_snapshots(case: TestCase) -> dict:
+async def _initial_result_snapshots(case: TestCase, db: AsyncSession, account_id: str) -> dict:
     """Freeze configured multimodal inputs and the expected output for this run."""
     expected = case.expected or ""
     try:
@@ -47,6 +47,15 @@ def _initial_result_snapshots(case: TestCase) -> dict:
     input_config.setdefault("version", 1)
     input_config.setdefault("items", [])
     input_config["source"] = "test_case.input_config"
+    input_config["test_case_name"] = case.name or case.path
+    input_config["test_case_path"] = case.path
+    try:
+        from core.ai_evaluator import _resolve_input_materials
+        _, resolved_materials = await _resolve_input_materials(db, account_id, input_config)
+        input_config["resolved_materials"] = resolved_materials
+    except Exception as exc:
+        # Do not prevent device execution; surface the snapshot issue when AI rating is requested.
+        input_config["snapshot_error"] = str(exc)[:1000]
     return {
         "input_snapshot_json": json.dumps(input_config, ensure_ascii=False),
         "expected_output_snapshot_json": json.dumps({"type": "text", "content": expected, "source": "test_case.expected" if expected else "not_configured"}, ensure_ascii=False),
@@ -301,7 +310,8 @@ async def create_run(req: StartRunRequest, request: Request, db: AsyncSession = 
 
     # Pre-create result rows
     for case in cases:
-        db.add(TestResult(run_id=run.id, case_id=case.id, target_name=case.path, target_path=case.path, target_expected=case.expected, status="pending", account_id=account_id, **_initial_result_snapshots(case)))
+        snapshots = await _initial_result_snapshots(case, db, account_id)
+        db.add(TestResult(run_id=run.id, case_id=case.id, target_name=case.path, target_path=case.path, target_expected=case.expected, status="pending", account_id=account_id, **snapshots))
 
     await db.commit()
     await db.refresh(run)
@@ -351,7 +361,8 @@ async def create_batch_run(req: StartBatchRunRequest, request: Request, db: Asyn
     await _attach_test_account(db, run, req)
     for cid in ordered_ids:
         case = cases[cid]
-        db.add(TestResult(run_id=run.id, case_id=cid, target_name=case.path, target_path=case.path, target_expected=case.expected, status="pending", account_id=request.state.account_id, **_initial_result_snapshots(case)))
+        snapshots = await _initial_result_snapshots(case, db, request.state.account_id)
+        db.add(TestResult(run_id=run.id, case_id=cid, target_name=case.path, target_path=case.path, target_expected=case.expected, status="pending", account_id=request.state.account_id, **snapshots))
     await db.commit()
     await db.refresh(run)
 
