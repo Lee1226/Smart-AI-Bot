@@ -1320,7 +1320,7 @@ async def list_ai_evaluations(
             "total_score": float(evaluation.total_score) if evaluation.total_score is not None else None,
             "evaluation_summary": evaluation.evaluation_summary,
             "model_id": evaluation.model_id,
-            "model_name": model.model_name if model else "",
+            "model_name": model.model_name if model else _evaluation_snapshot(evaluation.model_snapshot_json, {}).get("actual_model", ""),
             "created_at": evaluation.created_at.isoformat() if evaluation.created_at else None,
             "finished_at": evaluation.finished_at.isoformat() if evaluation.finished_at else None,
             "error_message": evaluation.error_message,
