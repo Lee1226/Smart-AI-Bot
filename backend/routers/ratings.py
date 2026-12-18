@@ -1045,7 +1045,7 @@ async def list_rating_config_cases(
                 selections_by_case[case_id].append(label)
     return {
         "items": [{
-            "id": case.id, "suite_id": suite.id, "suite_name": suite.name,
+            "id": case.id, "suite_id": suite.id, "suite_name": suite.name if suite else "已归档",
             "name": case.name or case.path or case.expected,
             "path": case.path, "expected": case.expected, "order": case.order,
             "binding_id": binding.id if binding else None,
@@ -1186,7 +1186,7 @@ def _eligible_result_statement(account_id: str):
         select(TestResult, TestCase, TestRun, TestSuite)
         .join(TestRun, TestRun.id == TestResult.run_id)
         .join(TestCase, TestCase.id == TestResult.case_id)
-        .join(TestSuite, TestSuite.id == TestRun.suite_id)
+        .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
             TestResult.account_id == account_id,
             TestRun.account_id == account_id,
@@ -1275,7 +1275,7 @@ async def list_ai_evaluations(
         .join(TestResult, TestResult.id == AIQualityEvaluation.test_result_id)
         .join(TestRun, TestRun.id == TestResult.run_id)
         .outerjoin(TestCase, TestCase.id == TestResult.case_id)
-        .join(TestSuite, TestSuite.id == TestRun.suite_id)
+        .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .outerjoin(LLMModel, LLMModel.id == AIQualityEvaluation.model_id)
         .where(AIQualityEvaluation.account_id == account_id, TestRun.account_id == account_id)
     )
@@ -1284,7 +1284,7 @@ async def list_ai_evaluations(
         .join(TestResult, TestResult.id == AIQualityEvaluation.test_result_id)
         .join(TestRun, TestRun.id == TestResult.run_id)
         .outerjoin(TestCase, TestCase.id == TestResult.case_id)
-        .join(TestSuite, TestSuite.id == TestRun.suite_id)
+        .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(AIQualityEvaluation.account_id == account_id, TestRun.account_id == account_id)
     )
     if status.strip():
@@ -1332,12 +1332,11 @@ async def start_ai_evaluation(
         select(TestResult, TestRun, TestCase, TestSuite)
         .join(TestRun, TestRun.id == TestResult.run_id)
         .join(TestCase, TestCase.id == TestResult.case_id)
-        .join(TestSuite, TestSuite.id == TestRun.suite_id)
+        .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
             TestResult.id == test_result_id,
             TestResult.account_id == account_id,
             TestRun.account_id == account_id,
-            TestSuite.account_id == account_id,
         )
     )).first()
     if not row:
