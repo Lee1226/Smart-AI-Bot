@@ -878,6 +878,7 @@ export interface SuiteCase {
   name: string
   path: string
   expected: string
+  reference_answer: string
   input_config_json: string
   parameters: string
   checkpoints: string
@@ -1096,6 +1097,7 @@ export const updateSuiteCase = (suiteId: string, caseId: string, data: {
   name?: string
   path: string
   expected: string
+  reference_answer?: string
   input_config_json: string
   parameters?: string
   checkpoints?: string
