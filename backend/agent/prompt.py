@@ -113,6 +113,11 @@ element text that you'll need later, whether a login succeeded, etc. Notes survi
 all future steps even when older messages are truncated.
 - Keep notes short and factual. Example: remember("target_app", "com.example.settings").
 
+Output evidence capture:
+- When the target app displays the AI-generated answer or business result that the test case is evaluating, call capture_output() before navigating away or changing the screen.
+- Capture only the app's visible response/result. Do NOT capture Agent thoughts, tool logs, navigation screens, or unrelated intermediate states as evaluation output.
+- capture_output() stores visible UI text and a screenshot as evidence for a later, separate AI quality evaluation. It does NOT decide pass/fail.
+
 Completion rules:
 - Do NOT call mark_done(status="pass") based on assumption. The expected result must be \
 CLEARLY visible on the current screen (confirmed by [UI Elements] or screenshot).
