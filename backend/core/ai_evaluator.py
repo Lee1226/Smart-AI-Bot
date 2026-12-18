@@ -200,7 +200,7 @@ async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple
     return parts, evidence
 
 
-def _resolve_actual_outputs(snapshot: dict) -> tuple[list[dict], list[dict]]:
+def _resolve_actual_outputs(snapshot: dict, source_id: str = "") -> tuple[list[dict], list[dict]]:
     parts: list[dict] = []
     evidence: list[dict] = []
     captures = snapshot.get("items") if isinstance(snapshot, dict) else []
@@ -222,7 +222,7 @@ def _resolve_actual_outputs(snapshot: dict) -> tuple[list[dict], list[dict]]:
                 parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 应用实际输出文本：\n{content[:20000]}"})
                 evidence.append({
                     "evidence_id": evidence_id, "role": "output", "evidence_type": "text",
-                    "source_type": "test_result_capture", "source_id": "",
+                    "source_type": "test_result_capture", "source_id": source_id,
                     "name": "实际输出文本", "content_snapshot": content[:20000],
                     "content_hash": _hash_bytes(content.encode("utf-8")),
                     "metadata": {"step": capture.get("step"), "plan_step": capture.get("plan_step"), "note": capture.get("note")},
@@ -349,7 +349,7 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
                 raise ValueError(f"评分维度权重合计为 {weight_total}%，必须为 100%")
 
             input_parts, input_evidence = await _resolve_input_materials(db, account_id, input_snapshot)
-            output_parts, output_evidence = _resolve_actual_outputs(actual_snapshot)
+            output_parts, output_evidence = _resolve_actual_outputs(actual_snapshot, evaluation.test_result_id)
             all_evidence = input_evidence + output_evidence
             allowed_evidence_ids = {item["evidence_id"] for item in all_evidence}
             output_evidence_ids = {item["evidence_id"] for item in output_evidence}
