@@ -312,6 +312,8 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
             )
 
             input_snapshot = _load_json(evaluation.input_snapshot_json, {})
+            if not isinstance(input_snapshot, dict):
+                input_snapshot = {}
             expected_snapshot = _load_json(evaluation.expected_output_snapshot_json, {})
             actual_snapshot = _load_json(evaluation.actual_output_snapshot_json, {})
             indicator_snapshot = _load_json(evaluation.indicator_snapshot_json, {})
@@ -328,8 +330,33 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
             allowed_evidence_ids = {item["evidence_id"] for item in all_evidence}
             output_evidence_ids = {item["evidence_id"] for item in output_evidence}
             expected_text = _text(expected_snapshot.get("content")) if isinstance(expected_snapshot, dict) else ""
-            target_context = _text(input_snapshot.get("test_case_path")) if isinstance(input_snapshot, dict) else ""
-            case_name = _text(input_snapshot.get("test_case_name")) if isinstance(input_snapshot, dict) else ""
+            target_context = _text(input_snapshot.get("test_case_path"))
+            case_name = _text(input_snapshot.get("test_case_name"))
+
+            # Freeze the resolved input material and evidence before the model call,
+            # so a failed call can still be audited and later corpus edits do not alter this record.
+            evaluation.input_snapshot_json = json.dumps({
+                **input_snapshot, "resolved_materials": input_evidence,
+            }, ensure_ascii=False)
+            evidence_snapshot = []
+            for evidence_item in all_evidence:
+                descriptor = {
+                    key: value for key, value in evidence_item.items()
+                    if key not in {"content_snapshot"}
+                }
+                evidence_snapshot.append(descriptor)
+                db.add(AIQualityEvidence(
+                    evaluation_id=evaluation_id,
+                    evidence_type=evidence_item.get("evidence_type", "text"),
+                    source_type=evidence_item.get("source_type", ""),
+                    source_id=evidence_item.get("source_id", ""),
+                    content_snapshot=evidence_item.get("content_snapshot", ""),
+                    storage_uri="",
+                    metadata_json=json.dumps(evidence_item.get("metadata", {}), ensure_ascii=False),
+                    content_hash=evidence_item.get("content_hash", ""),
+                ))
+            evaluation.evidence_snapshot_json = json.dumps(evidence_snapshot, ensure_ascii=False)
+            await db.commit()
 
             prompt = (
                 "你是独立的 AI 质量评测器 Evaluator。你只评价被测终端应用实际生成的输出，不执行设备操作，也不判断测试步骤是否通过。\n"
@@ -429,24 +456,6 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
                 ))
 
             db.add_all(dimension_rows)
-            evidence_snapshot = []
-            for item in all_evidence:
-                descriptor = {
-                    key: value for key, value in item.items()
-                    if key not in {"content_snapshot", "metadata"}
-                }
-                descriptor["metadata"] = item.get("metadata", {})
-                evidence_snapshot.append(descriptor)
-                db.add(AIQualityEvidence(
-                    evaluation_id=evaluation_id,
-                    evidence_type=item.get("evidence_type", "text"),
-                    source_type=item.get("source_type", ""),
-                    source_id=item.get("source_id", ""),
-                    content_snapshot=item.get("content_snapshot", ""),
-                    storage_uri="",
-                    metadata_json=json.dumps(item.get("metadata", {}), ensure_ascii=False),
-                    content_hash=item.get("content_hash", ""),
-                ))
 
             response_model = _text(getattr(response, "model", ""))
             actual_model_id = await _actual_model_id(
