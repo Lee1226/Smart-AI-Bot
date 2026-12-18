@@ -1813,6 +1813,45 @@ async def get_ai_evaluation_detail(
     }
 
 
+@router.delete("/evaluations/{evaluation_id}")
+async def delete_ai_evaluation(
+    evaluation_id: str, request: Request, db: AsyncSession = Depends(get_db),
+):
+    """Delete one terminal evaluation and its private scoring details only."""
+    account_id = require_account_id(request)
+    evaluation = (await db.execute(select(AIQualityEvaluation).where(
+        AIQualityEvaluation.id == evaluation_id,
+        AIQualityEvaluation.account_id == account_id,
+    ))).scalar_one_or_none()
+    if not evaluation:
+        raise HTTPException(status_code=404, detail="AI 评测记录不存在")
+    if evaluation.status in {"pending", "running"}:
+        raise HTTPException(status_code=409, detail="排队中或评测中的记录不能删除")
+
+    # Delete only rows owned by this evaluation. The original TestResult,
+    # execution screenshots, test run, case, suite and corpus assets are untouched.
+    await db.execute(delete(AIQualityDimensionResult).where(
+        AIQualityDimensionResult.evaluation_id == evaluation_id
+    ))
+    await db.execute(delete(AIQualityEvidence).where(
+        AIQualityEvidence.evaluation_id == evaluation_id
+    ))
+
+    # Re-check the state in the DELETE itself to close the race with the
+    # background worker claiming a pending evaluation.
+    deleted = await db.execute(delete(AIQualityEvaluation).where(
+        AIQualityEvaluation.id == evaluation_id,
+        AIQualityEvaluation.account_id == account_id,
+        AIQualityEvaluation.status.notin_(["pending", "running"]),
+    ))
+    if deleted.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="评测状态已发生变化，请刷新记录后重试")
+
+    await db.commit()
+    return {"id": evaluation_id, "deleted": True}
+
+
 MAX_RATING_EXCEL_BYTES = 10 * 1024 * 1024
 
 
