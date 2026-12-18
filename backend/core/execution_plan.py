@@ -11,11 +11,11 @@ from typing import Any, Dict, List, Tuple
 
 SUPPORTED_ACTIONS = {
     "tap", "tap_element", "long_press", "scroll", "swipe", "input_text",
-    "global_action", "press_key", "start_app", "audio_play",
+    "global_action", "press_key", "start_app", "audio_play", "capture_output",
 }
 
 # These actions use the device/system bridge, not on-screen element locators.
-SYSTEM_ACTIONS = {"start_app", "global_action", "press_key"}
+SYSTEM_ACTIONS = {"start_app", "global_action", "press_key", "capture_output"}
 
 
 def legacy_replay_to_plan(replay_steps: str) -> Tuple[List[Dict[str, Any]], List[str]]:
