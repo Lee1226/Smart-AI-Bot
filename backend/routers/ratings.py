@@ -1218,9 +1218,20 @@ def _evaluation_material_candidates(result: TestResult, step_logs: list[TestStep
 
 
 def _eligible_result_statement(account_id: str):
+    """Strict subset used for the overview's actionable pending count."""
     evaluated = select(AIQualityEvaluation.id).where(
         AIQualityEvaluation.account_id == account_id,
         AIQualityEvaluation.test_result_id == TestResult.id,
+    ).exists()
+    active_binding = select(TestCaseRatingBinding.id).join(
+        RatingRuleContent, RatingRuleContent.id == TestCaseRatingBinding.rule_content_id
+    ).join(
+        RatingRuleSet, RatingRuleSet.id == RatingRuleContent.rule_set_id
+    ).where(
+        TestCaseRatingBinding.account_id == account_id,
+        TestCaseRatingBinding.test_case_id == TestResult.case_id,
+        TestCaseRatingBinding.enabled.is_(True),
+        RatingRuleSet.status == "active",
     ).exists()
     return (
         select(TestResult, TestCase, TestRun, TestSuite)
@@ -1228,21 +1239,61 @@ def _eligible_result_statement(account_id: str):
         .join(TestCase, TestCase.id == TestResult.case_id)
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
-            TestResult.account_id == account_id,
             TestRun.account_id == account_id,
+            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
             TestResult.case_id.is_not(None),
             TestResult.finished_at.is_not(None),
             TestRun.status.in_(["done", "error", "cancelled"]),
-            TestCase.id.in_(select(TestCaseRatingBinding.test_case_id).where(
-                TestCaseRatingBinding.account_id == account_id,
-                TestCaseRatingBinding.enabled.is_(True),
-                TestCaseRatingBinding.rule_content_id.in_(select(RatingRuleContent.id).join(
-                    RatingRuleSet, RatingRuleSet.id == RatingRuleContent.rule_set_id
-                ).where(RatingRuleSet.status == "active")),
-            )),
+            active_binding,
             ~evaluated,
         )
     )
+
+
+async def _evaluation_eligibility_reasons(db: AsyncSession, account_id: str,
+                                          result: TestResult, case: Optional[TestCase],
+                                          run: TestRun) -> tuple[list[str], list[str]]:
+    """Return blockers and informational warnings for a visible execution result."""
+    reasons: list[str] = []
+    warnings: list[str] = []
+    if result.account_id is None:
+        warnings.append("执行结果未单独写入账户归属，已根据所属任务确认账户")
+    if case is None:
+        reasons.append("执行结果未关联有效测试用例")
+    if result.finished_at is None:
+        reasons.append("执行结果缺少结束时间")
+    if run.status not in {"done", "error", "cancelled"}:
+        reasons.append("所属任务尚未结束")
+    if case is not None:
+        bindings = (await db.execute(
+            select(TestCaseRatingBinding, RatingRuleSet)
+            .join(RatingRuleContent, RatingRuleContent.id == TestCaseRatingBinding.rule_content_id)
+            .join(RatingRuleSet, RatingRuleSet.id == RatingRuleContent.rule_set_id)
+            .where(
+                TestCaseRatingBinding.account_id == account_id,
+                TestCaseRatingBinding.test_case_id == case.id,
+            )
+        )).all()
+        enabled_bindings = [(binding, rule_set) for binding, rule_set in bindings if binding.enabled]
+        if not enabled_bindings:
+            reasons.append("测试用例没有启用 AI 评分配置")
+        else:
+            active_bindings = [(binding, rule_set) for binding, rule_set in enabled_bindings
+                               if rule_set.status == "active"]
+            if not active_bindings:
+                reasons.append("关联的评分规则集已停用")
+            else:
+                indicator_ids = {binding.indicator_id for binding, _ in active_bindings}
+                content_ids = {binding.rule_content_id for binding, _ in active_bindings}
+                if len(indicator_ids) != 1 or len(content_ids) != 1:
+                    reasons.append("评分配置关联了多个指标或规则集，请检查用例配置")
+    evaluated = await db.scalar(select(AIQualityEvaluation.id).where(
+        AIQualityEvaluation.account_id == account_id,
+        AIQualityEvaluation.test_result_id == result.id,
+    ).limit(1))
+    if evaluated:
+        reasons.append("该执行结果已有评测记录，请到「评测记录」中重新评分")
+    return reasons, warnings
 
 
 @router.get("/evaluations/overview")
@@ -1270,14 +1321,25 @@ async def list_evaluation_eligible_results(
     request: Request, q: str = "", page: int = 1, page_size: int = 20,
     db: AsyncSession = Depends(get_db),
 ):
+    """List account-owned results, including blocked ones with explicit eligibility reasons."""
     account_id = require_account_id(request)
     page, page_size = max(1, page), min(100, max(1, page_size))
-    statement = _eligible_result_statement(account_id)
+    statement = (
+        select(TestResult, TestCase, TestRun, TestSuite)
+        .join(TestRun, TestRun.id == TestResult.run_id)
+        .outerjoin(TestCase, TestCase.id == TestResult.case_id)
+        .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
+        .where(
+            TestRun.account_id == account_id,
+            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
+        )
+    )
     if q.strip():
         term = f"%{q.strip()}%"
-        statement = statement.where(
-            or_(TestCase.name.ilike(term), TestCase.path.ilike(term), TestSuite.name.ilike(term))
-        )
+        statement = statement.where(or_(
+            TestCase.name.ilike(term), TestCase.path.ilike(term),
+            TestSuite.name.ilike(term), TestResult.target_name.ilike(term),
+        ))
     total = await db.scalar(select(func.count()).select_from(statement.subquery()))
     rows = (await db.execute(
         statement.order_by(TestResult.finished_at.desc(), TestResult.id.desc())
@@ -1300,17 +1362,21 @@ async def list_evaluation_eligible_results(
             TestStepLog.result_id == result.id, TestStepLog.screenshot_b64 != ""
         ))
         evidence_count = (len(captures) if isinstance(captures, list) else 0) + int(bool(result.screenshot_b64)) + int(step_count or 0)
+        reasons, warnings = await _evaluation_eligibility_reasons(db, account_id, result, case, run)
         items.append({
             "test_result_id": result.id,
             "run_id": run.id,
-            "test_case_id": case.id,
-            "test_case_name": case.name or result.target_name or case.path,
+            "test_case_id": case.id if case else None,
+            "test_case_name": (case.name or result.target_name or case.path) if case else (result.target_name or "未关联测试用例"),
             "suite_name": suite.name if suite else "已归档",
             "execution_status": result.status,
             "execution_finished_at": result.finished_at.isoformat() if result.finished_at else None,
             "capture_count": evidence_count,
             "actual_output_preview": output_preview,
             "result_capture_status": result.result_capture_status,
+            "can_evaluate": not reasons,
+            "ineligible_reasons": reasons,
+            "eligibility_warnings": warnings,
         })
     return {"items": items, "page": page, "page_size": page_size, "total": int(total or 0)}
 
@@ -1391,7 +1457,7 @@ async def get_evaluation_materials(
         .outerjoin(TestCase, TestCase.id == TestResult.case_id)
         .where(
             TestResult.id == test_result_id,
-            TestResult.account_id == account_id,
+            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
             TestRun.account_id == account_id,
         )
     )).first()
@@ -1426,7 +1492,7 @@ async def start_ai_evaluation(
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
             TestResult.id == test_result_id,
-            TestResult.account_id == account_id,
+            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
             TestRun.account_id == account_id,
         )
     )).first()
