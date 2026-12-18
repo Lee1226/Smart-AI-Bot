@@ -23,10 +23,13 @@ const styles: Record<string, string> = {
   failed: 'bg-rose-50 text-rose-700',
 }
 const timeText = (v?: string | null) => v ? new Date(v).toLocaleString() : '—'
-const executionStatusText = (status: string) => ({
-  pass: '执行通过', success: '执行通过', fail: '执行未通过',
-  failed: '执行未通过', error: '执行异常', skipped: '已跳过',
-}[status] || status || '—')
+const executionStatusText = (status: string) => {
+  const statusLabels: Record<string, string> = {
+    pass: '执行通过', success: '执行通过', fail: '执行未通过',
+    failed: '执行未通过', error: '执行异常', skipped: '已跳过',
+  }
+  return statusLabels[status] || status || '—'
+}
 function StatusPill({ status }: { status: string }) {
   return <span className={'inline-flex rounded-full px-2.5 py-1 text-xs font-medium ' + (styles[status] || 'bg-slate-100 text-slate-600')}>{labels[status] || status || '未知'}</span>
 }
