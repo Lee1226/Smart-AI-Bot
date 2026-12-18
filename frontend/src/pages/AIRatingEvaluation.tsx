@@ -15,7 +15,7 @@ type Detail = {
   total_score: number | null; evaluation_summary: string; error_message: string
   created_at: string | null; finished_at: string | null
   indicator_snapshot: any; model_snapshot: any; input_snapshot: any
-  expected_output_snapshot: any; actual_output_snapshot: any
+  reference_answer_snapshot: any; actual_output_snapshot: any
   dimensions: any[]; evidence: any[]
 }
 const labels: Record<string, string> = { pending: '排队中', running: '评测中', completed: '已完成', partial: '部分完成', failed: '评测失败' }
@@ -143,7 +143,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
             {input.instruction_text && <div className="mt-3"><div className="text-xs font-medium text-slate-500">指令文本</div><p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{input.instruction_text}</p></div>}
             <div className="mt-3"><div className="text-xs font-medium text-slate-500">输入素材</div>{Array.isArray(input.items) && input.items.length ? <div className="mt-2 space-y-2">{input.items.map((asset: any, i: number) => <div key={i} className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">{asset.name || asset.asset_id} · {asset.media_type} · {asset.role === 'task_instruction' ? '指令' : '处理内容'}</div>)}</div> : <p className="mt-1 text-sm text-slate-400">未配置独立语料素材</p>}</div>
             {Array.isArray(input.resolved_materials) && input.resolved_materials.length > 0 && <div className="mt-3 space-y-2"><div className="text-xs font-medium text-slate-500">本次评测使用的输入快照</div>{input.resolved_materials.map((material: any, i: number) => <div key={material.evidence_id || i} className="rounded-lg border border-slate-100 p-3"><div className="text-xs font-medium text-slate-600">{material.name || material.evidence_id}</div>{material.content_snapshot && <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{material.content_snapshot}</p>}{(material.evidence_type === 'image' || material.evidence_type === 'video_frame') && material.metadata?.content_base64 && <img src={'data:' + (material.metadata.mime_type || 'image/png') + ';base64,' + material.metadata.content_base64} alt="输入图片快照" className="mt-2 max-h-48 w-auto max-w-full rounded-lg border border-slate-200 object-contain"/>}</div>)}</div>}
-            {item.expected_output_snapshot?.content && <div className="mt-4 border-t border-slate-100 pt-3"><div className="text-xs font-medium text-slate-500">参考答案（可选）</div><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">{item.expected_output_snapshot.content}</p></div>}
+            {item.reference_answer_snapshot?.content && <div className="mt-4 border-t border-slate-100 pt-3"><div className="text-xs font-medium text-slate-500">参考答案（可选）</div><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">{item.reference_answer_snapshot.content}</p></div>}
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="text-sm font-semibold text-slate-800">实际输出与采集证据</h2>
@@ -261,7 +261,7 @@ function EvaluationMaterialDialog({
     queryFn: () => api.get<{
       test_case_name: string
       input_snapshot: any
-      expected_output_snapshot: any
+      reference_answer_snapshot: any
       materials: EvaluationMaterial[]
     }>(`/ratings/evaluations/test-results/${testResultId}/materials`).then(r => r.data),
   })
@@ -272,7 +272,7 @@ function EvaluationMaterialDialog({
   }, [materials.data])
   const rows = materials.data?.materials || []
   const input = materials.data?.input_snapshot || {}
-  const referenceAnswer = materials.data?.expected_output_snapshot?.content || ''
+  const referenceAnswer = materials.data?.reference_answer_snapshot?.content || ''
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4" role="dialog" aria-modal="true" aria-label="确认评测材料">
       <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
