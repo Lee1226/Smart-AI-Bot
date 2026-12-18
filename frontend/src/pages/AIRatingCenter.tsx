@@ -110,17 +110,17 @@ export default function AIRatingCenter() {
       q: debouncedRuleSetSearch || undefined, status: ruleSetStatus || undefined,
       sort_by: ruleSetSort, sort_order: ruleSetSortOrder, page: ruleSetPage, page_size: ruleSetPageSize,
     } }).then(r => r.data),
-    enabled: !isRuleSetDetail,
+    enabled: !isRuleSetDetail && !isEvaluationPage,
   })
   const ruleSetDetailQuery = useQuery({
     queryKey: ['ai-rating-rule-set', ruleSetId],
     queryFn: () => api.get<RatingRuleSet>(`/ratings/rule-sets/${ruleSetId}`).then(r => r.data),
-    enabled: isRuleSetDetail,
+    enabled: isRuleSetDetail && !isEvaluationPage,
   })
   const contentQuery = useQuery({
     queryKey: ['ai-rating-content', selectedContentId],
     queryFn: () => api.get<RatingContent>(`/ratings/content/${selectedContentId}`).then(r => r.data),
-    enabled: !!selectedContentId,
+    enabled: !isEvaluationPage && !!selectedContentId,
   })
   const functionsQuery = useQuery({
     queryKey: ['ai-rating-functions', selectedContentId, scenarioFilter, debouncedFunctionSearch, functionPage, functionPageSize],
@@ -128,7 +128,7 @@ export default function AIRatingCenter() {
       `/ratings/content/${selectedContentId}/functions`,
       { params: { q: debouncedFunctionSearch.trim() || undefined, scenario_code: scenarioFilter || undefined, page: functionPage, page_size: functionPageSize } }
     ).then(r => r.data),
-    enabled: !!selectedContentId,
+    enabled: !isEvaluationPage && !!selectedContentId,
   })
   const indicatorsQuery = useQuery({
     queryKey: ['ai-rating-indicators', selectedContentId, query, scenarioFilter, functionFilter, levelFilter, page, indicatorPageSize],
@@ -136,7 +136,7 @@ export default function AIRatingCenter() {
       params: { q: query.trim() || undefined, scenario_code: scenarioFilter || undefined,
         function_id: functionFilter || undefined, level_code: levelFilter || undefined, page, page_size: indicatorPageSize },
     }).then(r => r.data),
-    enabled: !!selectedContentId,
+    enabled: !isEvaluationPage && !!selectedContentId,
     placeholderData: previous => previous,
   })
   const detailQuery = useQuery({
@@ -144,14 +144,14 @@ export default function AIRatingCenter() {
     queryFn: () => api.get<IndicatorDetail>(
       `/ratings/content/${selectedContentId}/indicators/${selectedIndicatorId}`
     ).then(r => r.data),
-    enabled: !!selectedContentId && !!selectedIndicatorId,
+    enabled: !isEvaluationPage && !!selectedContentId && !!selectedIndicatorId,
   })
   const compareQuery = useQuery({
     queryKey: ['ai-rating-indicator-compare', selectedContentId, detailQuery.data?.function_id, detailQuery.data?.name],
     queryFn: () => api.get<{ levels: IndicatorDetail[] }>(`/ratings/content/${selectedContentId}/compare`, {
       params: { function_id: detailQuery.data!.function_id, indicator_name: detailQuery.data!.name },
     }).then(r => r.data),
-    enabled: compareMode && !!detailQuery.data,
+    enabled: !isEvaluationPage && compareMode && !!detailQuery.data,
   })
 
   useEffect(() => {
