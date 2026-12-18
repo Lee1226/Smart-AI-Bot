@@ -21,7 +21,7 @@ from db.rating_models import (
     RatingDimension, RatingDimensionGrade, TestCaseRatingBinding, AIQualityEvaluation,
     AIQualityDimensionResult, AIQualityEvidence,
 )
-from db.models import TestCase, TestSuite, TestResult, TestRun, LLMModel
+from db.models import TestCase, TestSuite, TestResult, TestRun, TestStepLog, LLMModel
 from core.rating_excel import (parse_rating_workbook, build_rating_workbook, RatingExcelError, SCENARIOS, SCENARIO_LABELS, EXPORT_HEADERS)
 
 router = APIRouter(prefix="/api/ratings", tags=["AI ratings"])
@@ -1173,6 +1173,56 @@ def _evaluation_snapshot(raw: str, fallback: dict | list) -> dict | list:
         return fallback
 
 
+def _evaluation_material_candidates(result: TestResult, step_logs: list[TestStepLog]) -> list[dict]:
+    """Expose selectable execution evidence without modifying the original test result."""
+    candidates: list[dict] = []
+    actual = _evaluation_snapshot(result.actual_output_snapshot_json, {})
+    captures = actual.get("items", []) if isinstance(actual, dict) else []
+    if isinstance(captures, list):
+        for capture_index, capture in enumerate(captures):
+            if not isinstance(capture, dict):
+                continue
+            items = capture.get("items", []) if isinstance(capture.get("items"), list) else []
+            for item_index, item in enumerate(items):
+                if not isinstance(item, dict):
+                    continue
+                item_type = str(item.get("type") or "").lower()
+                step = capture.get("step", capture.get("plan_step"))
+                material_id = f"capture:{capture_index}:{item_index}"
+                if item_type == "text" and str(item.get("content") or "").strip():
+                    candidates.append({
+                        "id": material_id, "type": "text",
+                        "label": f"采集文本 · 步骤 {step or '—'}",
+                        "step": step, "content": str(item.get("content") or ""),
+                    })
+                elif item_type == "image" and item.get("content_base64"):
+                    candidates.append({
+                        "id": material_id, "type": "image",
+                        "label": f"采集截图 · 步骤 {step or '—'}",
+                        "step": step, "content_base64": item["content_base64"],
+                        "mime_type": item.get("mime_type") or "image/png",
+                    })
+    if result.screenshot_b64:
+        candidates.append({
+            "id": "result:screenshot", "type": "image", "label": "执行结果最终截图",
+            "step": None, "content_base64": result.screenshot_b64, "mime_type": "image/png",
+        })
+    for log in step_logs:
+        if log.screenshot_b64:
+            candidates.append({
+                "id": f"step:{log.id}", "type": "image",
+                "label": f"执行步骤截图 · 第 {log.step} 步",
+                "step": log.step, "content_base64": log.screenshot_b64, "mime_type": "image/png",
+            })
+        if str(log.action_result or "").strip():
+            candidates.append({
+                "id": f"step-text:{log.id}", "type": "text",
+                "label": f"步骤执行反馈 · 第 {log.step} 步",
+                "step": log.step, "content": str(log.action_result),
+            })
+    return candidates
+
+
 def _eligible_result_statement(account_id: str):
     evaluated = select(AIQualityEvaluation.id).where(
         AIQualityEvaluation.account_id == account_id,
@@ -1189,8 +1239,6 @@ def _eligible_result_statement(account_id: str):
             TestResult.case_id.is_not(None),
             TestResult.finished_at.is_not(None),
             TestRun.status.in_(["done", "error", "cancelled"]),
-            TestResult.result_capture_status == "ready",
-            TestResult.input_snapshot_json.notlike('%"snapshot_error"%'),
             TestCase.id.in_(select(TestCaseRatingBinding.test_case_id).where(
                 TestCaseRatingBinding.account_id == account_id,
                 TestCaseRatingBinding.enabled.is_(True),
@@ -1254,6 +1302,8 @@ async def list_evaluation_eligible_results(
                         break
                 if output_preview:
                     break
+        step_count = await db.scalar(select(func.count(TestStepLog.id)).where(TestStepLog.result_id == result.id))
+        evidence_count = (len(captures) if isinstance(captures, list) else 0) + int(bool(result.screenshot_b64)) + int(step_count or 0)
         items.append({
             "test_result_id": result.id,
             "run_id": run.id,
@@ -1262,7 +1312,7 @@ async def list_evaluation_eligible_results(
             "suite_name": suite.name if suite else "已归档",
             "execution_status": result.status,
             "execution_finished_at": result.finished_at.isoformat() if result.finished_at else None,
-            "capture_count": len(captures) if isinstance(captures, list) else 0,
+            "capture_count": evidence_count,
             "actual_output_preview": output_preview,
             "result_capture_status": result.result_capture_status,
         })
@@ -1329,9 +1379,47 @@ async def list_ai_evaluations(
     }
 
 
+class EvaluationStartInput(BaseModel):
+    selected_material_ids: list[str] = Field(default_factory=list, max_length=100)
+    supplemental_text: str = Field(default="", max_length=20000)
+
+
+@router.get("/evaluations/test-results/{test_result_id}/materials")
+async def get_evaluation_materials(
+    test_result_id: str, request: Request, db: AsyncSession = Depends(get_db),
+):
+    account_id = require_account_id(request)
+    row = (await db.execute(
+        select(TestResult, TestRun, TestCase)
+        .join(TestRun, TestRun.id == TestResult.run_id)
+        .outerjoin(TestCase, TestCase.id == TestResult.case_id)
+        .where(
+            TestResult.id == test_result_id,
+            TestResult.account_id == account_id,
+            TestRun.account_id == account_id,
+        )
+    )).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="测试用例执行结果不存在")
+    result, run, case = row
+    if result.finished_at is None or run.status not in {"done", "error", "cancelled"}:
+        raise HTTPException(status_code=409, detail="测试执行尚未结束，暂不能准备 AI 评测材料")
+    logs = (await db.execute(
+        select(TestStepLog).where(TestStepLog.result_id == result.id).order_by(TestStepLog.step, TestStepLog.id)
+    )).scalars().all()
+    return {
+        "test_result_id": result.id,
+        "test_case_name": (case.name or case.path) if case else result.target_name,
+        "input_snapshot": _evaluation_snapshot(result.input_snapshot_json, {}),
+        "expected_output_snapshot": _evaluation_snapshot(result.expected_output_snapshot_json, {}),
+        "materials": _evaluation_material_candidates(result, logs),
+    }
+
+
 @router.post("/evaluations/test-results/{test_result_id}", status_code=202)
 async def start_ai_evaluation(
-    test_result_id: str, background_tasks: BackgroundTasks,
+    test_result_id: str, body: EvaluationStartInput,
+    background_tasks: BackgroundTasks,
     request: Request, db: AsyncSession = Depends(get_db),
 ):
     account_id = require_account_id(request)
@@ -1351,15 +1439,52 @@ async def start_ai_evaluation(
     result, run, case, suite = row
     if result.finished_at is None or run.status not in {"done", "error", "cancelled"}:
         raise HTTPException(status_code=409, detail="测试执行尚未结束，暂不能发起 AI 评测")
-    if result.result_capture_status != "ready":
-        raise HTTPException(status_code=422, detail="该执行结果尚未采集实际输出，请先在测试步骤中配置「采集当前输出」")
     input_snapshot = _evaluation_snapshot(result.input_snapshot_json, {})
-    if isinstance(input_snapshot, dict) and input_snapshot.get("snapshot_error"):
-        raise HTTPException(status_code=422, detail="测试执行时未能冻结输入语料：" + str(input_snapshot["snapshot_error"]))
+    if not isinstance(input_snapshot, dict):
+        input_snapshot = {}
+    snapshot_warning = input_snapshot.pop("snapshot_error", "")
+    if snapshot_warning:
+        input_snapshot["snapshot_warning"] = str(snapshot_warning)
     expected_snapshot = _evaluation_snapshot(result.expected_output_snapshot_json, {})
-    actual_snapshot = _evaluation_snapshot(result.actual_output_snapshot_json, {})
-    if not isinstance(actual_snapshot, dict) or not actual_snapshot.get("items"):
-        raise HTTPException(status_code=422, detail="实际输出快照为空，无法发起评测")
+    logs = (await db.execute(
+        select(TestStepLog).where(TestStepLog.result_id == result.id).order_by(TestStepLog.step, TestStepLog.id)
+    )).scalars().all()
+    available_materials = _evaluation_material_candidates(result, logs)
+    available_by_id = {item["id"]: item for item in available_materials}
+    selected_ids = list(dict.fromkeys(body.selected_material_ids))
+    unknown_ids = [item_id for item_id in selected_ids if item_id not in available_by_id]
+    if unknown_ids:
+        raise HTTPException(status_code=422, detail="所选评测材料已不存在或不属于本次执行结果，请刷新后重新选择")
+    selected_items = []
+    for item_id in selected_ids:
+        material = available_by_id[item_id]
+        if material["type"] == "image":
+            selected_items.append({
+                "type": "image", "content_base64": material["content_base64"],
+                "mime_type": material.get("mime_type") or "image/png",
+            })
+        elif material["type"] == "text":
+            selected_items.append({"type": "text", "content": material["content"]})
+    if body.supplemental_text.strip():
+        selected_items.append({"type": "text", "content": body.supplemental_text.strip()})
+    if not selected_items:
+        raise HTTPException(status_code=422, detail="请至少选择一张执行截图、一段文本，或补充实际回答内容")
+    actual_snapshot = {
+        "version": 2, "source": "evaluation_material_selection",
+        "items": [
+            {"step": available_by_id[item_id].get("step"), "note": available_by_id[item_id]["label"],
+             "items": [{
+                 "type": available_by_id[item_id]["type"],
+                 **({"content_base64": available_by_id[item_id]["content_base64"],
+                     "mime_type": available_by_id[item_id].get("mime_type") or "image/png"}
+                    if available_by_id[item_id]["type"] == "image"
+                    else {"content": available_by_id[item_id]["content"]})
+             }]}
+            for item_id in selected_ids
+        ] + ([{"step": None, "note": "用户补充的实际回答", "items": [
+            {"type": "text", "content": body.supplemental_text.strip()}
+        ]}] if body.supplemental_text.strip() else []),
+    }
     if isinstance(input_snapshot, dict):
         input_snapshot = {
             **input_snapshot,
