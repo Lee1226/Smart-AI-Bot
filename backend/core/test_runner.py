@@ -58,6 +58,24 @@ async def _resolve_verifier_model(account_id: str, settings: dict, run_model_con
 
 
 
+def _result_capture_updates(case_result) -> dict:
+    """Persist only explicitly captured app outputs; never infer them from Agent thoughts/logs."""
+    captures = getattr(case_result, "actual_outputs", None) or []
+    if not captures:
+        return {}
+    return {
+        "actual_output_snapshot_json": json.dumps({
+            "version": 1, "source": "explicit_capture_action", "items": captures,
+        }, ensure_ascii=False),
+        "result_capture_status": "ready",
+        "result_capture_error": "",
+        "result_capture_metadata_json": json.dumps({
+            "capture_count": len(captures),
+            "capture_steps": sorted({int(item.get("step") or 0) for item in captures if isinstance(item, dict)}),
+        }, ensure_ascii=False),
+    }
+
+
 async def _resolve_run_fallbacks(account_id: str, model_config: dict, settings: dict):
     """Resolve direct fallback chains for Agent and Verifier independently."""
     from core.model_resolver import resolve_model_fallbacks
@@ -436,6 +454,7 @@ async def execute_batch_run(run_id: str, state: "RunState", base_path: str,
                         finished_at=datetime.utcnow(),
                         action_history_json=json.dumps(case_result.action_history),
                         total_tokens=case_result.total_tokens,
+                        **_result_capture_updates(case_result),
                     ))
                     for sl in case_result.step_logs:
                         session.add(TestStepLog(
@@ -716,6 +735,7 @@ async def execute_tree_run(run_id: str, state: "RunState", max_steps: int = 20,
                         finished_at=datetime.utcnow(),
                         action_history_json=json.dumps(case_result.action_history),
                         total_tokens=case_result.total_tokens,
+                        **_result_capture_updates(case_result),
                     ))
                     for sl in case_result.step_logs:
                         session.add(TestStepLog(
@@ -1394,6 +1414,7 @@ async def execute_run(
                             finished_at=datetime.utcnow(),
                             action_history_json=json.dumps(case_result.action_history),
                             total_tokens=case_result.total_tokens,
+                            **_result_capture_updates(case_result),
                         )
                     )
                     # Persist per-step replay data
