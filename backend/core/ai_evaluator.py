@@ -67,6 +67,8 @@ async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple
     evidence: list[dict] = []
 
     instruction_text = _text(config.get("instruction_text"))
+    if not instruction_text and _text(config.get("type")).lower() == "text":
+        instruction_text = _text(config.get("content"))
     if instruction_text:
         evidence_id = "input-instruction"
         parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 测试指令：\n{instruction_text}"})
