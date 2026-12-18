@@ -1170,6 +1170,326 @@ async def replace_case_bindings(test_case_id: str, bindings: list[BindingInput],
 
 
 
+def _evaluation_snapshot(raw: str, fallback: dict | list) -> dict | list:
+    try:
+        return json.loads(raw or "")
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _eligible_result_statement(account_id: str):
+    evaluated = select(AIQualityEvaluation.id).where(
+        AIQualityEvaluation.account_id == account_id,
+        AIQualityEvaluation.test_result_id == TestResult.id,
+    ).exists()
+    return (
+        select(TestResult, TestCase, TestRun, TestSuite)
+        .join(TestRun, TestRun.id == TestResult.run_id)
+        .join(TestCase, TestCase.id == TestResult.case_id)
+        .join(TestSuite, TestSuite.id == TestRun.suite_id)
+        .where(
+            TestResult.account_id == account_id,
+            TestRun.account_id == account_id,
+            TestResult.case_id.is_not(None),
+            TestResult.finished_at.is_not(None),
+            TestRun.status.in_(["done", "error", "cancelled"]),
+            TestResult.result_capture_status == "ready",
+            TestCase.id.in_(select(TestCaseRatingBinding.test_case_id).where(
+                TestCaseRatingBinding.account_id == account_id,
+                TestCaseRatingBinding.enabled.is_(True),
+            )),
+            ~evaluated,
+        )
+    )
+
+
+@router.get("/evaluations/overview")
+async def get_evaluation_overview(request: Request, db: AsyncSession = Depends(get_db)):
+    account_id = require_account_id(request)
+    eligible_count = await db.scalar(
+        select(func.count()).select_from(_eligible_result_statement(account_id).subquery())
+    )
+    counts = (await db.execute(
+        select(AIQualityEvaluation.status, func.count(AIQualityEvaluation.id))
+        .where(AIQualityEvaluation.account_id == account_id)
+        .group_by(AIQualityEvaluation.status)
+    )).all()
+    by_status = {status: int(count) for status, count in counts}
+    return {
+        "pending": int(eligible_count or 0),
+        "running": by_status.get("pending", 0) + by_status.get("running", 0),
+        "completed": by_status.get("completed", 0),
+        "failed": by_status.get("failed", 0) + by_status.get("partial", 0),
+    }
+
+
+@router.get("/evaluations/eligible-results")
+async def list_evaluation_eligible_results(
+    request: Request, q: str = "", page: int = 1, page_size: int = 20,
+    db: AsyncSession = Depends(get_db),
+):
+    account_id = require_account_id(request)
+    page, page_size = max(1, page), min(100, max(1, page_size))
+    statement = _eligible_result_statement(account_id)
+    if q.strip():
+        term = f"%{q.strip()}%"
+        statement = statement.where(
+            or_(TestCase.name.ilike(term), TestCase.path.ilike(term), TestSuite.name.ilike(term))
+        )
+    total = await db.scalar(select(func.count()).select_from(statement.subquery()))
+    rows = (await db.execute(
+        statement.order_by(TestResult.finished_at.desc(), TestResult.id.desc())
+        .offset((page - 1) * page_size).limit(page_size)
+    )).all()
+    items = []
+    for result, case, run, suite in rows:
+        actual = _evaluation_snapshot(result.actual_output_snapshot_json, {})
+        captures = actual.get("items", []) if isinstance(actual, dict) else []
+        items.append({
+            "test_result_id": result.id,
+            "run_id": run.id,
+            "test_case_id": case.id,
+            "test_case_name": case.name or result.target_name or case.path,
+            "suite_name": suite.name,
+            "execution_status": result.status,
+            "execution_finished_at": result.finished_at.isoformat() if result.finished_at else None,
+            "capture_count": len(captures) if isinstance(captures, list) else 0,
+            "result_capture_status": result.result_capture_status,
+        })
+    return {"items": items, "page": page, "page_size": page_size, "total": int(total or 0)}
+
+
+@router.get("/evaluations")
+async def list_ai_evaluations(
+    request: Request, q: str = "", status: str = "",
+    page: int = 1, page_size: int = 20,
+    db: AsyncSession = Depends(get_db),
+):
+    account_id = require_account_id(request)
+    page, page_size = max(1, page), min(100, max(1, page_size))
+    statement = (
+        select(AIQualityEvaluation, TestResult, TestCase, TestRun, TestSuite, LLMModel)
+        .join(TestResult, TestResult.id == AIQualityEvaluation.test_result_id)
+        .join(TestRun, TestRun.id == TestResult.run_id)
+        .outerjoin(TestCase, TestCase.id == TestResult.case_id)
+        .join(TestSuite, TestSuite.id == TestRun.suite_id)
+        .outerjoin(LLMModel, LLMModel.id == AIQualityEvaluation.model_id)
+        .where(AIQualityEvaluation.account_id == account_id, TestRun.account_id == account_id)
+    )
+    count_statement = (
+        select(func.count(AIQualityEvaluation.id))
+        .join(TestResult, TestResult.id == AIQualityEvaluation.test_result_id)
+        .join(TestRun, TestRun.id == TestResult.run_id)
+        .outerjoin(TestCase, TestCase.id == TestResult.case_id)
+        .join(TestSuite, TestSuite.id == TestRun.suite_id)
+        .where(AIQualityEvaluation.account_id == account_id, TestRun.account_id == account_id)
+    )
+    if status.strip():
+        statement = statement.where(AIQualityEvaluation.status == status.strip())
+        count_statement = count_statement.where(AIQualityEvaluation.status == status.strip())
+    if q.strip():
+        term = f"%{q.strip()}%"
+        condition = or_(TestCase.name.ilike(term), TestCase.path.ilike(term),
+                        TestSuite.name.ilike(term), AIQualityEvaluation.id.ilike(term))
+        statement = statement.where(condition)
+        count_statement = count_statement.where(condition)
+    total = await db.scalar(count_statement)
+    rows = (await db.execute(
+        statement.order_by(AIQualityEvaluation.created_at.desc(), AIQualityEvaluation.id.desc())
+        .offset((page - 1) * page_size).limit(page_size)
+    )).all()
+    return {
+        "items": [{
+            "id": evaluation.id,
+            "test_result_id": result.id,
+            "run_id": run.id,
+            "test_case_name": (case.name or result.target_name or case.path) if case else result.target_name,
+            "suite_name": suite.name,
+            "execution_status": result.status,
+            "status": evaluation.status,
+            "total_score": float(evaluation.total_score) if evaluation.total_score is not None else None,
+            "evaluation_summary": evaluation.evaluation_summary,
+            "model_id": evaluation.model_id,
+            "model_name": model.model_name if model else "",
+            "created_at": evaluation.created_at.isoformat() if evaluation.created_at else None,
+            "finished_at": evaluation.finished_at.isoformat() if evaluation.finished_at else None,
+            "error_message": evaluation.error_message,
+        } for evaluation, result, case, run, suite, model in rows],
+        "page": page, "page_size": page_size, "total": int(total or 0),
+    }
+
+
+@router.post("/evaluations/test-results/{test_result_id}", status_code=202)
+async def start_ai_evaluation(
+    test_result_id: str, background_tasks: BackgroundTasks,
+    request: Request, db: AsyncSession = Depends(get_db),
+):
+    account_id = require_account_id(request)
+    row = (await db.execute(
+        select(TestResult, TestRun, TestCase, TestSuite)
+        .join(TestRun, TestRun.id == TestResult.run_id)
+        .join(TestCase, TestCase.id == TestResult.case_id)
+        .join(TestSuite, TestSuite.id == TestRun.suite_id)
+        .where(
+            TestResult.id == test_result_id,
+            TestResult.account_id == account_id,
+            TestRun.account_id == account_id,
+            TestCase.account_id == account_id,
+            TestSuite.account_id == account_id,
+        )
+    )).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="测试用例执行结果不存在")
+    result, run, case, suite = row
+    if result.finished_at is None or run.status not in {"done", "error", "cancelled"}:
+        raise HTTPException(status_code=409, detail="测试执行尚未结束，暂不能发起 AI 评测")
+    if result.result_capture_status != "ready":
+        raise HTTPException(status_code=422, detail="该执行结果尚未采集实际输出，请先在测试步骤中配置「采集当前输出」")
+    input_snapshot = _evaluation_snapshot(result.input_snapshot_json, {})
+    expected_snapshot = _evaluation_snapshot(result.expected_output_snapshot_json, {})
+    actual_snapshot = _evaluation_snapshot(result.actual_output_snapshot_json, {})
+    if not isinstance(actual_snapshot, dict) or not actual_snapshot.get("items"):
+        raise HTTPException(status_code=422, detail="实际输出快照为空，无法发起评测")
+    if isinstance(input_snapshot, dict):
+        input_snapshot = {
+            **input_snapshot,
+            "test_case_name": case.name or result.target_name or case.path,
+            "test_case_path": result.target_path or case.path,
+        }
+
+    binding_rows = (await db.execute(
+        select(TestCaseRatingBinding, RatingIndicator, RatingFunction,
+               RatingDimension, RatingDimensionGrade, RatingRuleContent, RatingRuleSet)
+        .join(RatingIndicator, TestCaseRatingBinding.indicator_id == RatingIndicator.id)
+        .join(RatingFunction, RatingIndicator.function_id == RatingFunction.id)
+        .join(RatingDimension, RatingDimension.indicator_id == RatingIndicator.id)
+        .join(RatingDimensionGrade, RatingDimensionGrade.dimension_id == RatingDimension.id)
+        .join(RatingRuleContent, RatingRuleContent.id == TestCaseRatingBinding.rule_content_id)
+        .join(RatingRuleSet, RatingRuleSet.id == RatingRuleContent.rule_set_id)
+        .where(
+            TestCaseRatingBinding.account_id == account_id,
+            TestCaseRatingBinding.test_case_id == case.id,
+            TestCaseRatingBinding.enabled.is_(True),
+        )
+        .order_by(RatingDimension.sort_order, RatingDimensionGrade.sort_order)
+    )).all()
+    if not binding_rows:
+        raise HTTPException(status_code=422, detail="该测试用例尚未配置有效的 AI 评分规则")
+    indicator_ids = {binding.indicator_id for binding, *_ in binding_rows}
+    content_ids = {binding.rule_content_id for binding, *_ in binding_rows}
+    if len(indicator_ids) != 1 or len(content_ids) != 1:
+        raise HTTPException(status_code=409, detail="当前用例评分配置存在多个指标或规则集，请先检查用例评分配置")
+    binding, indicator, function, _, _, _, rule_set = binding_rows[0]
+    if rule_set.status != "active":
+        raise HTTPException(status_code=422, detail="该评分规则集已停用，不能发起新的评测")
+
+    dimensions_by_id = {}
+    for current_binding, current_indicator, current_function, dimension, grade, content, current_rule_set in binding_rows:
+        item = dimensions_by_id.setdefault(dimension.id, {
+            "id": dimension.id, "name": dimension.name, "description": dimension.description,
+            "weight_percent": int(dimension.weight_percent),
+            "score_min": float(dimension.score_min), "score_max": float(dimension.score_max),
+            "sort_order": int(dimension.sort_order), "grades": [],
+        })
+        item["grades"].append({
+            "code": grade.grade_code, "min_score": float(grade.min_score),
+            "max_score": float(grade.max_score), "criteria": grade.criteria,
+            "sort_order": int(grade.sort_order),
+        })
+    dimensions = sorted(dimensions_by_id.values(), key=lambda item: item["sort_order"])
+    if sum(item["weight_percent"] for item in dimensions) != 100:
+        raise HTTPException(status_code=422, detail="评分维度权重合计不是 100%，请先修正规则配置")
+
+    from core.settings_store import load_settings
+    from core.model_resolver import validate_model_selection
+    settings = await load_settings(account_id)
+    model_id = str(settings.get("rating_model_id") or "").strip()
+    if not model_id:
+        raise HTTPException(status_code=422, detail="尚未在系统设置中配置 AI 评分模型")
+    await validate_model_selection(db, account_id, model_id)
+
+    indicator_snapshot = {
+        "rule_set_id": rule_set.id, "rule_set_name": rule_set.name,
+        "rule_content_id": binding.rule_content_id,
+        "scenario_code": function.scenario_code, "function_name": function.name,
+        "indicator_id": indicator.id, "indicator_name": indicator.name,
+        "level_code": indicator.level_code, "indicator_description": indicator.description,
+        "dimensions": dimensions,
+    }
+    evaluation = AIQualityEvaluation(
+        account_id=account_id, test_result_id=result.id,
+        binding_id=binding.id, rule_content_id=binding.rule_content_id,
+        model_id=model_id, status="pending",
+        indicator_snapshot_json=json.dumps(indicator_snapshot, ensure_ascii=False),
+        model_snapshot_json=json.dumps({"selected_model_id": model_id}, ensure_ascii=False),
+        input_snapshot_json=json.dumps(input_snapshot, ensure_ascii=False),
+        expected_output_snapshot_json=json.dumps(expected_snapshot, ensure_ascii=False),
+        actual_output_snapshot_json=json.dumps(actual_snapshot, ensure_ascii=False),
+        evidence_snapshot_json="[]",
+    )
+    db.add(evaluation)
+    await db.commit()
+    await db.refresh(evaluation)
+    from core.ai_evaluator import run_ai_quality_evaluation
+    background_tasks.add_task(run_ai_quality_evaluation, evaluation.id, account_id)
+    return {"id": evaluation.id, "status": evaluation.status, "test_result_id": result.id}
+
+
+@router.get("/evaluations/{evaluation_id}")
+async def get_ai_evaluation_detail(
+    evaluation_id: str, request: Request, db: AsyncSession = Depends(get_db),
+):
+    account_id = require_account_id(request)
+    evaluation = (await db.execute(select(AIQualityEvaluation).where(
+        AIQualityEvaluation.id == evaluation_id,
+        AIQualityEvaluation.account_id == account_id,
+    ))).scalar_one_or_none()
+    if not evaluation:
+        raise HTTPException(status_code=404, detail="AI 评测记录不存在")
+    result = await db.get(TestResult, evaluation.test_result_id)
+    run = await db.get(TestRun, result.run_id) if result else None
+    case = await db.get(TestCase, result.case_id) if result and result.case_id else None
+    dimensions = (await db.execute(select(AIQualityDimensionResult).where(
+        AIQualityDimensionResult.evaluation_id == evaluation.id
+    ))).scalars().all()
+    evidence = (await db.execute(select(AIQualityEvidence).where(
+        AIQualityEvidence.evaluation_id == evaluation.id
+    ).order_by(AIQualityEvidence.created_at, AIQualityEvidence.id))).scalars().all()
+    return {
+        "id": evaluation.id, "status": evaluation.status,
+        "test_result_id": evaluation.test_result_id, "run_id": run.id if run else None,
+        "test_case_name": (case.name or result.target_name or case.path) if case and result else "",
+        "suite_id": run.suite_id if run else None,
+        "total_score": float(evaluation.total_score) if evaluation.total_score is not None else None,
+        "evaluation_summary": evaluation.evaluation_summary,
+        "error_message": evaluation.error_message,
+        "created_at": evaluation.created_at.isoformat() if evaluation.created_at else None,
+        "started_at": evaluation.started_at.isoformat() if evaluation.started_at else None,
+        "finished_at": evaluation.finished_at.isoformat() if evaluation.finished_at else None,
+        "indicator_snapshot": _evaluation_snapshot(evaluation.indicator_snapshot_json, {}),
+        "model_snapshot": _evaluation_snapshot(evaluation.model_snapshot_json, {}),
+        "input_snapshot": _evaluation_snapshot(evaluation.input_snapshot_json, {}),
+        "expected_output_snapshot": _evaluation_snapshot(evaluation.expected_output_snapshot_json, {}),
+        "actual_output_snapshot": _evaluation_snapshot(evaluation.actual_output_snapshot_json, {}),
+        "dimensions": [{
+            "id": item.id, "dimension_id": item.dimension_id,
+            "dimension_snapshot": _evaluation_snapshot(item.dimension_snapshot_json, {}),
+            "weight_percent": item.weight_percent,
+            "score": float(item.score) if item.score is not None else None,
+            "grade_code": item.grade_code, "reasoning": item.reasoning,
+            "evidence_ids": _evaluation_snapshot(item.evidence_json, []),
+            "confidence": item.confidence, "status": item.status,
+        } for item in dimensions],
+        "evidence": [{
+            "id": item.id, "evidence_type": item.evidence_type,
+            "source_type": item.source_type, "source_id": item.source_id,
+            "content_snapshot": item.content_snapshot, "storage_uri": item.storage_uri,
+            "metadata": _evaluation_snapshot(item.metadata_json, {}),
+            "content_hash": item.content_hash,
+        } for item in evidence],
+    }
+
+
 MAX_RATING_EXCEL_BYTES = 10 * 1024 * 1024
 
 
