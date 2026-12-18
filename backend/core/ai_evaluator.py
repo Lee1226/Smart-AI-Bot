@@ -267,7 +267,7 @@ async def _actual_model_id(db, account_id: str, primary_model_id: str, response_
     response_name = _text(response_model).lower()
     for model in rows:
         name = (model.model_name or "").lower()
-        if response_name and (response_name == name or response_name.endswith("/" + name) or name in response_name):
+        if response_name and (response_name == name or response_name.endswith("/" + name)):
             return model.id
     return primary_model_id
 
@@ -284,8 +284,11 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
             evaluation.error_message = ""
             await db.commit()
 
-            settings = await load_settings(account_id)
-            primary_model_id = _text(settings.get("rating_model_id"))
+            selected_snapshot = _load_json(evaluation.model_snapshot_json, {})
+            primary_model_id = _text(selected_snapshot.get("selected_model_id")) or _text(evaluation.model_id)
+            if not primary_model_id:
+                settings = await load_settings(account_id)
+                primary_model_id = _text(settings.get("rating_model_id"))
             if not primary_model_id:
                 raise ValueError("尚未在系统设置中配置 AI 评分模型")
             model_config = await resolve_model_config(db, account_id, primary_model_id)
@@ -294,7 +297,9 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
             ))).scalar_one_or_none()
             if primary_model is None:
                 raise ValueError("AI 评分模型不存在或不属于当前账号")
-            fallback_ids = _load_json(primary_model.fallback_model_ids_json, [])
+            fallback_ids = selected_snapshot.get("fallback_model_ids")
+            if not isinstance(fallback_ids, list):
+                fallback_ids = _load_json(primary_model.fallback_model_ids_json, [])
             if not isinstance(fallback_ids, list):
                 fallback_ids = []
             fallbacks = await resolve_model_fallbacks(db, account_id, primary_model_id)
@@ -446,14 +451,16 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
                 db, account_id, primary_model_id, response_model,
                 [value for value in fallback_ids if isinstance(value, str)],
             )
+            actual_model = await db.get(LLMModel, actual_model_id)
             model_snapshot = {
+                **selected_snapshot,
                 "selected_model_id": primary_model_id,
                 "actual_model_id": actual_model_id,
                 "actual_model": response_model or model_config["model"],
                 "provider": model_config["provider"],
-                "used_fallback": actual_model_id != primary_model_id,
+                "used_fallback": actual_model_id != primary_model_id or bool(response_model and response_model != model_config["model"]),
                 "fallback_model_ids": [value for value in fallback_ids if isinstance(value, str)],
-                "capabilities": _load_json(primary_model.capabilities_json, ["text"]),
+                "capabilities": _load_json(actual_model.capabilities_json, ["text"]) if actual_model else _load_json(primary_model.capabilities_json, ["text"]),
             }
             evaluation.model_id = actual_model_id
             evaluation.model_snapshot_json = json.dumps(model_snapshot, ensure_ascii=False)
