@@ -1240,7 +1240,7 @@ def _eligible_result_statement(account_id: str):
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
             TestRun.account_id == account_id,
-            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
+            TestResult.account_id == account_id,
             TestResult.case_id.is_not(None),
             TestResult.finished_at.is_not(None),
             TestRun.status.in_(["done", "error", "cancelled"]),
@@ -1258,6 +1258,8 @@ async def _evaluation_eligibility_reasons(db: AsyncSession, account_id: str,
     warnings: list[str] = []
     if result.account_id is None:
         warnings.append("执行结果未单独写入账户归属，已根据所属任务确认账户")
+    elif result.account_id != account_id:
+        reasons.append("执行结果账户归属与所属任务不一致")
     if case is None:
         reasons.append("执行结果未关联有效测试用例")
     if result.finished_at is None:
@@ -1331,7 +1333,7 @@ async def list_evaluation_eligible_results(
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
             TestRun.account_id == account_id,
-            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
+            
         )
     )
     if q.strip():
@@ -1457,7 +1459,7 @@ async def get_evaluation_materials(
         .outerjoin(TestCase, TestCase.id == TestResult.case_id)
         .where(
             TestResult.id == test_result_id,
-            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
+            TestResult.account_id == account_id,
             TestRun.account_id == account_id,
         )
     )).first()
@@ -1492,7 +1494,7 @@ async def start_ai_evaluation(
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
             TestResult.id == test_result_id,
-            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
+            TestResult.account_id == account_id,
             TestRun.account_id == account_id,
         )
     )).first()
