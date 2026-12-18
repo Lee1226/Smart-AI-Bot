@@ -54,6 +54,23 @@ class SettingsSecretTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(save.call_args.args[1]["rating_model_id"], "rating-model-1")
             self.assertEqual(result.rating_model_id, "rating-model-1")
 
+    async def test_invalid_rating_model_is_rejected_before_persist(self):
+        from core import model_resolver
+
+        db = object()
+        with patch.object(settings, "load_settings", AsyncMock(return_value={"language": "zh"})), \
+             patch.object(settings, "save_settings", AsyncMock()) as save, \
+             patch.object(
+                 model_resolver, "validate_model_selection",
+                 AsyncMock(side_effect=HTTPException(status_code=422, detail="模型不可用"))
+             ):
+            with self.assertRaises(HTTPException) as error:
+                await settings.update_settings(
+                    settings.SettingsUpdate(rating_model_id="disabled-model"), self.request(), db=db
+                )
+            self.assertEqual(error.exception.status_code, 422)
+            save.assert_not_awaited()
+
     async def test_blank_rating_model_is_allowed_and_saved(self):
         with patch.object(settings, "load_settings", AsyncMock(return_value={"rating_model_id": "old-model"})), \
              patch.object(settings, "save_settings", AsyncMock()) as save, \
