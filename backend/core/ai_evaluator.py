@@ -322,7 +322,7 @@ async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple
                 "metadata": {"mime_type": asset.mime_type, "input_role": role},
             })
         else:
-            raise ValueError(f"当前评分适配器暂不支持「{name}」({media_type})；视频、非文本文件需先接入对应解析器")
+            raise ValueError(f"当前评分适配器暂不支持语料「{name}」的类型：{media_type or '未知'}")
 
     return parts, evidence
 
