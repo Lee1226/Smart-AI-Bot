@@ -1347,6 +1347,8 @@ async def start_ai_evaluation(
     if result.result_capture_status != "ready":
         raise HTTPException(status_code=422, detail="该执行结果尚未采集实际输出，请先在测试步骤中配置「采集当前输出」")
     input_snapshot = _evaluation_snapshot(result.input_snapshot_json, {})
+    if isinstance(input_snapshot, dict) and input_snapshot.get("snapshot_error"):
+        raise HTTPException(status_code=422, detail="测试执行时未能冻结输入语料：" + str(input_snapshot["snapshot_error"]))
     expected_snapshot = _evaluation_snapshot(result.expected_output_snapshot_json, {})
     actual_snapshot = _evaluation_snapshot(result.actual_output_snapshot_json, {})
     if not isinstance(actual_snapshot, dict) or not actual_snapshot.get("items"):
