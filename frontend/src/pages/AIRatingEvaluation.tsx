@@ -7,6 +7,8 @@ type View = 'pending' | 'history'
 type Page<T> = { items: T[]; total: number; page: number; page_size: number }
 type Overview = { pending: number; running: number; completed: number; failed: number }
 type PendingResult = { test_result_id: string; test_case_name: string; suite_name: string; execution_status: string; capture_count: number; actual_output_preview: string }
+type EvaluationMaterial = { id: string; type: 'image' | 'text'; label: string; step: number | null; content?: string; content_base64?: string; mime_type?: string }
+
 type EvaluationRow = { id: string; test_result_id: string; test_case_name: string; suite_name: string; status: string; total_score: number | null; model_name: string; created_at: string | null; finished_at: string | null; error_message: string }
 type Detail = {
   id: string; status: string; test_result_id: string; run_id: string; test_case_name: string
@@ -40,6 +42,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
   const queryClient = useQueryClient()
   const [view, setView] = useState<View>(() => location.search.includes('view=history') ? 'history' : 'pending')
   const [search, setSearch] = useState('')
+  const [materialResultId, setMaterialResultId] = useState('')
   useEffect(() => {
     setView(location.search.includes('view=history') ? 'history' : 'pending')
   }, [location.search])
@@ -71,7 +74,10 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
     },
   })
   const start = useMutation({
-    mutationFn: (resultId: string) => api.post('/ratings/evaluations/test-results/' + resultId),
+    mutationFn: (payload: { resultId: string; selectedMaterialIds: string[]; supplementalText: string }) =>
+      api.post('/ratings/evaluations/test-results/' + payload.resultId, {
+        selected_material_ids: payload.selectedMaterialIds, supplemental_text: payload.supplementalText,
+      }),
     onSuccess: async response => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['ai-evaluation-overview'] }),
@@ -100,7 +106,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
           </div>
           <div className="flex items-center gap-2">
             <StatusPill status={item.status}/>
-            <button type="button" disabled={start.isPending || ['pending', 'running'].includes(item.status)} onClick={() => start.mutate(item.test_result_id)} className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-40">{start.isPending ? '发起中…' : '重新评分'}</button>
+            <button type="button" disabled={start.isPending || ['pending', 'running'].includes(item.status)} onClick={() => setMaterialResultId(item.test_result_id)} className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-40">{start.isPending ? '发起中…' : '重新评分'}</button>
           </div>
         </div>
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -138,6 +144,15 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
           })}</div>
         </section>
       </div>
+      {materialResultId && <EvaluationMaterialDialog
+        testResultId={materialResultId}
+        onClose={() => setMaterialResultId('')}
+        onSubmit={(selectedMaterialIds, supplementalText) => {
+          start.mutate({ resultId: materialResultId, selectedMaterialIds, supplementalText })
+          setMaterialResultId('')
+        }}
+        submitting={start.isPending}
+      />}
     )
   }
 
@@ -166,8 +181,8 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
         {view === 'pending' ? <div>
           {pending.isLoading && <div className="p-10 text-center text-sm text-slate-400">正在加载待评测结果…</div>}
           {pending.isError && <div className="p-10 text-center text-sm text-rose-600">待评测列表加载失败，请刷新重试。</div>}
-          {!pending.isLoading && !pending.isError && !pendingItems.length && <div className="px-5 py-12 text-center"><div className="text-sm font-semibold text-slate-800">暂无待评测结果</div><p className="mt-2 text-xs text-slate-500">已完成执行、配置有效评分规则并采集实际输出的测试用例结果会显示在这里。</p></div>}
-          {!!pendingItems.length && <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-5 py-3 font-medium">测试用例</th><th className="px-4 py-3 font-medium">所属套件</th><th className="px-4 py-3 font-medium">执行状态</th><th className="px-4 py-3 font-medium">采集证据</th><th className="px-5 py-3 text-right font-medium">操作</th></tr></thead><tbody>{pendingItems.map(row => <tr key={row.test_result_id} className="border-t border-slate-100"><td className="px-5 py-3"><div className="font-medium text-slate-800">{row.test_case_name}</div>{row.actual_output_preview && <div className="mt-1 max-w-[420px] truncate text-xs font-normal text-slate-400">{row.actual_output_preview}</div>}</td><td className="px-4 py-3 text-slate-600">{row.suite_name}</td><td className="px-4 py-3 text-slate-600">{executionStatusText(row.execution_status)}</td><td className="px-4 py-3 text-slate-600">{row.capture_count} 组</td><td className="px-5 py-3 text-right"><button type="button" disabled={start.isPending} onClick={() => start.mutate(row.test_result_id)} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">开始评测</button></td></tr>)}</tbody></table></div>}
+          {!pending.isLoading && !pending.isError && !pendingItems.length && <div className="px-5 py-12 text-center"><div className="text-sm font-semibold text-slate-800">暂无待评测结果</div><p className="mt-2 text-xs text-slate-500">已完成执行且配置有效评分规则的测试用例结果会显示在这里；截图和回答内容可在评分前选择。</p></div>}
+          {!!pendingItems.length && <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-5 py-3 font-medium">测试用例</th><th className="px-4 py-3 font-medium">所属套件</th><th className="px-4 py-3 font-medium">执行状态</th><th className="px-4 py-3 font-medium">采集证据</th><th className="px-5 py-3 text-right font-medium">操作</th></tr></thead><tbody>{pendingItems.map(row => <tr key={row.test_result_id} className="border-t border-slate-100"><td className="px-5 py-3"><div className="font-medium text-slate-800">{row.test_case_name}</div>{row.actual_output_preview && <div className="mt-1 max-w-[420px] truncate text-xs font-normal text-slate-400">{row.actual_output_preview}</div>}</td><td className="px-4 py-3 text-slate-600">{row.suite_name}</td><td className="px-4 py-3 text-slate-600">{executionStatusText(row.execution_status)}</td><td className="px-4 py-3 text-slate-600">{row.capture_count} 组</td><td className="px-5 py-3 text-right"><button type="button" disabled={start.isPending} onClick={() => setMaterialResultId(row.test_result_id)} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">选择材料并评测</button></td></tr>)}</tbody></table></div>}
         </div> : <div>
           {history.isLoading && <div className="p-10 text-center text-sm text-slate-400">正在加载评测记录…</div>}
           {history.isError && <div className="p-10 text-center text-sm text-rose-600">评测记录加载失败，请刷新重试。</div>}
@@ -177,6 +192,107 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
       </section>
       {start.isError && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">{(start.error as any)?.response?.data?.detail || '发起 AI 评测失败，请检查评分模型和评测配置。'}</div>}
       <div className="rounded-lg border border-blue-100 bg-blue-50/60 px-4 py-3 text-xs leading-5 text-blue-800"><span className="font-semibold">评测对象：</span>AI评测以单条测试用例执行结果为单位。重复评测会创建新的历史记录，不覆盖已有评分。</div>
+      {materialResultId && <EvaluationMaterialDialog
+        testResultId={materialResultId}
+        onClose={() => setMaterialResultId('')}
+        onSubmit={(selectedMaterialIds, supplementalText) => {
+          start.mutate({ resultId: materialResultId, selectedMaterialIds, supplementalText })
+          setMaterialResultId('')
+        }}
+        submitting={start.isPending}
+      />}
+    </div>
+  )
+}
+
+
+function EvaluationMaterialDialog({
+  testResultId, onClose, onSubmit, submitting,
+}: {
+  testResultId: string
+  onClose: () => void
+  onSubmit: (selectedMaterialIds: string[], supplementalText: string) => void
+  submitting: boolean
+}) {
+  const [selected, setSelected] = useState<string[]>([])
+  const [supplementalText, setSupplementalText] = useState('')
+  const materials = useQuery({
+    queryKey: ['ai-evaluation-materials', testResultId],
+    queryFn: () => api.get<{
+      test_case_name: string
+      input_snapshot: any
+      expected_output_snapshot: any
+      materials: EvaluationMaterial[]
+    }>(`/ratings/evaluations/test-results/${testResultId}/materials`).then(r => r.data),
+  })
+  useEffect(() => {
+    if (materials.data) setSelected(materials.data.materials.map(item => item.id))
+  }, [materials.data])
+  const rows = materials.data?.materials || []
+  const input = materials.data?.input_snapshot || {}
+  const expected = materials.data?.expected_output_snapshot || {}
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4" role="dialog" aria-modal="true" aria-label="确认评测材料">
+      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div className="flex items-start justify-between border-b border-slate-100 px-6 py-4">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">确认评测材料</h2>
+            <p className="mt-1 text-xs text-slate-500">{materials.data?.test_case_name || '正在读取测试用例…'} · 选择本次评分要使用的实际输出证据</p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">关闭</button>
+        </div>
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
+          {materials.isLoading && <div className="py-10 text-center text-sm text-slate-400">正在读取执行截图和文本记录…</div>}
+          {materials.isError && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">读取执行材料失败，请关闭后重试。</div>}
+          {materials.data && <>
+            <section>
+              <div className="mb-2 text-sm font-semibold text-slate-800">测试输入与预期要求</div>
+              {input.instruction_text && <p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{input.instruction_text}</p>}
+              <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-500">
+                <span className="rounded-md bg-slate-100 px-2 py-1">输入素材 {Array.isArray(input.items) ? input.items.length : 0} 项</span>
+                <span className="rounded-md bg-slate-100 px-2 py-1">预期输出：{expected.content ? '已配置' : '未配置'}</span>
+              </div>
+              {expected.content && <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{expected.content}</p>}
+              {input.snapshot_warning && <p className="mt-2 text-xs text-amber-700">输入快照提示：{input.snapshot_warning}。仍可继续选择已保存的输入素材与执行证据。</p>}
+            </section>
+            <section>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="text-sm font-semibold text-slate-800">选择实际输出材料</div>
+                <div className="flex gap-2 text-xs">
+                  <button type="button" onClick={() => setSelected(rows.map(item => item.id))} className="font-medium text-blue-700">全选</button>
+                  <button type="button" onClick={() => setSelected([])} className="font-medium text-slate-500">清空</button>
+                </div>
+              </div>
+              {!rows.length && <p className="rounded-lg border border-dashed border-slate-300 p-5 text-center text-sm text-slate-500">本次执行没有可直接选择的截图或文本，可以在下方补充实际回答。</p>}
+              <div className="grid gap-3 sm:grid-cols-2">
+                {rows.map(item => {
+                  const checked = selected.includes(item.id)
+                  return <label key={item.id} className={'cursor-pointer overflow-hidden rounded-xl border p-3 transition ' + (checked ? 'border-blue-400 bg-blue-50/50' : 'border-slate-200 hover:border-slate-300')}>
+                    <div className="flex items-center gap-2">
+                      <input type="checkbox" checked={checked} onChange={event => setSelected(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))}/>
+                      <span className="text-xs font-semibold text-slate-700">{item.label}</span>
+                    </div>
+                    {item.type === 'image' && item.content_base64
+                      ? <img src={'data:' + (item.mime_type || 'image/png') + ';base64,' + item.content_base64} alt={item.label} className="mt-3 max-h-64 w-full rounded-lg border border-slate-200 bg-white object-contain"/>
+                      : <p className="mt-3 max-h-36 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-5 text-slate-600">{item.content}</p>}
+                  </label>
+                })}
+              </div>
+            </section>
+            <section>
+              <label className="mb-2 block text-sm font-semibold text-slate-800" htmlFor="evaluation-supplemental-output">补充或修正实际回答内容</label>
+              <textarea id="evaluation-supplemental-output" value={supplementalText} onChange={event => setSupplementalText(event.target.value)} rows={5} maxLength={20000} placeholder="如果终端实际回答没有被自动记录，可以在这里粘贴或整理回答内容；此内容只作为本次评分快照，不会修改原始执行记录。" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"/>
+            </section>
+          </>}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-6 py-4">
+          <span className="text-xs text-slate-500">已选择 {selected.length} 项 · 本次评分材料将独立保存</span>
+          <div className="flex gap-2">
+            <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50">取消</button>
+            <button type="button" disabled={submitting || materials.isLoading || materials.isError || (!selected.length && !supplementalText.trim())} onClick={() => onSubmit(selected, supplementalText)} className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40">{submitting ? '正在发起…' : '确认材料并开始评测'}</button>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }
