@@ -423,8 +423,10 @@ async def _actual_model_id(db, account_id: str, primary_model_id: str, response_
     rows.sort(key=lambda row: len(row[0].model_name or ""), reverse=True)
     for model, connection in rows:
         name = (model.model_name or "").lower()
-        if response_provider and connection.provider and connection.provider.lower() != response_provider:
-            continue
+        if response_provider and connection.provider:
+            configured_provider = connection.provider.lower()
+            if response_provider not in configured_provider and configured_provider not in response_provider:
+                continue
         if normalized_name and (
             normalized_name == name or normalized_name.startswith(name + "-")
         ):
