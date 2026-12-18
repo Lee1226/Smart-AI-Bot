@@ -101,6 +101,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
       setSelectedDelete(null)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['ai-evaluation-overview'] }),
+        queryClient.invalidateQueries({ queryKey: ['ai-evaluation-pending'] }),
         queryClient.invalidateQueries({ queryKey: ['ai-evaluation-history'] }),
         queryClient.invalidateQueries({ queryKey: ['ai-evaluation-detail'] }),
       ])
