@@ -1365,6 +1365,8 @@ async def list_evaluation_eligible_results(
         ))
         evidence_count = (len(captures) if isinstance(captures, list) else 0) + int(bool(result.screenshot_b64)) + int(step_count or 0)
         reasons, warnings = await _evaluation_eligibility_reasons(db, account_id, result, case, run)
+        if evidence_count == 0:
+            warnings.append("未找到可选截图或采集文本；仍可在发起评测时手动补充实际回答")
         items.append({
             "test_result_id": result.id,
             "run_id": run.id,
