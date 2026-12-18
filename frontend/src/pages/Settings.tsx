@@ -145,7 +145,7 @@ export default function Settings() {
       <header className="rounded-2xl bg-gradient-to-br from-[#175CD3] via-[#2878E8] to-[#38A6D9] p-5 text-white shadow-[0_16px_40px_rgba(37,99,235,0.18)] sm:p-6">
         <div className="text-xs font-semibold tracking-[0.18em] text-blue-100">AI 终端 · 平台配置</div>
         <h1 className="mt-2 text-xl font-bold">平台设置</h1>
-        <p className="mt-2 text-sm text-blue-100">配置语言、默认执行模型、Verifier 模型与通知方式。模型连接和凭据统一在模型配置中管理。</p>
+        <p className="mt-2 text-sm text-blue-100">配置语言、Agent 执行模型、Verifier 判定模型和 AI 评分模型。模型连接和凭据统一在模型配置中管理。</p>
       </header>
 
       <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_8px_28px_rgba(31,75,135,0.05)] space-y-5">
@@ -195,7 +195,7 @@ export default function Settings() {
 
         {/* ── Advanced: Verifier + Webhook ── */}
         <Collapsible
-          title={<>{t('高级：Verifier / Webhook', 'Advanced: Verifier / Webhook')}</>}
+          title={<>{t('高级：Verifier / AI 评分 / Webhook', 'Advanced: Verifier / AI Rating / Webhook')}</>}
           open={showAdvanced}
           onToggle={() => setShowAdvanced(v => !v)}
         >
@@ -229,6 +229,34 @@ export default function Settings() {
                 <p className="mt-1 text-xs text-gray-400">{t('模型仓库中暂无已启用模型。', 'No enabled models in the model repository.')}</p>
               )}
             </div>
+          </div>
+
+          <div className="border-t border-slate-100 pt-3">
+            <p className="text-sm font-medium mb-1">{t('AI 评分模型', 'AI Rating Model')} <span className="text-xs font-normal text-gray-400">(optional)</span></p>
+            <p className="text-xs text-gray-400 mb-2">
+              {t('用于测试任务完成后的 AI 能力质量评测，与 Agent 执行模型和 Verifier 判定模型相互独立。留空表示暂不配置评分模型。', 'Used for AI capability quality evaluation after a test run. It is independent of the Agent and Verifier models. Leave empty to keep rating unconfigured.')}
+            </p>
+            <label className="block text-xs text-gray-500 mb-1">{t('评分模型', 'Rating model')}</label>
+            <select
+              className="w-full border rounded px-3 py-2 text-sm"
+              value={form.rating_model_id || ''}
+              disabled={modelsLoading || modelsError || saveMut.isPending}
+              onChange={e => set('rating_model_id', e.target.value)}
+            >
+              <option value="">{t('暂不配置 AI 评分模型', 'Do not configure an AI rating model yet')}</option>
+              {executionModels.map(model => (
+                <option key={model.id} value={model.id}>
+                  {model.connection_name || '未命名连接'} · {model.provider || 'provider'} · {model.model_name}
+                </option>
+              ))}
+            </select>
+            {modelsError && <p className="mt-1 text-xs text-red-600">{t('模型列表加载失败，请刷新页面重试。', 'Failed to load models. Refresh and try again.')}</p>}
+            {!modelsLoading && !modelsError && executionModels.length === 0 && (
+              <p className="mt-1 text-xs text-gray-400">{t('模型仓库中暂无已启用模型，请先添加并启用模型。', 'No enabled models. Add and enable a model in the model repository first.')}</p>
+            )}
+            {form.rating_model_id && !executionModels.some(model => model.id === form.rating_model_id) && (
+              <p className="mt-1 text-xs text-amber-600">{t('当前保存的评分模型不可用，请重新选择并保存。', 'The saved rating model is unavailable. Select an available model and save.')}</p>
+            )}
           </div>
 
           <div className="pt-1">
