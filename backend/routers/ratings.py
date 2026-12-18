@@ -1272,6 +1272,22 @@ def _evaluation_material_candidates(result: TestResult, step_logs: list[TestStep
     return candidates
 
 
+def _account_owned_evaluation_result(account_id: str):
+    """Account scope with legacy fallback to the owning case or suite only when run/result ownership is absent."""
+    return and_(
+        or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
+        or_(
+            TestRun.account_id == account_id,
+            and_(TestRun.account_id.is_(None), TestResult.account_id == account_id),
+            and_(
+                TestRun.account_id.is_(None),
+                TestResult.account_id.is_(None),
+                or_(TestCase.account_id == account_id, TestSuite.account_id == account_id),
+            ),
+        ),
+    )
+
+
 def _eligible_result_statement(account_id: str):
     """Strict subset used for the overview's actionable pending count."""
     evaluated = select(AIQualityEvaluation.id).where(
@@ -1412,10 +1428,7 @@ async def list_evaluation_eligible_results(
         .join(TestRun, TestRun.id == TestResult.run_id)
         .outerjoin(TestCase, TestCase.id == func.coalesce(TestResult.case_id, TestRun.test_case_id))
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
-        .where(or_(
-            TestRun.account_id == account_id,
-            and_(TestRun.account_id.is_(None), TestResult.account_id == account_id),
-        ))
+        .where(_account_owned_evaluation_result(account_id))
     )
     if q.strip():
         term = f"%{q.strip()}%"
@@ -1548,15 +1561,10 @@ async def get_evaluation_materials(
         select(TestResult, TestRun, TestCase)
         .join(TestRun, TestRun.id == TestResult.run_id)
         .outerjoin(TestCase, TestCase.id == func.coalesce(TestResult.case_id, TestRun.test_case_id))
+        .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
             TestResult.id == test_result_id,
-            and_(
-                or_(
-                    TestRun.account_id == account_id,
-                    and_(TestRun.account_id.is_(None), TestResult.account_id == account_id),
-                ),
-                or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
-            ),
+            _account_owned_evaluation_result(account_id),
         )
     )).first()
     if not row:
@@ -1590,13 +1598,7 @@ async def start_ai_evaluation(
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
             TestResult.id == test_result_id,
-            and_(
-                or_(
-                    TestRun.account_id == account_id,
-                    and_(TestRun.account_id.is_(None), TestResult.account_id == account_id),
-                ),
-                or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
-            ),
+            _account_owned_evaluation_result(account_id),
         )
     )).first()
     if not row:
