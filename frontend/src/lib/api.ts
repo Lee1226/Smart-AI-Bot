@@ -124,6 +124,7 @@ export interface StepLog {
 export interface Settings {
   default_model_id: string
   verifier_model_id: string
+  rating_model_id: string
   webhook_url: string
   webhook_type: string
   language: string
