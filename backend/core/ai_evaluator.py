@@ -487,6 +487,7 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
                     key: value for key, value in (evidence_item.get("metadata") or {}).items()
                     if key != "content_base64"
                 }
+                safe_metadata["evidence_id"] = evidence_item.get("evidence_id", "")
                 descriptor = {
                     key: value for key, value in evidence_item.items()
                     if key not in {"content_snapshot", "metadata"}
