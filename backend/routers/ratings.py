@@ -1197,6 +1197,9 @@ def _eligible_result_statement(account_id: str):
             TestCase.id.in_(select(TestCaseRatingBinding.test_case_id).where(
                 TestCaseRatingBinding.account_id == account_id,
                 TestCaseRatingBinding.enabled.is_(True),
+                TestCaseRatingBinding.rule_content_id.in_(select(RatingRuleContent.id).join(
+                    RatingRuleSet, RatingRuleSet.id == RatingRuleContent.rule_set_id
+                ).where(RatingRuleSet.status == "active")),
             )),
             ~evaluated,
         )
@@ -1406,7 +1409,7 @@ async def start_ai_evaluation(
     model_id = str(settings.get("rating_model_id") or "").strip()
     if not model_id:
         raise HTTPException(status_code=422, detail="尚未在系统设置中配置 AI 评分模型")
-    await validate_model_selection(db, account_id, model_id)
+    selected_model, selected_connection = await validate_model_selection(db, account_id, model_id)
 
     indicator_snapshot = {
         "rule_set_id": rule_set.id, "rule_set_name": rule_set.name,
@@ -1421,7 +1424,12 @@ async def start_ai_evaluation(
         binding_id=binding.id, rule_content_id=binding.rule_content_id,
         model_id=model_id, status="pending",
         indicator_snapshot_json=json.dumps(indicator_snapshot, ensure_ascii=False),
-        model_snapshot_json=json.dumps({"selected_model_id": model_id}, ensure_ascii=False),
+        model_snapshot_json=json.dumps({
+            "selected_model_id": model_id,
+            "selected_model_name": selected_model.model_name,
+            "provider": selected_connection.provider,
+            "fallback_model_ids": _evaluation_snapshot(selected_model.fallback_model_ids_json, []),
+        }, ensure_ascii=False),
         input_snapshot_json=json.dumps(input_snapshot, ensure_ascii=False),
         expected_output_snapshot_json=json.dumps(expected_snapshot, ensure_ascii=False),
         actual_output_snapshot_json=json.dumps(actual_snapshot, ensure_ascii=False),
