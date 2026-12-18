@@ -1459,7 +1459,7 @@ async def get_evaluation_materials(
         .outerjoin(TestCase, TestCase.id == TestResult.case_id)
         .where(
             TestResult.id == test_result_id,
-            TestResult.account_id == account_id,
+            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
             TestRun.account_id == account_id,
         )
     )).first()
@@ -1494,7 +1494,7 @@ async def start_ai_evaluation(
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
             TestResult.id == test_result_id,
-            TestResult.account_id == account_id,
+            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
             TestRun.account_id == account_id,
         )
     )).first()
