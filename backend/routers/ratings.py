@@ -8,14 +8,14 @@ import json
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, UploadFile, File, Form
 from fastapi.responses import StreamingResponse
 from io import BytesIO
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select, delete, func
+from sqlalchemy import select, delete, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth.access import require_account_id, require_role
@@ -23,8 +23,9 @@ from db.database import AsyncSessionLocal
 from db.rating_models import (
     RatingRuleSet, RatingRuleContent, RatingFunction, RatingIndicator,
     RatingDimension, RatingDimensionGrade, TestCaseRatingBinding, AIQualityEvaluation,
+    AIQualityDimensionResult, AIQualityEvidence,
 )
-from db.models import TestCase, TestSuite
+from db.models import TestCase, TestSuite, TestResult, TestRun, LLMModel
 from core.rating_excel import (parse_rating_workbook, build_rating_workbook, RatingExcelError, SCENARIOS, SCENARIO_LABELS, EXPORT_HEADERS)
 
 router = APIRouter(prefix="/api/ratings", tags=["AI ratings"])
