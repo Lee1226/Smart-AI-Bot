@@ -4,7 +4,7 @@ from dataclasses import asdict
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import and_, delete, func, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,6 +68,7 @@ class CaseOut(BaseModel):
     name: str
     path: str
     expected: str
+    reference_answer: str = ""
     input_config_json: str = '{"version":1,"items":[]}'
     parameters: str = ""
     # JSON list of {action, expected}; empty when the case is legacy single-expected.
@@ -161,6 +162,7 @@ class CaseIn(BaseModel):
     name: Optional[str] = None
     path: str
     expected: str = ""
+    reference_answer: Optional[str] = Field(default=None, max_length=20000)
     input_config_json: str = '{"version":1,"items":[]}'
     parameters: str = ""  # JSON array: [{"key": "val"}, ...]
     checkpoints: str = ""  # JSON array: [{"action": "...", "expected": "..."}, ...]
@@ -519,6 +521,7 @@ async def duplicate_suite(
             name=case.name or case.path or case.expected,
             path=case.path,
             expected=case.expected or "",
+            reference_answer=case.reference_answer or "",
             input_config_json=case.input_config_json or '{"version":1,"items":[]}',
             order=case.order,
             parameters=case.parameters or "",
@@ -744,7 +747,7 @@ async def list_cases(suite_id: str, request: Request, db: AsyncSession = Depends
     return [
         CaseOut(
             id=c.id, order=c.order, name=c.name or c.path or c.expected,
-            path=c.path, expected=c.expected,
+            path=c.path, expected=c.expected, reference_answer=c.reference_answer or "",
             input_config_json=c.input_config_json or '{"version":1,"items":[]}',
             parameters=c.parameters or "", checkpoints=c.checkpoints or "",
             loop_task=c.loop_task,
@@ -780,6 +783,7 @@ async def export_suite(suite_id: str, db: AsyncSession = Depends(get_db)):
             {
                 "name": c.name or c.path or c.expected,
                 "path": c.path, "expected": c.expected,
+                "reference_answer": c.reference_answer or "",
                 "input_config_json": c.input_config_json or '{"version":1,"items":[]}',
                 "parameters": c.parameters or "", "checkpoints": c.checkpoints or "",
                 "loop_task": c.loop_task, "replay_steps": c.replay_steps or "",
@@ -950,6 +954,7 @@ async def import_suite(body: ImportSuiteBody, request: Request, db: AsyncSession
             name=c.get("name") or c.get("path") or c.get("expected", ""),
             path=c.get("path", ""),
             expected=c.get("expected", ""),
+            reference_answer=str(c.get("reference_answer") or "")[:20000],
             input_config_json=c.get("input_config_json") or '{"version":1,"items":[]}',
             order=int(c.get("order", 0) or 0),
             parameters=c.get("parameters", ""),
@@ -1079,6 +1084,7 @@ async def add_case(suite_id: str, body: CaseIn, request: Request, db: AsyncSessi
     case = TestCase(
         suite_id=suite_id, name=(body.name or body.path or body.expected).strip(),
         path=body.path, expected=body.expected,
+        reference_answer=(body.reference_answer or "").strip(),
         input_config_json=input_config_json,
         order=max_order + 1, parameters=body.parameters,
         checkpoints=body.checkpoints or "",
@@ -1090,7 +1096,7 @@ async def add_case(suite_id: str, body: CaseIn, request: Request, db: AsyncSessi
     await db.refresh(case)
     return CaseOut(
         id=case.id, order=case.order, name=case.name or case.path or case.expected,
-        path=case.path, expected=case.expected,
+        path=case.path, expected=case.expected, reference_answer=case.reference_answer or "",
         input_config_json=case.input_config_json or '{"version":1,"items":[]}',
         parameters=case.parameters or "", checkpoints=case.checkpoints or "",
         loop_task=case.loop_task,
@@ -1115,6 +1121,8 @@ async def update_case(
         case.name = body.name.strip()
     case.path = body.path
     case.expected = body.expected
+    if body.reference_answer is not None:
+        case.reference_answer = body.reference_answer.strip()
     case.input_config_json = input_config_json
     case.parameters = body.parameters
     case.checkpoints = body.checkpoints or ""
@@ -1123,7 +1131,7 @@ async def update_case(
     await db.commit()
     return CaseOut(
         id=case.id, order=case.order, name=case.name or case.path or case.expected,
-        path=case.path, expected=case.expected,
+        path=case.path, expected=case.expected, reference_answer=case.reference_answer or "",
         input_config_json=case.input_config_json or '{"version":1,"items":[]}',
         parameters=case.parameters or "", checkpoints=case.checkpoints or "",
         loop_task=case.loop_task,
@@ -1155,7 +1163,7 @@ async def rename_case(
     await db.refresh(case)
     return CaseOut(
         id=case.id, order=case.order, name=case.name,
-        path=case.path, expected=case.expected,
+        path=case.path, expected=case.expected, reference_answer=case.reference_answer or "",
         input_config_json=case.input_config_json or '{"version":1,"items":[]}',
         parameters=case.parameters or "", checkpoints=case.checkpoints or "",
         loop_task=case.loop_task,
