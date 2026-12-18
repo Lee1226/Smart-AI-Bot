@@ -40,6 +40,31 @@ class SettingsSecretTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(save.call_args.args[1]["webhook_url"], "")
             self.assertNotIn("clear_secrets", save.call_args.args[1])
 
+    async def test_rating_model_is_persisted_and_validated(self):
+        from core import model_resolver
+
+        db = object()
+        with patch.object(settings, "load_settings", AsyncMock(return_value={"language": "zh"})), \
+             patch.object(settings, "save_settings", AsyncMock()) as save, \
+             patch.object(model_resolver, "validate_model_selection", AsyncMock()) as validate:
+            result = await settings.update_settings(
+                settings.SettingsUpdate(rating_model_id="rating-model-1"), self.request(), db=db
+            )
+            validate.assert_awaited_once_with(db, "test-account", "rating-model-1")
+            self.assertEqual(save.call_args.args[1]["rating_model_id"], "rating-model-1")
+            self.assertEqual(result.rating_model_id, "rating-model-1")
+
+    async def test_blank_rating_model_is_allowed_and_saved(self):
+        with patch.object(settings, "load_settings", AsyncMock(return_value={"rating_model_id": "old-model"})), \
+             patch.object(settings, "save_settings", AsyncMock()) as save, \
+             patch("core.model_resolver.validate_model_selection", new_callable=AsyncMock) as validate:
+            result = await settings.update_settings(
+                settings.SettingsUpdate(rating_model_id=""), self.request(), db=object()
+            )
+            validate.assert_not_awaited()
+            self.assertEqual(save.call_args.args[1]["rating_model_id"], "")
+            self.assertEqual(result.rating_model_id, "")
+
     async def test_reject_unknown_field_and_member_before_write(self):
         with patch.object(settings, "save_settings", AsyncMock()) as save:
             with self.assertRaises(HTTPException) as error:
