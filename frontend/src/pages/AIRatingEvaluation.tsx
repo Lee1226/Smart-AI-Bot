@@ -141,7 +141,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
           { label: '待评测', value: stats?.pending, desc: '已完成执行且具备评分条件' },
-          { label: '评测中', value: stats?.running, desc: '正在调用评分模型' },
+          { label: '排队 / 评测中', value: stats?.running, desc: '已创建并正在处理的评分任务' },
           { label: '已完成', value: stats?.completed, desc: '已生成完整评分结果' },
           { label: '失败 / 部分完成', value: stats?.failed, desc: '需要检查或重新评测' },
         ].map(card => <div key={card.label} className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"><div className="text-xs font-medium text-slate-500">{card.label}</div><div className="mt-2 text-2xl font-semibold leading-none tabular-nums text-slate-900">{card.value ?? '—'}</div><div className="mt-2 text-[11px] text-slate-400">{card.desc}</div></div>)}
