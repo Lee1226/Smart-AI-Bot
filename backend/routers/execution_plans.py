@@ -19,17 +19,25 @@ from db.models import ExecutionPlan, TestCase, TestSuite, TestRun, TestResult
 router = APIRouter(prefix="/api/execution-plans", tags=["execution-plans"])
 
 
-def _case_input_snapshot(case: TestCase) -> dict:
+async def _case_input_snapshot(case: TestCase, db: AsyncSession, account_id: str) -> dict:
     try:
         value = json.loads(case.input_config_json or "{}")
-        if isinstance(value, dict):
-            value.setdefault("version", 1)
-            value.setdefault("items", [])
-            value["source"] = "test_case.input_config"
-            return value
+        if not isinstance(value, dict):
+            value = {"version": 1, "items": []}
     except (TypeError, ValueError):
-        pass
-    return {"version": 1, "items": [], "source": "test_case.input_config"}
+        value = {"version": 1, "items": []}
+    value.setdefault("version", 1)
+    value.setdefault("items", [])
+    value["source"] = "test_case.input_config"
+    value["test_case_name"] = case.name or case.path
+    value["test_case_path"] = case.path
+    try:
+        from core.ai_evaluator import _resolve_input_materials
+        _, resolved_materials = await _resolve_input_materials(db, account_id, value)
+        value["resolved_materials"] = resolved_materials
+    except Exception as exc:
+        value["snapshot_error"] = str(exc)[:1000]
+    return value
 
 
 
@@ -554,12 +562,13 @@ async def run_execution_plan(
     db.add(run)
     await db.flush()
     plan_expected = str(plan_snapshot.get("metadata", {}).get("expected") or case.expected or "")
+    input_snapshot = await _case_input_snapshot(case, db, account_id)
     db.add(TestResult(
         run_id=run.id, case_id=case.id,
         target_name=case.name or case.path or "执行计划",
         target_path=case.path or "执行计划", target_expected=plan_expected,
         status="pending", account_id=account_id,
-        input_snapshot_json=json.dumps(_case_input_snapshot(case), ensure_ascii=False),
+        input_snapshot_json=json.dumps(input_snapshot, ensure_ascii=False),
         expected_output_snapshot_json=json.dumps({"type": "text", "content": plan_expected, "source": "test_case.expected" if plan_expected else "not_configured"}, ensure_ascii=False),
         result_capture_status="not_configured",
     ))
