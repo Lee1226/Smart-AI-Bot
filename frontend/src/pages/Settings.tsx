@@ -193,9 +193,38 @@ export default function Settings() {
           </p>
         </div>
 
+        <div className="border-t border-slate-100 pt-3">
+          <p className="text-sm font-medium mb-1">{t('AI 评分模型', 'AI Rating Model')} <span className="text-xs font-normal text-gray-400">(optional)</span></p>
+          <p className="text-xs text-gray-400 mb-2">
+            {t('用于测试任务完成后的 AI 能力质量评测，与 Agent 执行模型和 Verifier 判定模型相互独立。留空表示暂不配置评分模型。', 'Used for AI capability quality evaluation after a test run. It is independent of the Agent and Verifier models. Leave empty to keep rating unconfigured.')}
+          </p>
+          <label className="block text-xs text-gray-500 mb-1">{t('评分模型', 'Rating model')}</label>
+          <select
+            className="w-full border rounded px-3 py-2 text-sm"
+            value={form.rating_model_id || ''}
+            disabled={modelsLoading || modelsError || saveMut.isPending}
+            onChange={e => set('rating_model_id', e.target.value)}
+          >
+            <option value="">{t('暂不配置 AI 评分模型', 'Do not configure an AI rating model yet')}</option>
+            {executionModels.map(model => (
+              <option key={model.id} value={model.id}>
+                {model.connection_name || '未命名连接'} · {model.provider || 'provider'} · {model.model_name}
+              </option>
+            ))}
+          </select>
+          {modelsError && <p className="mt-1 text-xs text-red-600">{t('模型列表加载失败，请刷新页面重试。', 'Failed to load models. Refresh and try again.')}</p>}
+          {!modelsLoading && !modelsError && executionModels.length === 0 && (
+            <p className="mt-1 text-xs text-gray-400">{t('模型仓库中暂无已启用模型，请先添加并启用模型。', 'No enabled models. Add and enable a model in the model repository first.')}</p>
+          )}
+          {form.rating_model_id && !executionModels.some(model => model.id === form.rating_model_id) && (
+            <p className="mt-1 text-xs text-amber-600">{t('当前保存的评分模型不可用，请重新选择并保存。', 'The saved rating model is unavailable. Select an available model and save.')}</p>
+          )}
+        </div>
+
+
         {/* ── Advanced: Verifier + Webhook ── */}
         <Collapsible
-          title={<>{t('高级：Verifier / AI 评分 / Webhook', 'Advanced: Verifier / AI Rating / Webhook')}</>}
+          title={<>{t('高级：Verifier / Webhook', 'Advanced: Verifier / Webhook')}</>}
           open={showAdvanced}
           onToggle={() => setShowAdvanced(v => !v)}
         >
@@ -229,34 +258,6 @@ export default function Settings() {
                 <p className="mt-1 text-xs text-gray-400">{t('模型仓库中暂无已启用模型。', 'No enabled models in the model repository.')}</p>
               )}
             </div>
-          </div>
-
-          <div className="border-t border-slate-100 pt-3">
-            <p className="text-sm font-medium mb-1">{t('AI 评分模型', 'AI Rating Model')} <span className="text-xs font-normal text-gray-400">(optional)</span></p>
-            <p className="text-xs text-gray-400 mb-2">
-              {t('用于测试任务完成后的 AI 能力质量评测，与 Agent 执行模型和 Verifier 判定模型相互独立。留空表示暂不配置评分模型。', 'Used for AI capability quality evaluation after a test run. It is independent of the Agent and Verifier models. Leave empty to keep rating unconfigured.')}
-            </p>
-            <label className="block text-xs text-gray-500 mb-1">{t('评分模型', 'Rating model')}</label>
-            <select
-              className="w-full border rounded px-3 py-2 text-sm"
-              value={form.rating_model_id || ''}
-              disabled={modelsLoading || modelsError || saveMut.isPending}
-              onChange={e => set('rating_model_id', e.target.value)}
-            >
-              <option value="">{t('暂不配置 AI 评分模型', 'Do not configure an AI rating model yet')}</option>
-              {executionModels.map(model => (
-                <option key={model.id} value={model.id}>
-                  {model.connection_name || '未命名连接'} · {model.provider || 'provider'} · {model.model_name}
-                </option>
-              ))}
-            </select>
-            {modelsError && <p className="mt-1 text-xs text-red-600">{t('模型列表加载失败，请刷新页面重试。', 'Failed to load models. Refresh and try again.')}</p>}
-            {!modelsLoading && !modelsError && executionModels.length === 0 && (
-              <p className="mt-1 text-xs text-gray-400">{t('模型仓库中暂无已启用模型，请先添加并启用模型。', 'No enabled models. Add and enable a model in the model repository first.')}</p>
-            )}
-            {form.rating_model_id && !executionModels.some(model => model.id === form.rating_model_id) && (
-              <p className="mt-1 text-xs text-amber-600">{t('当前保存的评分模型不可用，请重新选择并保存。', 'The saved rating model is unavailable. Select an available model and save.')}</p>
-            )}
           </div>
 
           <div className="pt-1">
