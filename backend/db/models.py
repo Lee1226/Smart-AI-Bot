@@ -113,7 +113,8 @@ class TestCase(Base):
     suite_id: Mapped[str] = mapped_column(ForeignKey("test_suites.id"))
     name: Mapped[str] = mapped_column(String, default="")  # user-facing test-case name
     path: Mapped[str] = mapped_column(Text)       # AI execution target / navigation path
-    expected: Mapped[str] = mapped_column(Text, default="")   # final expected result
+    expected: Mapped[str] = mapped_column(Text, default="")   # execution verification expectation
+    reference_answer: Mapped[str] = mapped_column(Text, default="")  # optional AI evaluation reference answer
     # Typed multimodal test inputs; stores metadata/references, never binary payloads.
     input_config_json: Mapped[str] = mapped_column(Text, default='{"version":1,"items":[]}')
     order: Mapped[int] = mapped_column(Integer, default=0)
