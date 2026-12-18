@@ -1776,9 +1776,13 @@ async def get_ai_evaluation_detail(
     evidence = (await db.execute(select(AIQualityEvidence).where(
         AIQualityEvidence.evaluation_id == evaluation.id
     ).order_by(AIQualityEvidence.created_at, AIQualityEvidence.id))).scalars().all()
-    reference_answer_snapshot = _evaluation_snapshot(evaluation.expected_output_snapshot_json, {})
-    if not isinstance(reference_answer_snapshot, dict) or reference_answer_snapshot.get("source") != "test_case.reference_answer":
-        reference_answer_snapshot = {}
+    # Display the test case's currently configured reference answer in the detail UI.
+    # This intentionally does not require the evaluation-time frozen snapshot.
+    current_reference_answer = (case.reference_answer or "").strip() if case else ""
+    reference_answer_snapshot = (
+        {"type": "text", "content": current_reference_answer, "source": "test_case.reference_answer"}
+        if current_reference_answer else {}
+    )
     return {
         "id": evaluation.id, "status": evaluation.status,
         "test_result_id": evaluation.test_result_id, "run_id": run.id if run else None,
