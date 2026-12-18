@@ -398,7 +398,11 @@ async def _actual_model_id(db, account_id: str, primary_model_id: str, response_
     response_name = _text(response_model).lower()
     for model in rows:
         name = (model.model_name or "").lower()
-        if response_name and (response_name == name or response_name.endswith("/" + name)):
+        if response_name and (
+            response_name == name
+            or response_name.endswith("/" + name)
+            or response_name.startswith(name + "-")
+        ):
             return model.id
     return primary_model_id
 
@@ -612,6 +616,9 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
             db.add_all(dimension_rows)
 
             response_model = _text(getattr(response, "model", ""))
+            response_model_name = response_model.rsplit("/", 1)[-1].lower()
+            selected_model_name = _text(model_config["model"]).rsplit("/", 1)[-1].lower()
+            used_fallback = bool(response_model_name and selected_model_name and not response_model_name.startswith(selected_model_name))
             actual_model_id = await _actual_model_id(
                 db, account_id, primary_model_id, response_model,
                 [value for value in fallback_ids if isinstance(value, str)],
@@ -624,7 +631,7 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
                 "actual_model_id": actual_model_id,
                 "actual_model": response_model or (actual_model.model_name if actual_model else model_config["model"]),
                 "provider": actual_connection.provider if actual_connection else model_config["provider"],
-                "used_fallback": actual_model_id != primary_model_id or bool(response_model and response_model != model_config["model"]),
+                "used_fallback": actual_model_id != primary_model_id or used_fallback,
                 "fallback_model_ids": [value for value in fallback_ids if isinstance(value, str)],
                 "capabilities": _load_json(actual_model.capabilities_json, ["text"]) if actual_model else _load_json(primary_model.capabilities_json, ["text"]),
             }
