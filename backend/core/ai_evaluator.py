@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from agent.llm import ModelTarget, resilient_completion
 from core.model_resolver import resolve_model_config, resolve_model_fallbacks
@@ -441,10 +441,23 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
         if evaluation is None or evaluation.account_id != account_id:
             return
         try:
-            evaluation.status = "running"
-            evaluation.started_at = datetime.utcnow()
-            evaluation.error_message = ""
+            # Claim the queued record atomically. If it was deleted or its state
+            # changed before this worker started, do not resurrect or process it.
+            started_at = datetime.utcnow()
+            claimed = await db.execute(update(AIQualityEvaluation).where(
+                AIQualityEvaluation.id == evaluation_id,
+                AIQualityEvaluation.account_id == account_id,
+                AIQualityEvaluation.status == "pending",
+            ).values(
+                status="running",
+                started_at=started_at,
+                error_message="",
+            ))
+            if claimed.rowcount != 1:
+                await db.rollback()
+                return
             await db.commit()
+            await db.refresh(evaluation)
 
             selected_snapshot = _load_json(evaluation.model_snapshot_json, {})
             if not isinstance(selected_snapshot, dict):
