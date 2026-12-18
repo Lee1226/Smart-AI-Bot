@@ -1220,13 +1220,12 @@ async def _evaluation_case_snapshots(result: TestResult, case: TestCase, db: Asy
                 case_input["snapshot_error"] = str(exc)[:1000]
             input_snapshot = case_input
 
-    expected_snapshot = _evaluation_snapshot(result.expected_output_snapshot_json, {})
-    if not isinstance(expected_snapshot, dict) or not expected_snapshot or (
-        not expected_snapshot.get("content") and case.expected
-    ):
-        expected_snapshot = {"type": "text", "content": case.expected or "",
-                             "source": "test_case.expected" if case.expected else "not_configured"}
-    return input_snapshot, expected_snapshot
+    reference_answer = (case.reference_answer or "").strip()
+    reference_snapshot = (
+        {"type": "text", "content": reference_answer, "source": "test_case.reference_answer"}
+        if reference_answer else {}
+    )
+    return input_snapshot, reference_snapshot
 
 def _evaluation_material_candidates(result: TestResult, step_logs: list[TestStepLog]) -> list[dict]:
     """Expose selectable execution evidence without modifying the original test result."""
@@ -1572,7 +1571,7 @@ async def get_evaluation_materials(
     input_snapshot, expected_snapshot = await _evaluation_case_snapshots(result, case, db, account_id)
     return {"test_result_id": result.id, "test_case_id": case.id,
             "test_case_name": case.name or case.path, "input_snapshot": input_snapshot,
-            "expected_output_snapshot": expected_snapshot,
+            "reference_answer_snapshot": expected_snapshot,
             "materials": _evaluation_material_candidates(result, logs)}
 
 
@@ -1792,7 +1791,12 @@ async def get_ai_evaluation_detail(
         "indicator_snapshot": _evaluation_snapshot(evaluation.indicator_snapshot_json, {}),
         "model_snapshot": _evaluation_snapshot(evaluation.model_snapshot_json, {}),
         "input_snapshot": _evaluation_snapshot(evaluation.input_snapshot_json, {}),
-        "expected_output_snapshot": _evaluation_snapshot(evaluation.expected_output_snapshot_json, {}),
+        "reference_answer_snapshot": (
+            (lambda snapshot: snapshot if isinstance(snapshot, dict)
+             and snapshot.get("source") == "test_case.reference_answer" else {})(
+                _evaluation_snapshot(evaluation.expected_output_snapshot_json, {})
+            )
+        ),
         "actual_output_snapshot": _evaluation_snapshot(evaluation.actual_output_snapshot_json, {}),
         "dimensions": [{
             "id": item.id, "dimension_id": item.dimension_id,
