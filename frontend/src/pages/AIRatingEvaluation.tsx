@@ -45,6 +45,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
   const [pendingPage, setPendingPage] = useState(1)
   const [historyPage, setHistoryPage] = useState(1)
   const [materialResultId, setMaterialResultId] = useState('')
+  const [selectedDelete, setSelectedDelete] = useState<EvaluationRow | null>(null)
   useEffect(() => {
     setView(location.search.includes('view=history') ? 'history' : 'pending')
   }, [location.search])
@@ -88,6 +89,21 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
       ])
       const id = response.data?.id
       if (id) navigate('/ratings/evaluations/' + id + '?view=history')
+    },
+  })
+
+  const deleteEvaluation = useMutation({
+    mutationFn: (id: string) => api.delete('/ratings/evaluations/' + id),
+    onSuccess: async () => {
+      if ((history.data?.items.length || 0) === 1 && historyPage > 1) {
+        setHistoryPage(page => Math.max(1, page - 1))
+      }
+      setSelectedDelete(null)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['ai-evaluation-overview'] }),
+        queryClient.invalidateQueries({ queryKey: ['ai-evaluation-history'] }),
+        queryClient.invalidateQueries({ queryKey: ['ai-evaluation-detail'] }),
+      ])
     },
   })
 
@@ -148,6 +164,19 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
           })}</div>
         </section>
       </div>
+      {selectedDelete && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/45 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-evaluation-title">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+          <h2 id="delete-evaluation-title" className="text-base font-semibold text-slate-900">删除 AI 评测记录</h2>
+          <p className="mt-3 text-sm leading-6 text-slate-600">确定删除测试用例「<span className="font-semibold text-slate-800">{selectedDelete.test_case_name}</span>」的这条评测记录吗？</p>
+          <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">记录编号：{selectedDelete.id.slice(0, 8)} · 状态：{labels[selectedDelete.status] || selectedDelete.status}</div>
+          <p className="mt-3 text-xs leading-5 text-rose-600">删除后无法恢复。本操作只删除本条评测记录及其评分明细、证据，不会删除原始测试任务、执行结果、测试用例或原始截图。</p>
+          {deleteEvaluation.isError && <p role="alert" className="mt-3 text-xs text-rose-700">{(deleteEvaluation.error as any)?.response?.data?.detail || '删除失败，请稍后重试。'}</p>}
+          <div className="mt-5 flex justify-end gap-2">
+            <button type="button" disabled={deleteEvaluation.isPending} onClick={() => { setSelectedDelete(null); deleteEvaluation.reset() }} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50">取消</button>
+            <button type="button" disabled={deleteEvaluation.isPending} onClick={() => deleteEvaluation.mutate(selectedDelete.id)} className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50">{deleteEvaluation.isPending ? '正在删除…' : '确认删除'}</button>
+          </div>
+        </div>
+      </div>}
       {materialResultId && <EvaluationMaterialDialog
         testResultId={materialResultId}
         onClose={() => setMaterialResultId('')}
@@ -193,7 +222,8 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
           {history.isLoading && <div className="p-10 text-center text-sm text-slate-400">正在加载评测记录…</div>}
           {history.isError && <div className="p-10 text-center text-sm text-rose-600">评测记录加载失败，请刷新重试。</div>}
           {!history.isLoading && !history.isError && !historyItems.length && <div className="px-5 py-12 text-center"><div className="text-sm font-semibold text-slate-800">暂无评测记录</div><p className="mt-2 text-xs text-slate-500">发起 AI 评测后，每一次评分都会在这里保留独立记录。</p></div>}
-          {!!historyItems.length && <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-5 py-3 font-medium">测试用例</th><th className="px-4 py-3 font-medium">评测状态</th><th className="px-4 py-3 font-medium">加权总分</th><th className="px-4 py-3 font-medium">评分模型</th><th className="px-4 py-3 font-medium">评测时间</th><th className="px-5 py-3 text-right font-medium">操作</th></tr></thead><tbody>{historyItems.map(row => <tr key={row.id} className="border-t border-slate-100"><td className="px-5 py-3"><div className="font-medium text-slate-800">{row.test_case_name}</div><div className="mt-0.5 text-xs text-slate-400">{row.suite_name}</div></td><td className="px-4 py-3"><StatusPill status={row.status}/></td><td className="px-4 py-3 font-semibold tabular-nums text-slate-800">{row.total_score === null ? '—' : Number(row.total_score).toFixed(2)}</td><td className="px-4 py-3 text-xs text-slate-600">{row.model_name || '—'}</td><td className="px-4 py-3 text-xs text-slate-500">{timeText(row.finished_at || row.created_at)}</td><td className="px-5 py-3 text-right"><button type="button" onClick={() => navigate('/ratings/evaluations/' + row.id + '?view=history')} className="rounded-md px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50">查看详情</button></td></tr>)}</tbody></table></div>}
+          {deleteEvaluation.isError && <div role="alert" className="mx-5 mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{(deleteEvaluation.error as any)?.response?.data?.detail || '删除评测记录失败，请刷新后重试。'}</div>}
+          {!!historyItems.length && <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-5 py-3 font-medium">测试用例</th><th className="px-4 py-3 font-medium">评测状态</th><th className="px-4 py-3 font-medium">加权总分</th><th className="px-4 py-3 font-medium">评分模型</th><th className="px-4 py-3 font-medium">评测时间</th><th className="px-5 py-3 text-right font-medium">操作</th></tr></thead><tbody>{historyItems.map(row => <tr key={row.id} className="border-t border-slate-100"><td className="px-5 py-3"><div className="font-medium text-slate-800">{row.test_case_name}</div><div className="mt-0.5 text-xs text-slate-400">{row.suite_name}</div></td><td className="px-4 py-3"><StatusPill status={row.status}/></td><td className="px-4 py-3 font-semibold tabular-nums text-slate-800">{row.total_score === null ? '—' : Number(row.total_score).toFixed(2)}</td><td className="px-4 py-3 text-xs text-slate-600">{row.model_name || '—'}</td><td className="px-4 py-3 text-xs text-slate-500">{timeText(row.finished_at || row.created_at)}</td><td className="px-5 py-3 text-right"><div className="inline-flex items-center gap-1"><button type="button" onClick={() => navigate('/ratings/evaluations/' + row.id + '?view=history')} className="rounded-md px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50">查看详情</button>{!['pending', 'running'].includes(row.status) ? <button type="button" onClick={() => { setSelectedDelete(row); deleteEvaluation.reset() }} className="rounded-md px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50">删除</button> : <span className="px-2.5 py-1.5 text-xs text-slate-400" title="排队中或评测中的记录不能删除">处理中</span>}</div></td></tr>)}</tbody></table></div>}
           {(history.data?.total || 0) > 20 && <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-xs text-slate-500"><span>共 {history.data?.total} 条，第 {historyPage} / {Math.ceil((history.data?.total || 0) / 20)} 页</span><div className="flex gap-2"><button type="button" disabled={historyPage <= 1} onClick={() => setHistoryPage(p => Math.max(1, p - 1))} className="rounded-md border border-slate-200 px-3 py-1.5 disabled:opacity-40">上一页</button><button type="button" disabled={historyPage >= Math.ceil((history.data?.total || 0) / 20)} onClick={() => setHistoryPage(p => p + 1)} className="rounded-md border border-slate-200 px-3 py-1.5 disabled:opacity-40">下一页</button></div></div>}
         </div>}
       </section>
