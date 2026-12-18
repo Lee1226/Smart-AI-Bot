@@ -225,6 +225,7 @@ async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple
         source = _text(item.get("source")).lower()
         name = _text(item.get("name")) or f"{media_type} input {index + 1}"
         role = _text(item.get("role")) or "processing_content"
+        role_label = "任务指令" if role == "task_instruction" else "处理素材"
         if not asset_id:
             raise ValueError(f"测试输入「{name}」缺少语料 ID")
 
@@ -238,13 +239,13 @@ async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple
             if not transcript:
                 raise ValueError(f"音频语料「{name}」没有已保存的转写文本，无法作为评分输入")
             evidence_id = f"input-{index + 1}"
-            parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 音频语料「{audio.name or name}」转写：\n{transcript}"})
+            parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] {role_label}音频语料「{audio.name or name}」转写：\n{transcript}"})
             evidence.append({
                 "evidence_id": evidence_id, "role": "input", "evidence_type": "audio",
                 "source_type": "audio_corpus", "source_id": audio.id,
                 "name": audio.name or name, "content_snapshot": transcript,
                 "content_hash": _hash_bytes(transcript.encode("utf-8")),
-                "metadata": {"mime_type": audio.mime_type, "duration_seconds": audio.duration_seconds},
+                "metadata": {"mime_type": audio.mime_type, "duration_seconds": audio.duration_seconds, "input_role": role},
             })
             continue
 
@@ -260,13 +261,13 @@ async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple
             text_content = _text(asset.content)
             if not text_content:
                 raise ValueError(f"文字语料「{name}」内容为空")
-            parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 文字语料「{asset.name or name}」：\n{text_content}"})
+            parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] {role_label}文字语料「{asset.name or name}」：\n{text_content}"})
             evidence.append({
                 "evidence_id": evidence_id, "role": "input", "evidence_type": "text",
                 "source_type": "corpus_asset", "source_id": asset.id,
                 "name": asset.name or name, "content_snapshot": text_content,
                 "content_hash": _hash_bytes(text_content.encode("utf-8")),
-                "metadata": {"media_type": media_type, "mime_type": asset.mime_type},
+                "metadata": {"media_type": media_type, "mime_type": asset.mime_type, "input_role": role},
             })
         elif media_type == "image" or (media_type == "file" and (asset.mime_type or "").startswith("image/")):
             if not asset.storage_path:
@@ -276,7 +277,7 @@ async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple
                 raise ValueError(f"图片语料「{name}」文件不存在")
             payload = path.read_bytes()
             image = _image_part(evidence_id, asset.mime_type or "image/png", payload)
-            parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 图片输入：「{asset.name or name}」"})
+            parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] {role_label}图片：「{asset.name or name}」"})
             parts.append({"type": "image_url", "image_url": {"url": image["data_url"]}})
             evidence.append({
                 "evidence_id": evidence_id, "role": "input", "evidence_type": "image",
@@ -305,19 +306,19 @@ async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple
                 "source_type": "corpus_asset", "source_id": asset.id,
                 "name": asset.name or name, "content_snapshot": file_text,
                 "content_hash": _hash_bytes(file_text.encode("utf-8")),
-                "metadata": {"media_type": media_type, "mime_type": asset.mime_type, "filename": asset.original_filename},
+                "metadata": {"media_type": media_type, "mime_type": asset.mime_type, "filename": asset.original_filename, "input_role": role},
             })
         elif media_type == "audio":
             transcript = _text(asset.content)
             if not transcript:
                 raise ValueError(f"音频素材「{name}」没有可用的文字转写")
-            parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 音频素材「{asset.name or name}」转写：\n{transcript}"})
+            parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] {role_label}音频素材「{asset.name or name}」转写：\n{transcript}"})
             evidence.append({
                 "evidence_id": evidence_id, "role": "input", "evidence_type": "audio",
                 "source_type": "corpus_asset", "source_id": asset.id,
                 "name": asset.name or name, "content_snapshot": transcript,
                 "content_hash": _hash_bytes(transcript.encode("utf-8")),
-                "metadata": {"mime_type": asset.mime_type},
+                "metadata": {"mime_type": asset.mime_type, "input_role": role},
             })
         else:
             raise ValueError(f"当前评分适配器暂不支持「{name}」({media_type})；视频、非文本文件需先接入对应解析器")
