@@ -1776,6 +1776,9 @@ async def get_ai_evaluation_detail(
     evidence = (await db.execute(select(AIQualityEvidence).where(
         AIQualityEvidence.evaluation_id == evaluation.id
     ).order_by(AIQualityEvidence.created_at, AIQualityEvidence.id))).scalars().all()
+    reference_answer_snapshot = _evaluation_snapshot(evaluation.expected_output_snapshot_json, {})
+    if not isinstance(reference_answer_snapshot, dict) or reference_answer_snapshot.get("source") != "test_case.reference_answer":
+        reference_answer_snapshot = {}
     return {
         "id": evaluation.id, "status": evaluation.status,
         "test_result_id": evaluation.test_result_id, "run_id": run.id if run else None,
@@ -1791,12 +1794,7 @@ async def get_ai_evaluation_detail(
         "indicator_snapshot": _evaluation_snapshot(evaluation.indicator_snapshot_json, {}),
         "model_snapshot": _evaluation_snapshot(evaluation.model_snapshot_json, {}),
         "input_snapshot": _evaluation_snapshot(evaluation.input_snapshot_json, {}),
-        "reference_answer_snapshot": (
-            (lambda snapshot: snapshot if isinstance(snapshot, dict)
-             and snapshot.get("source") == "test_case.reference_answer" else {})(
-                _evaluation_snapshot(evaluation.expected_output_snapshot_json, {})
-            )
-        ),
+        "reference_answer_snapshot": reference_answer_snapshot,
         "actual_output_snapshot": _evaluation_snapshot(evaluation.actual_output_snapshot_json, {}),
         "dimensions": [{
             "id": item.id, "dimension_id": item.dimension_id,
