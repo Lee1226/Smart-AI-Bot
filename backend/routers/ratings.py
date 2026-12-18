@@ -1214,12 +1214,6 @@ def _evaluation_material_candidates(result: TestResult, step_logs: list[TestStep
                 "label": f"执行步骤截图 · 第 {log.step} 步",
                 "step": log.step, "content_base64": log.screenshot_b64, "mime_type": "image/png",
             })
-        if str(log.action_result or "").strip():
-            candidates.append({
-                "id": f"step-text:{log.id}", "type": "text",
-                "label": f"步骤执行反馈 · 第 {log.step} 步",
-                "step": log.step, "content": str(log.action_result),
-            })
     return candidates
 
 
@@ -1302,7 +1296,9 @@ async def list_evaluation_eligible_results(
                         break
                 if output_preview:
                     break
-        step_count = await db.scalar(select(func.count(TestStepLog.id)).where(TestStepLog.result_id == result.id))
+        step_count = await db.scalar(select(func.count(TestStepLog.id)).where(
+            TestStepLog.result_id == result.id, TestStepLog.screenshot_b64 != ""
+        ))
         evidence_count = (len(captures) if isinstance(captures, list) else 0) + int(bool(result.screenshot_b64)) + int(step_count or 0)
         items.append({
             "test_result_id": result.id,
