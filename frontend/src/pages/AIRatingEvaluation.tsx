@@ -47,6 +47,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
   const overview = useQuery({
     queryKey: ['ai-evaluation-overview'],
     queryFn: () => api.get<Overview>('/ratings/evaluations/overview').then(r => r.data),
+    enabled: !evaluationId,
     refetchInterval: evaluationId ? false : 10000,
   })
   const pending = useQuery({
