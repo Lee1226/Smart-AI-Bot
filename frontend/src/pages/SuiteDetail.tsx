@@ -425,8 +425,8 @@ export default function SuiteDetail() {
                   <span className="text-xs text-slate-400">{t('可选配置', 'Optional')}</span>
                 </div>
                 <h2 className="text-base font-semibold text-slate-900">{t('参考答案', 'Reference answer')}</h2>
-                <p className="mt-1 text-sm text-slate-500">{t('仅在存在明确标准答案时填写，供 AI 评测辅助比对。', 'Only provide when a definite reference exists; used as supporting evaluation evidence.')}</p>
-                <span className="mt-4 inline-flex text-sm font-medium text-blue-700">{t('配置参考答案', 'Configure reference answer')} →</span>
+                <p className="mt-1 text-sm text-slate-500">{selectedCase.reference_answer ? t('已配置：', 'Configured: ') + selectedCase.reference_answer : t('仅在存在明确标准答案时填写，供 AI 评测辅助比对。', 'Only provide when a definite reference exists; used as supporting evaluation evidence.')}</p>
+                <span className="mt-4 inline-flex text-sm font-medium text-blue-700">{selectedCase.reference_answer ? t('查看 / 编辑参考答案', 'View / edit reference answer') : t('配置参考答案', 'Configure reference answer')} →</span>
               </button>
               <button type="button" onClick={() => setConfigView('flow')} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md">
                 <div className="mb-3 flex items-center justify-between">
