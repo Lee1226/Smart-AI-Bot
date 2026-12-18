@@ -1488,11 +1488,10 @@ async def list_ai_evaluations(
         .outerjoin(TestCase, TestCase.id == func.coalesce(TestResult.case_id, TestRun.test_case_id))
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .outerjoin(LLMModel, LLMModel.id == AIQualityEvaluation.model_id)
-        .where(AIQualityEvaluation.account_id == account_id,
-            or_(
-                TestRun.account_id == account_id,
-                and_(TestRun.account_id.is_(None), TestResult.account_id == account_id),
-            ))
+        .where(
+            AIQualityEvaluation.account_id == account_id,
+            _account_owned_evaluation_result(account_id),
+        )
     )
     count_statement = (
         select(func.count(AIQualityEvaluation.id))
@@ -1500,11 +1499,10 @@ async def list_ai_evaluations(
         .join(TestRun, TestRun.id == TestResult.run_id)
         .outerjoin(TestCase, TestCase.id == func.coalesce(TestResult.case_id, TestRun.test_case_id))
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
-        .where(AIQualityEvaluation.account_id == account_id,
-            or_(
-                TestRun.account_id == account_id,
-                and_(TestRun.account_id.is_(None), TestResult.account_id == account_id),
-            ))
+        .where(
+            AIQualityEvaluation.account_id == account_id,
+            _account_owned_evaluation_result(account_id),
+        )
     )
     if status.strip():
         statement = statement.where(AIQualityEvaluation.status == status.strip())
@@ -1763,13 +1761,13 @@ async def get_ai_evaluation_detail(
         TestResult.id == evaluation.test_result_id,
         or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
     ))).scalar_one_or_none()
-    run = (await db.execute(select(TestRun).where(
-        TestRun.id == result.run_id,
-        or_(
-            TestRun.account_id == account_id,
-            and_(TestRun.account_id.is_(None), result.account_id == account_id),
-        ),
-    ))).scalar_one_or_none() if result else None
+    run = (await db.execute(
+        select(TestRun)
+        .join(TestResult, TestResult.run_id == TestRun.id)
+        .outerjoin(TestCase, TestCase.id == func.coalesce(TestResult.case_id, TestRun.test_case_id))
+        .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
+        .where(TestRun.id == result.run_id, _account_owned_evaluation_result(account_id))
+    )).scalar_one_or_none() if result else None
     resolved_case_id = (result.case_id or (run.test_case_id if run else None)) if result else None
     case = await db.get(TestCase, resolved_case_id) if resolved_case_id else None
     suite = await db.get(TestSuite, run.suite_id) if run and run.suite_id else None
