@@ -215,12 +215,13 @@ export default function SuiteDetail() {
   const [modelId, setModelId] = useState('')
   const [maxSteps, setMaxSteps] = useState(20)
   const [mode, setMode] = useState<'ai' | 'replay'>('ai')
-  const [configView, setConfigView] = useState<'overview' | 'tree' | 'flow' | 'inputs'>('overview')
+  const [configView, setConfigView] = useState<'overview' | 'tree' | 'flow' | 'inputs' | 'reference'>('overview')
   const [selectedCaseId, setSelectedCaseId] = useState('')
   const [caseNameDialog, setCaseNameDialog] = useState<'create' | 'rename' | null>(null)
   const [caseNameDraft, setCaseNameDraft] = useState('')
   const [editingCaseId, setEditingCaseId] = useState('')
   const [caseNameSaving, setCaseNameSaving] = useState(false)
+  const [referenceAnswerDraft, setReferenceAnswerDraft] = useState('')
   const { data: suite } = useQuery({ queryKey: ['suite', suiteId], queryFn: () => fetchSuite(suiteId!) })
   const { data: cases = [] } = useQuery({
     queryKey: ['suite-cases', suiteId],
@@ -232,6 +233,9 @@ export default function SuiteDetail() {
     if (!cases.some(item => item.id === selectedCaseId)) setSelectedCaseId(cases[0].id)
   }, [cases, selectedCaseId])
   const selectedCase = cases.find(item => item.id === selectedCaseId)
+  useEffect(() => {
+    setReferenceAnswerDraft(selectedCase?.reference_answer || '')
+  }, [selectedCase?.id, selectedCase?.reference_answer])
   const inputConfigMut = useMutation({
     mutationFn: (inputConfigJson: string) => {
       if (!selectedCase) throw new Error('请先选择测试用例')
@@ -239,6 +243,7 @@ export default function SuiteDetail() {
         name: selectedCase.name,
         path: selectedCase.path,
         expected: selectedCase.expected,
+        reference_answer: selectedCase.reference_answer || '',
         input_config_json: inputConfigJson,
         parameters: selectedCase.parameters || '',
         checkpoints: selectedCase.checkpoints || '',
@@ -249,6 +254,29 @@ export default function SuiteDetail() {
     onError: (error: unknown) => {
       const message = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(error)
       alert('输入素材配置保存失败：' + message)
+    },
+  })
+  const referenceAnswerMut = useMutation({
+    mutationFn: () => {
+      if (!selectedCase) throw new Error('请先选择测试用例')
+      return updateSuiteCase(suiteId!, selectedCase.id, {
+        name: selectedCase.name,
+        path: selectedCase.path,
+        expected: selectedCase.expected,
+        reference_answer: referenceAnswerDraft.trim(),
+        input_config_json: selectedCase.input_config_json || '{"version":1,"items":[]}',
+        parameters: selectedCase.parameters || '',
+        checkpoints: selectedCase.checkpoints || '',
+        loop_task: selectedCase.loop_task,
+      })
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['suite-cases', suiteId] })
+      setConfigView('overview')
+    },
+    onError: (error: unknown) => {
+      const message = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || String(error)
+      alert('参考答案保存失败：' + message)
     },
   })
   const { data: devices = [] } = useQuery({ queryKey: ['devices'], queryFn: fetchDevices, refetchInterval: 5000 })
@@ -372,7 +400,7 @@ export default function SuiteDetail() {
             </section>
           }
           {selectedCase && (configView === 'overview' ? (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               <button type="button" onClick={() => setConfigView('tree')} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md">
                 <div className="mb-3 flex items-center justify-between">
                   <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">⑂</span>
@@ -390,6 +418,15 @@ export default function SuiteDetail() {
                 <h2 className="text-base font-semibold text-slate-900">{t('输入素材', 'Input assets')}</h2>
                 <p className="mt-1 text-sm text-slate-500">{t('指定本用例的任务指令与待处理内容，引用语料库中的素材。', 'Specify task instructions and content to process using corpus assets.')}</p>
                 <span className="mt-4 inline-flex text-sm font-medium text-blue-700">{t('配置输入素材', 'Configure input assets')} →</span>
+              </button>
+              <button type="button" onClick={() => { setReferenceAnswerDraft(selectedCase.reference_answer || ''); setConfigView('reference') }} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md">
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700">Aa</span>
+                  <span className="text-xs text-slate-400">{t('可选配置', 'Optional')}</span>
+                </div>
+                <h2 className="text-base font-semibold text-slate-900">{t('参考答案', 'Reference answer')}</h2>
+                <p className="mt-1 text-sm text-slate-500">{t('仅在存在明确标准答案时填写，供 AI 评测辅助比对。', 'Only provide when a definite reference exists; used as supporting evaluation evidence.')}</p>
+                <span className="mt-4 inline-flex text-sm font-medium text-blue-700">{t('配置参考答案', 'Configure reference answer')} →</span>
               </button>
               <button type="button" onClick={() => setConfigView('flow')} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-300 hover:shadow-md">
                 <div className="mb-3 flex items-center justify-between">
@@ -419,6 +456,31 @@ export default function SuiteDetail() {
                   saving={inputConfigMut.isPending}
                   onSave={json => inputConfigMut.mutate(json)}
                 />
+              ) : configView === 'reference' ? (
+                <section className="rounded-xl border border-slate-200 bg-white p-5">
+                  <div className="mb-4">
+                    <h2 className="text-base font-semibold text-slate-900">{t('参考答案（可选）', 'Reference answer (optional)')}</h2>
+                    <p className="mt-1 text-sm leading-6 text-slate-500">{t('仅在有明确标准答案时填写。参考答案用于辅助比对，不要求实际输出逐字一致；留空表示本用例没有预设参考答案。', 'Only fill this in when a definite reference exists. It is supporting evidence, not an exact-match requirement. Leave blank when no reference is available.')}</p>
+                  </div>
+                  <textarea
+                    value={referenceAnswerDraft}
+                    onChange={event => setReferenceAnswerDraft(event.target.value)}
+                    maxLength={20000}
+                    rows={8}
+                    placeholder={t('请输入可选参考答案……', 'Enter an optional reference answer…')}
+                    className="w-full resize-y rounded-lg border border-slate-300 px-3 py-2.5 text-sm leading-6 text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                  <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
+                    <span>{t('最多 20000 个字符', 'Up to 20,000 characters')}</span>
+                    <span>{referenceAnswerDraft.length.toLocaleString()} / 20000</span>
+                  </div>
+                  <div className="mt-4 flex flex-wrap justify-end gap-2">
+                    <button type="button" onClick={() => { setReferenceAnswerDraft(selectedCase.reference_answer || ''); setConfigView('overview') }} disabled={referenceAnswerMut.isPending}
+                      className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50">{t('取消', 'Cancel')}</button>
+                    <button type="button" onClick={() => referenceAnswerMut.mutate()} disabled={referenceAnswerMut.isPending || referenceAnswerDraft.length > 20000}
+                      className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{referenceAnswerMut.isPending ? t('保存中…', 'Saving…') : t('保存参考答案', 'Save reference answer')}</button>
+                  </div>
+                </section>
               ) : (
                 <>
                   <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
