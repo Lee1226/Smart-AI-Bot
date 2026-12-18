@@ -652,8 +652,18 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
             )
             actual_model = await db.get(LLMModel, actual_model_id)
             actual_connection = await db.get(LLMConnection, actual_model.connection_id) if actual_model else None
+            usage = getattr(response, "usage", None)
             model_snapshot = {
                 **selected_snapshot,
+                "evaluator_version": "1.0",
+                "prompt_version": "terminal-quality-evaluator-v1",
+                "temperature": 0.1,
+                "max_tokens": 6000,
+                "usage": {
+                    "prompt_tokens": getattr(usage, "prompt_tokens", None),
+                    "completion_tokens": getattr(usage, "completion_tokens", None),
+                    "total_tokens": getattr(usage, "total_tokens", None),
+                } if usage else {},
                 "selected_model_id": primary_model_id,
                 "actual_model_id": actual_model_id,
                 "actual_model": response_model or (actual_model.model_name if actual_model else model_config["model"]),
