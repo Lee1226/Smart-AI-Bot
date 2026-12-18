@@ -444,6 +444,7 @@ async def execute_batch_run(run_id: str, state: "RunState", base_path: str,
                     steps=case_result.steps, screenshot_b64=case_result.screenshot_b64,
                     action_history=case_result.action_history, step_logs=case_result.step_logs,
                     total_tokens=case_result.total_tokens,
+                    actual_outputs=case_result.actual_outputs,
                 )
 
             if result_row:
@@ -1399,6 +1400,7 @@ async def execute_run(
                     action_history=case_result.action_history if case_result else [],
                     step_logs=case_result.step_logs if case_result else [],
                     total_tokens=case_result.total_tokens if case_result else 0,
+                    actual_outputs=case_result.actual_outputs if case_result else [],
                 )
 
             if result_row:
