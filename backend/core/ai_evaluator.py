@@ -21,7 +21,7 @@ from agent.llm import ModelTarget, resilient_completion
 from core.model_resolver import resolve_model_config, resolve_model_fallbacks
 from core.settings_store import load_settings
 from db.database import AsyncSessionLocal
-from db.models import LLMModel
+from db.models import LLMModel, LLMConnection
 from db.rating_models import (
     AIQualityDimensionResult,
     AIQualityEvidence,
@@ -285,6 +285,8 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
             await db.commit()
 
             selected_snapshot = _load_json(evaluation.model_snapshot_json, {})
+            if not isinstance(selected_snapshot, dict):
+                selected_snapshot = {}
             primary_model_id = _text(selected_snapshot.get("selected_model_id")) or _text(evaluation.model_id)
             if not primary_model_id:
                 settings = await load_settings(account_id)
@@ -452,12 +454,13 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
                 [value for value in fallback_ids if isinstance(value, str)],
             )
             actual_model = await db.get(LLMModel, actual_model_id)
+            actual_connection = await db.get(LLMConnection, actual_model.connection_id) if actual_model else None
             model_snapshot = {
                 **selected_snapshot,
                 "selected_model_id": primary_model_id,
                 "actual_model_id": actual_model_id,
-                "actual_model": response_model or model_config["model"],
-                "provider": model_config["provider"],
+                "actual_model": response_model or (actual_model.model_name if actual_model else model_config["model"]),
+                "provider": actual_connection.provider if actual_connection else model_config["provider"],
                 "used_fallback": actual_model_id != primary_model_id or bool(response_model and response_model != model_config["model"]),
                 "fallback_model_ids": [value for value in fallback_ids if isinstance(value, str)],
                 "capabilities": _load_json(actual_model.capabilities_json, ["text"]) if actual_model else _load_json(primary_model.capabilities_json, ["text"]),
