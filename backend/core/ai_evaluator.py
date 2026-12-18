@@ -506,17 +506,8 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
                 **input_snapshot, "resolved_materials": input_evidence,
             }
             evaluation.input_snapshot_json = json.dumps(resolved_input_snapshot, ensure_ascii=False)
-            result_row = await db.get(TestResult, evaluation.test_result_id)
-            if result_row is not None and result_row.account_id == account_id:
-                result_input = _load_json(result_row.input_snapshot_json, {})
-                if not isinstance(result_input, dict):
-                    result_input = {}
-                result_input.update({
-                    "test_case_name": input_snapshot.get("test_case_name", ""),
-                    "test_case_path": input_snapshot.get("test_case_path", ""),
-                    "resolved_materials": input_evidence,
-                })
-                result_row.input_snapshot_json = json.dumps(result_input, ensure_ascii=False)
+            # Keep the original TestResult execution snapshot immutable. Resolved
+            # corpus bytes and selected evaluation evidence belong only to this evaluation.
             evidence_snapshot = []
             for evidence_item in all_evidence:
                 safe_metadata = {
