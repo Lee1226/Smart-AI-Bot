@@ -1194,6 +1194,7 @@ def _eligible_result_statement(account_id: str):
             TestResult.finished_at.is_not(None),
             TestRun.status.in_(["done", "error", "cancelled"]),
             TestResult.result_capture_status == "ready",
+            TestResult.input_snapshot_json.notlike('%"snapshot_error"%'),
             TestCase.id.in_(select(TestCaseRatingBinding.test_case_id).where(
                 TestCaseRatingBinding.account_id == account_id,
                 TestCaseRatingBinding.enabled.is_(True),
