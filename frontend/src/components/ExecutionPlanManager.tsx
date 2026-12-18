@@ -28,6 +28,7 @@ const ACTIONS = [
   { value: 'press_key', label: '按下按键' },
   { value: 'global_action', label: '系统操作' },
   { value: 'audio_play', label: '播放音频语料' },
+  { value: 'capture_output', label: '采集当前输出' },
 ]
 
 const fieldClass = 'w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-500/10'
@@ -627,7 +628,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                     <p className="mt-1 text-xs text-gray-600">{String(step.intent?.description || t('尚未填写操作意图', 'No operation intent defined'))}</p>
                     <p className="mt-1 truncate text-[11px] text-gray-400">{String(step.locator?.text || step.locator?.resource_id || step.args?.text || step.args?.package_name || step.args?.package || t('尚未设置目标控件或参数', 'Target or arguments not configured'))}</p>
                     {step.intent?.status !== 'confirmed' && <span className="mt-1 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-700">{t('操作意图待确认', 'Intent needs confirmation')}</span>}
-                    <button type="button" disabled={!device || executingStep !== null || step.executor === 'ai' || step.executor === 'hybrid' || step.action === 'audio_play'} onClick={() => void executeDeviceStep(step, i)} title={step.action === 'audio_play' ? '音频播放请通过运行整份计划执行，以便逐轮等待并保存截图证据' : step.executor === 'ai' || step.executor === 'hybrid' ? t('AI / 混合策略请通过“运行执行计划”执行，单步调试暂不支持', 'Run the full plan for AI / hybrid steps; single-step debug does not support these strategies yet') : undefined} className="mt-2 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-medium text-blue-700 disabled:opacity-40">{step.action === 'audio_play' || step.executor === 'ai' || step.executor === 'hybrid' ? t('请运行整份流程', 'Run full flow') : executingStep === i ? '执行中…' : '单步执行'}</button>
+                    <button type="button" disabled={!device || executingStep !== null || step.executor === 'ai' || step.executor === 'hybrid' || step.action === 'audio_play' || step.action === 'capture_output'} onClick={() => void executeDeviceStep(step, i)} title={step.action === 'audio_play' || step.action === 'capture_output' ? '该步骤请通过运行整份流程执行，以便将采集结果保存到本次测试结果' : step.executor === 'ai' || step.executor === 'hybrid' ? t('AI / 混合策略请通过“运行执行计划”执行，单步调试暂不支持', 'Run the full plan for AI / hybrid steps; single-step debug does not support these strategies yet') : undefined} className="mt-2 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-medium text-blue-700 disabled:opacity-40">{step.action === 'audio_play' || step.action === 'capture_output' || step.executor === 'ai' || step.executor === 'hybrid' ? t('请运行整份流程', 'Run full flow') : executingStep === i ? '执行中…' : '单步执行'}</button>
                   </div>
                 </div>
               ))}
@@ -789,7 +790,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                       <span className="text-xs font-semibold text-gray-700">{ACTIONS.find(a => a.value === step.action)?.label || (step.action === 'tap_element' ? '点击控件（兼容旧步骤）' : step.action)}</span>
                     </div>
                     <div className="flex items-center gap-1">
-                      <button type="button" title={step.action === 'audio_play' ? '请运行整份计划执行' : step.executor === 'ai' || step.executor === 'hybrid' ? 'AI / 混合计划执行器尚未接入' : '在真机上执行当前步骤'} disabled={!device || executingStep !== null || step.executor === 'ai' || step.executor === 'hybrid' || step.action === 'audio_play'} onClick={() => void executeDeviceStep(step, index)} className="rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] text-blue-700 disabled:opacity-40">{step.action === 'audio_play' || step.executor === 'ai' || step.executor === 'hybrid' ? '请运行整份计划' : executingStep === index ? '执行中…' : '单步执行'}</button>
+                      <button type="button" title={step.action === 'audio_play' || step.action === 'capture_output' ? '请运行整份计划执行' : step.executor === 'ai' || step.executor === 'hybrid' ? 'AI / 混合计划执行器尚未接入' : '在真机上执行当前步骤'} disabled={!device || executingStep !== null || step.executor === 'ai' || step.executor === 'hybrid' || step.action === 'audio_play'} onClick={() => void executeDeviceStep(step, index)} className="rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] text-blue-700 disabled:opacity-40">{step.action === 'audio_play' || step.executor === 'ai' || step.executor === 'hybrid' ? '请运行整份计划' : executingStep === index ? '执行中…' : '单步执行'}</button>
                     </div>
                   </div>
                   <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
@@ -798,7 +799,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
 
                     <div>
                       <label className={labelClass}>{t('操作类型', 'Action')}</label>
-                      <select className={fieldClass} value={step.action} onChange={e => { const action = e.target.value; patchStep(index, { action, ...(action === 'scroll' ? { args: { ...(step.args || {}), direction: step.action === 'scroll' ? (step.args?.direction || '') : '' } } : {}), ...(action === 'long_press' ? { executor: 'deterministic' as const, args: { duration_ms: step.args?.duration_ms ?? 1000, coordinate_space: 'device_px' }, locator: {}, fallback: null, force_coordinate: undefined } : ['start_app', 'global_action', 'press_key', 'audio_play'].includes(action) ? { executor: 'system' } : step.executor === 'system' ? { executor: 'deterministic' } : {}) }) }}>
+                      <select className={fieldClass} value={step.action} onChange={e => { const action = e.target.value; patchStep(index, { action, ...(action === 'scroll' ? { args: { ...(step.args || {}), direction: step.action === 'scroll' ? (step.args?.direction || '') : '' } } : {}), ...(action === 'long_press' ? { executor: 'deterministic' as const, args: { duration_ms: step.args?.duration_ms ?? 1000, coordinate_space: 'device_px' }, locator: {}, fallback: null, force_coordinate: undefined } : ['start_app', 'global_action', 'press_key', 'audio_play', 'capture_output'].includes(action) ? { executor: 'system' } : step.executor === 'system' ? { executor: 'deterministic' } : {}) }) }}>
                         {ACTIONS.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}
                         {step.action === 'tap_element' && <option value="tap_element">兼容旧步骤（点击页面元素）</option>}
                       </select>
@@ -809,7 +810,7 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                         <div className={fieldClass}>{t('UI 确定性自动执行', 'Deterministic UI automation')}</div>
                       ) : (
                         <select className={fieldClass} value={step.executor} onChange={e => patchStep(index, { executor: e.target.value as ExecutionPlanStep['executor'] })}>
-                          <option value="system" disabled={!["start_app", "global_action", "press_key", "audio_play"].includes(step.action)}>{t('系统 API / Package 执行', 'System API / Package')}</option>
+                          <option value="system" disabled={!["start_app", "global_action", "press_key", "audio_play", "capture_output"].includes(step.action)}>{t('系统 API / Package 执行', 'System API / Package')}</option>
                           <option value="deterministic">{t('UI 确定性自动执行（优先）', 'Deterministic UI automation (preferred)')}</option>
                           <option value="hybrid">{t('混合执行（必要时调用 AI）', 'Hybrid (AI fallback)')}</option>
                           <option value="ai">{t('AI 执行', 'AI execution')}</option>
@@ -891,6 +892,12 @@ export default function ExecutionPlanManager({ caseId, expectedResult, platform,
                             )}
                           </div>
                         </div>
+                      </div>
+                    )}
+                    {step.action === 'capture_output' && (
+                      <div className="md:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+                        <div className="text-xs font-semibold text-emerald-800">采集当前应用输出</div>
+                        <p className="mt-1 text-xs leading-5 text-emerald-700">执行到此步骤时，系统会采集当前页面可读取的 UI 文本和屏幕截图，并作为本次测试用例的 AI 评分实际输出。可将此步骤放在任意产生 AI 回复或业务结果的步骤之后。</p>
                       </div>
                     )}
                     {step.action === 'audio_play' && (
