@@ -417,6 +417,8 @@ async def execute_execution_plan_run(
                                     if value and value not in visible:
                                         visible.append(value)
                                 ui_text = "\n".join(visible)
+                            if login_context:
+                                ui_text = login_context.redact(ui_text)
                             if ui_text.strip():
                                 captured_items.append({"type": "text", "content": ui_text[:20000], "source": "visible_ui_text"})
                         except Exception as ui_error:
@@ -484,6 +486,8 @@ async def execute_execution_plan_run(
                                 if value and value not in visible_texts:
                                     visible_texts.append(value)
                             response_text = "\n".join(visible_texts)[:6000]
+                            if login_context:
+                                response_text = login_context.redact(response_text)
                         except Exception as ui_error:
                             await emit(f"  本轮 UI 文本读取失败：{ui_error}")
                         round_result = (
