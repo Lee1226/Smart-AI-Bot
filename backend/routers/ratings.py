@@ -1310,13 +1310,7 @@ def _eligible_result_statement(account_id: str):
         .join(TestCase, TestCase.id == func.coalesce(TestResult.case_id, TestRun.test_case_id))
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
-            and_(
-                or_(
-                    TestRun.account_id == account_id,
-                    and_(TestRun.account_id.is_(None), TestResult.account_id == account_id),
-                ),
-                or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
-            ),
+            _account_owned_evaluation_result(account_id),
             func.coalesce(TestResult.case_id, TestRun.test_case_id).is_not(None),
             TestResult.finished_at.is_not(None),
             TestRun.status.in_(["done", "error", "cancelled"]),
