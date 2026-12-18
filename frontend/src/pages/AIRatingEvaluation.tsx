@@ -131,6 +131,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
             <div className="mt-3 space-y-3">{captures.map((capture: any, i: number) => <div key={i} className="rounded-lg border border-slate-100 p-3"><div className="mb-2 text-xs font-medium text-slate-500">采集步骤 {capture.step ?? capture.plan_step ?? '—'}{capture.note ? ' · ' + capture.note : ''}</div><div className="space-y-2">{(capture.items || []).map((output: any, j: number) => output.type === 'text' ? <p key={j} className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{output.content}</p> : output.type === 'image' ? <img key={j} src={'data:' + (output.mime_type || 'image/png') + ';base64,' + output.content_base64} alt="实际输出截图" className="max-h-80 w-auto max-w-full rounded-lg border border-slate-200 object-contain"/> : null)}</div></div>)}</div>
           </div>
         </section>
+        {start.isError && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">{(start.error as any)?.response?.data?.detail || '重新评分发起失败，请检查评分模型和评测配置。'}</div>}
         <section className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between gap-3"><h2 className="text-sm font-semibold text-slate-800">各维度评分</h2><span className="text-xs text-slate-500">{dimensions.filter((d: any) => d.status === 'completed').length} / {dimensions.length} 个维度完成</span></div>
           <div className="mt-4 space-y-3">{dimensions.map((d: any) => {
