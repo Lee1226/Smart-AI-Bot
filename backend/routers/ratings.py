@@ -1289,6 +1289,25 @@ async def _evaluation_eligibility_reasons(db: AsyncSession, account_id: str,
                 content_ids = {binding.rule_content_id for binding, _ in active_bindings}
                 if len(indicator_ids) != 1 or len(content_ids) != 1:
                     reasons.append("评分配置关联了多个指标或规则集，请检查用例配置")
+                else:
+                    dimension_rows = (await db.execute(
+                        select(RatingDimension.id, RatingDimension.weight_percent).where(
+                            RatingDimension.indicator_id.in_(indicator_ids)
+                        )
+                    )).all()
+                    if not dimension_rows:
+                        reasons.append("评分指标尚未配置评分维度")
+                    else:
+                        dimension_ids = [dimension_id for dimension_id, _ in dimension_rows]
+                        graded_dimension_ids = set((await db.execute(
+                            select(RatingDimensionGrade.dimension_id).where(
+                                RatingDimensionGrade.dimension_id.in_(dimension_ids)
+                            ).group_by(RatingDimensionGrade.dimension_id)
+                        )).scalars().all())
+                        if len(graded_dimension_ids) != len(dimension_ids):
+                            reasons.append("部分评分维度尚未配置等级标准")
+                        if sum(int(weight or 0) for _, weight in dimension_rows) != 100:
+                            reasons.append("评分维度权重合计不是 100%")
     evaluated = await db.scalar(select(AIQualityEvaluation.id).where(
         AIQualityEvaluation.account_id == account_id,
         AIQualityEvaluation.test_result_id == result.id,
@@ -1331,10 +1350,7 @@ async def list_evaluation_eligible_results(
         .join(TestRun, TestRun.id == TestResult.run_id)
         .outerjoin(TestCase, TestCase.id == TestResult.case_id)
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
-        .where(
-            TestRun.account_id == account_id,
-            
-        )
+        .where(TestRun.account_id == account_id)
     )
     if q.strip():
         term = f"%{q.strip()}%"
