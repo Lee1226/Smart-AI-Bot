@@ -1405,6 +1405,14 @@ async def start_ai_evaluation(
 
     from core.settings_store import load_settings
     from core.model_resolver import validate_model_selection
+    active_evaluation = await db.scalar(select(AIQualityEvaluation.id).where(
+        AIQualityEvaluation.account_id == account_id,
+        AIQualityEvaluation.test_result_id == result.id,
+        AIQualityEvaluation.status.in_(["pending", "running"]),
+    ).limit(1))
+    if active_evaluation:
+        raise HTTPException(status_code=409, detail="该执行结果已有正在处理的 AI 评测")
+
     settings = await load_settings(account_id)
     model_id = str(settings.get("rating_model_id") or "").strip()
     if not model_id:
@@ -1454,8 +1462,13 @@ async def get_ai_evaluation_detail(
     ))).scalar_one_or_none()
     if not evaluation:
         raise HTTPException(status_code=404, detail="AI 评测记录不存在")
-    result = await db.get(TestResult, evaluation.test_result_id)
-    run = await db.get(TestRun, result.run_id) if result else None
+    result = (await db.execute(select(TestResult).where(
+        TestResult.id == evaluation.test_result_id,
+        TestResult.account_id == account_id,
+    ))).scalar_one_or_none()
+    run = (await db.execute(select(TestRun).where(
+        TestRun.id == result.run_id, TestRun.account_id == account_id,
+    ))).scalar_one_or_none() if result else None
     case = await db.get(TestCase, result.case_id) if result and result.case_id else None
     dimensions = (await db.execute(select(AIQualityDimensionResult).where(
         AIQualityDimensionResult.evaluation_id == evaluation.id
