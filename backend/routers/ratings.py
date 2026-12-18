@@ -1334,7 +1334,6 @@ async def start_ai_evaluation(
             TestResult.id == test_result_id,
             TestResult.account_id == account_id,
             TestRun.account_id == account_id,
-            TestCase.account_id == account_id,
             TestSuite.account_id == account_id,
         )
     )).first()
@@ -1391,11 +1390,12 @@ async def start_ai_evaluation(
             "score_min": float(dimension.score_min), "score_max": float(dimension.score_max),
             "sort_order": int(dimension.sort_order), "grades": [],
         })
-        item["grades"].append({
-            "code": grade.grade_code, "min_score": float(grade.min_score),
-            "max_score": float(grade.max_score), "criteria": grade.criteria,
-            "sort_order": int(grade.sort_order),
-        })
+        if not any(existing["code"] == grade.grade_code for existing in item["grades"]):
+            item["grades"].append({
+                "code": grade.grade_code, "min_score": float(grade.min_score),
+                "max_score": float(grade.max_score), "criteria": grade.criteria,
+                "sort_order": int(grade.sort_order),
+            })
     dimensions = sorted(dimensions_by_id.values(), key=lambda item: item["sort_order"])
     if sum(item["weight_percent"] for item in dimensions) != 100:
         raise HTTPException(status_code=422, detail="评分维度权重合计不是 100%，请先修正规则配置")
