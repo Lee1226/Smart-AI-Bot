@@ -1240,7 +1240,7 @@ def _eligible_result_statement(account_id: str):
         .outerjoin(TestSuite, TestSuite.id == TestRun.suite_id)
         .where(
             TestRun.account_id == account_id,
-            TestResult.account_id == account_id,
+            or_(TestResult.account_id == account_id, TestResult.account_id.is_(None)),
             TestResult.case_id.is_not(None),
             TestResult.finished_at.is_not(None),
             TestRun.status.in_(["done", "error", "cancelled"]),
