@@ -555,16 +555,18 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
                 "只返回一个 JSON 对象，不要 Markdown，不要输出总分或总体等级。格式："
                 "{\"summary\":\"总体评测摘要\",\"dimensions\":[{\"dimension_id\":\"维度ID\",\"score\":0,\"reasoning\":\"评分理由\",\"evidence_ids\":[\"output-1-1\"],\"confidence\":0.0}]}。"
             )
-            rubric = json.dumps({
+            rubric_context = {
                 "test_case_name": case_name,
                 "test_case_path": target_context,
-                "reference_answer": expected_text,
                 "rating_indicator": indicator_snapshot,
                 "allowed_evidence": [
                     {key: value for key, value in item.items() if key not in {"content_snapshot", "metadata"}}
                     for item in all_evidence
                 ],
-            }, ensure_ascii=False)
+            }
+            if expected_text:
+                rubric_context["reference_answer"] = expected_text
+            rubric = json.dumps(rubric_context, ensure_ascii=False)
             user_parts = [{"type": "text", "text": "以下是本次评测上下文与评分标准：\n" + rubric}]
             user_parts.extend(input_parts)
             user_parts.extend(output_parts)
