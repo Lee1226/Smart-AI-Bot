@@ -1245,6 +1245,15 @@ async def list_evaluation_eligible_results(
     for result, case, run, suite in rows:
         actual = _evaluation_snapshot(result.actual_output_snapshot_json, {})
         captures = actual.get("items", []) if isinstance(actual, dict) else []
+        output_preview = ""
+        if isinstance(captures, list):
+            for capture in captures:
+                for output in (capture.get("items", []) if isinstance(capture, dict) else []):
+                    if isinstance(output, dict) and output.get("type") == "text" and output.get("content"):
+                        output_preview = str(output["content"])[:300]
+                        break
+                if output_preview:
+                    break
         items.append({
             "test_result_id": result.id,
             "run_id": run.id,
@@ -1254,6 +1263,7 @@ async def list_evaluation_eligible_results(
             "execution_status": result.status,
             "execution_finished_at": result.finished_at.isoformat() if result.finished_at else None,
             "capture_count": len(captures) if isinstance(captures, list) else 0,
+            "actual_output_preview": output_preview,
             "result_capture_status": result.result_capture_status,
         })
     return {"items": items, "page": page, "page_size": page_size, "total": int(total or 0)}
