@@ -435,7 +435,9 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
                 fallback_ids = _load_json(primary_model.fallback_model_ids_json, [])
             if not isinstance(fallback_ids, list):
                 fallback_ids = []
-            fallbacks = await resolve_model_fallbacks(db, account_id, primary_model_id)
+            fallbacks = await resolve_model_fallbacks(
+                db, account_id, primary_model_id, fallback_ids_override=fallback_ids
+            )
             primary = ModelTarget(
                 provider=model_config["provider"], model=model_config["model"],
                 api_key=model_config["api_key"], api_base=model_config["api_base"],
