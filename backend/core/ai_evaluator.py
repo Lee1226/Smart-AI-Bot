@@ -60,6 +60,105 @@ def _image_part(evidence_id: str, mime_type: str, payload: bytes) -> dict:
     }
 
 
+def _extract_file_text(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix in {".txt", ".md", ".csv", ".json"}:
+        return path.read_text(encoding="utf-8-sig", errors="replace")[:30000]
+    if suffix == ".pdf":
+        from pypdf import PdfReader
+        reader = PdfReader(str(path))
+        return "\n".join((page.extract_text() or "") for page in reader.pages[:40])[:30000]
+    if suffix == ".docx":
+        from docx import Document
+        document = Document(str(path))
+        blocks = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
+        for table in document.tables:
+            for row in table.rows:
+                blocks.append(" | ".join(cell.text.strip() for cell in row.cells))
+        return "\n".join(blocks)[:30000]
+    if suffix == ".xlsx":
+        from openpyxl import load_workbook
+        workbook = load_workbook(str(path), read_only=True, data_only=True)
+        blocks = []
+        for sheet in workbook.worksheets:
+            blocks.append(f"[工作表：{sheet.title}]")
+            for row in sheet.iter_rows(values_only=True):
+                values = [str(value) for value in row if value is not None]
+                if values:
+                    blocks.append(" | ".join(values))
+                if len(blocks) >= 1200:
+                    break
+            if len(blocks) >= 1200:
+                break
+        workbook.close()
+        return "\n".join(blocks)[:30000]
+    if suffix == ".pptx":
+        from pptx import Presentation
+        presentation = Presentation(str(path))
+        blocks = []
+        for slide_index, slide in enumerate(presentation.slides, start=1):
+            blocks.append(f"[幻灯片 {slide_index}]")
+            for shape in slide.shapes:
+                if getattr(shape, "has_text_frame", False) and shape.text.strip():
+                    blocks.append(shape.text.strip())
+        return "\n".join(blocks)[:30000]
+    raise ValueError(f"暂不支持提取 {suffix or '未知格式'} 文件内容；支持 PDF、DOCX、XLSX、PPTX、TXT、MD、CSV、JSON")
+
+
+def _extract_video_frames(path: Path, evidence_prefix: str, name: str) -> tuple[list[dict], list[dict]]:
+    import av
+
+    parts: list[dict] = []
+    evidence: list[dict] = []
+    with av.open(str(path)) as container:
+        if not container.streams.video:
+            raise ValueError(f"视频语料「{name}」没有视频轨道")
+        stream = container.streams.video[0]
+        duration = float(stream.duration * stream.time_base) if stream.duration and stream.time_base else 0.0
+        if duration > 0:
+            targets = [duration * fraction for fraction in (0.1, 0.3, 0.5, 0.7, 0.9)]
+            for frame_index, target_time in enumerate(targets, start=1):
+                container.seek(int(target_time / float(stream.time_base)), stream=stream, backward=True)
+                frame = next(container.decode(video=0), None)
+                if frame is None:
+                    continue
+                buffer = io.BytesIO()
+                frame.to_image().save(buffer, format="PNG")
+                evidence_id = f"{evidence_prefix}-frame-{frame_index}"
+                image = _image_part(evidence_id, "image/png", buffer.getvalue())
+                parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 视频「{name}」约 {target_time:.1f} 秒画面"})
+                parts.append({"type": "image_url", "image_url": {"url": image["data_url"]}})
+                evidence.append({
+                    "evidence_id": evidence_id, "role": "input", "evidence_type": "video_frame",
+                    "source_type": "corpus_asset", "source_id": "",
+                    "name": f"{name} · 第 {frame_index} 帧", "content_snapshot": "",
+                    "content_hash": image["content_hash"],
+                    "metadata": {"mime_type": "image/png", "content_base64": image["content_base64"], "timestamp_seconds": target_time},
+                })
+        else:
+            for frame_index, frame in enumerate(container.decode(video=0), start=1):
+                if frame_index not in {1, 30, 60, 90, 120}:
+                    continue
+                buffer = io.BytesIO()
+                frame.to_image().save(buffer, format="PNG")
+                evidence_id = f"{evidence_prefix}-frame-{frame_index}"
+                image = _image_part(evidence_id, "image/png", buffer.getvalue())
+                parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 视频「{name}」抽样画面"})
+                parts.append({"type": "image_url", "image_url": {"url": image["data_url"]}})
+                evidence.append({
+                    "evidence_id": evidence_id, "role": "input", "evidence_type": "video_frame",
+                    "source_type": "corpus_asset", "source_id": "",
+                    "name": f"{name} · 抽样帧 {frame_index}", "content_snapshot": "",
+                    "content_hash": image["content_hash"],
+                    "metadata": {"mime_type": "image/png", "content_base64": image["content_base64"], "frame_index": frame_index},
+                })
+                if len(evidence) >= 5:
+                    break
+    if not evidence:
+        raise ValueError(f"视频语料「{name}」无法提取可用画面")
+    return parts, evidence
+
+
 async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple[list[dict], list[dict]]:
     """Resolve frozen corpus references into evaluator message parts and evidence descriptors."""
     config = snapshot if isinstance(snapshot, dict) else {}
@@ -168,19 +267,27 @@ async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple
                 "content_hash": image["content_hash"],
                 "metadata": {"media_type": media_type, "mime_type": image["mime_type"], "content_base64": image["content_base64"]},
             })
-        elif media_type == "file" and ((asset.mime_type or "").startswith("text/") or asset.mime_type in {"application/json", "application/xml"}):
-            text_content = _text(asset.content)
-            if not text_content and asset.storage_path and Path(asset.storage_path).is_file():
-                text_content = Path(asset.storage_path).read_text(encoding="utf-8", errors="replace")
-            if not text_content:
-                raise ValueError(f"文件语料「{name}」暂不支持该文件内容的文本提取")
-            parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 文件语料「{asset.name or name}」：\n{text_content[:30000]}"})
+        elif media_type == "video":
+            if not asset.storage_path or not Path(asset.storage_path).is_file():
+                raise ValueError(f"视频语料「{name}」文件不存在")
+            video_parts, video_evidence = _extract_video_frames(Path(asset.storage_path), evidence_id, asset.name or name)
+            parts.extend(video_parts)
+            for video_item in video_evidence:
+                video_item["source_id"] = asset.id
+                evidence.append(video_item)
+        elif media_type == "file":
+            if not asset.storage_path or not Path(asset.storage_path).is_file():
+                raise ValueError(f"文件语料「{name}」文件不存在")
+            file_text = _extract_file_text(Path(asset.storage_path))
+            if not file_text.strip():
+                raise ValueError(f"文件语料「{name}」没有提取到可评测文本")
+            parts.append({"type": "text", "text": f"[Evidence ID: {evidence_id}] 文件语料「{asset.name or name}」：\n{file_text}"})
             evidence.append({
                 "evidence_id": evidence_id, "role": "input", "evidence_type": "document",
                 "source_type": "corpus_asset", "source_id": asset.id,
-                "name": asset.name or name, "content_snapshot": text_content[:30000],
-                "content_hash": _hash_bytes(text_content.encode("utf-8")),
-                "metadata": {"media_type": media_type, "mime_type": asset.mime_type},
+                "name": asset.name or name, "content_snapshot": file_text,
+                "content_hash": _hash_bytes(file_text.encode("utf-8")),
+                "metadata": {"media_type": media_type, "mime_type": asset.mime_type, "filename": asset.original_filename},
             })
         elif media_type == "audio":
             transcript = _text(asset.content)
