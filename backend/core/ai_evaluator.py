@@ -175,7 +175,7 @@ async def _resolve_input_materials(db, account_id: str, snapshot: dict) -> tuple
             name = _text(item.get("name")) or evidence_id
             content = _text(item.get("content_snapshot"))
             metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-            if evidence_type == "image":
+            if evidence_type in {"image", "video_frame"}:
                 encoded = _text(metadata.get("content_base64"))
                 mime_type = _text(metadata.get("mime_type")) or "image/png"
                 if encoded:
