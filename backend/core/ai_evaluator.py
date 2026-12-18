@@ -425,6 +425,9 @@ async def run_ai_quality_evaluation(evaluation_id: str, account_id: str) -> None
             if not primary_model_id:
                 raise ValueError("尚未在系统设置中配置 AI 评分模型")
             model_config = await resolve_model_config(db, account_id, primary_model_id)
+            for config_key in ("provider", "model", "api_base"):
+                if config_key in selected_snapshot:
+                    model_config[config_key] = selected_snapshot[config_key]
             primary_model = (await db.execute(select(LLMModel).where(
                 LLMModel.id == primary_model_id, LLMModel.account_id == account_id
             ))).scalar_one_or_none()
