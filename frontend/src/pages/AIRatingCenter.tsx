@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
+import AIRatingEvaluation from './AIRatingEvaluation'
 import { useToast } from '../components/ToastProvider'
 
 type RatingContent = { id: string; source_type: string; source_filename: string; created_at: string; functions?: any[] }
@@ -67,8 +68,9 @@ export default function AIRatingCenter() {
   const { notify } = useToast()
   const navigate = useNavigate()
   const location = useLocation()
+  const isEvaluationPage = location.pathname === '/ratings/evaluations'
   const ruleSetId = location.pathname.match(/^\/ratings\/([^/]+)$/)?.[1] || ''
-  const isRuleSetDetail = !!ruleSetId
+  const isRuleSetDetail = !!ruleSetId && !isEvaluationPage
   const [file, setFile] = useState<File | null>(null)
   const [ruleName, setRuleName] = useState('')
   const [description, setDescription] = useState('')
@@ -365,8 +367,26 @@ export default function AIRatingCenter() {
     onError: (error: any) => notify({ type: 'error', message: error?.response?.data?.detail || '删除失败' }),
   })
 
+  if (isEvaluationPage) return (
+    <div className="space-y-5">
+      <nav aria-label="AI评分中心页面" className="flex flex-wrap gap-1 border-b border-slate-200">
+        <button type="button" onClick={() => navigate('/ratings')} aria-current="false"
+          className="border-b-2 border-transparent px-4 py-2.5 text-sm text-slate-500 hover:text-slate-800">评分规则中心</button>
+        <button type="button" aria-current="page"
+          className="border-b-2 border-blue-600 px-4 py-2.5 text-sm font-semibold text-blue-700">AI评测</button>
+      </nav>
+      <AIRatingEvaluation />
+    </div>
+  )
+
   return (
     <div className="space-y-5">
+      {!isRuleSetDetail && <nav aria-label="AI评分中心页面" className="flex flex-wrap gap-1 border-b border-slate-200">
+        <button type="button" aria-current="page"
+          className="border-b-2 border-blue-600 px-4 py-2.5 text-sm font-semibold text-blue-700">评分规则中心</button>
+        <button type="button" onClick={() => navigate('/ratings/evaluations')} aria-current="false"
+          className="border-b-2 border-transparent px-4 py-2.5 text-sm text-slate-500 hover:text-slate-800">AI评测</button>
+      </nav>}
       {isRuleSetDetail ? (
         <div className="space-y-3">
           <button type="button" onClick={() => navigate('/ratings' + location.search)} className="inline-flex items-center gap-2 text-xs font-medium text-slate-500 hover:text-blue-700"><span aria-hidden="true">←</span> 返回评分规则集</button>
