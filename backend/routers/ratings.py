@@ -1435,6 +1435,8 @@ async def start_ai_evaluation(
             "selected_model_id": model_id,
             "selected_model_name": selected_model.model_name,
             "provider": selected_connection.provider,
+            "api_base": selected_connection.base_url or "",
+            "connection_id": selected_connection.id,
             "fallback_model_ids": _evaluation_snapshot(selected_model.fallback_model_ids_json, []),
         }, ensure_ascii=False),
         input_snapshot_json=json.dumps(input_snapshot, ensure_ascii=False),
