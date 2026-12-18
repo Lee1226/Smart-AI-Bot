@@ -291,6 +291,7 @@ class CaseResult:
     action_history: list = field(default_factory=list)  # structured records for DB persistence
     step_logs: list = field(default_factory=list)        # list[StepLog] for replay
     total_tokens: int = 0
+    actual_outputs: list = field(default_factory=list)  # explicit user-visible app output captures
 
 
 class TestCaseAgent:
@@ -327,6 +328,8 @@ class TestCaseAgent:
     ):
         self.login_context = login_context
         self.action_observer = action_observer
+        self._captured_outputs: list[dict] = []
+        self._current_step_number = 0
         self.exploration_knowledge = exploration_knowledge or []
         self.device = device
         self.platform = getattr(device, "platform", "android")
@@ -428,6 +431,49 @@ class TestCaseAgent:
 
     async def _dispatch(self, fn_name: str, args: dict) -> str:
         """Execute a tool call on the device. Does not handle mark_done."""
+        if fn_name == "capture_output":
+            include = args.get("include") if isinstance(args.get("include"), list) else ["text", "screenshot"]
+            include = [item for item in include if item in {"text", "screenshot"}]
+            if not include:
+                include = ["text", "screenshot"]
+            items = []
+            if "text" in include:
+                try:
+                    ui_text, elements = await self.device.get_ui_state()
+                    if not ui_text and elements:
+                        visible = []
+                        for element in elements:
+                            if element.get("visible", True) is False:
+                                continue
+                            value = str(element.get("text") or element.get("contentDescription") or element.get("content_description") or "").strip()
+                            if value and value not in visible:
+                                visible.append(value)
+                        ui_text = "\\n".join(visible)
+                    if ui_text.strip():
+                        items.append({"type": "text", "content": ui_text[:20000], "source": "visible_ui_text"})
+                except Exception as exc:
+                    await self._log(f"  ⚠ 输出文本采集失败：{exc}")
+            if "screenshot" in include:
+                try:
+                    image_bytes = await self.device.screenshot()
+                    items.append({
+                        "type": "image", "mime_type": "image/png",
+                        "content_base64": base64.b64encode(image_bytes).decode("ascii"),
+                        "source": "device_screenshot",
+                    })
+                except Exception as exc:
+                    await self._log(f"  ⚠ 输出截图采集失败：{exc}")
+            if not items:
+                return "ERROR: 未能采集到可用的 UI 文本或截图；请确认当前页面可读取后重试。"
+            record = {
+                "step": int(self._current_step_number or 0),
+                "captured_at": time.time(),
+                "note": str(args.get("note") or "").strip()[:300],
+                "items": items,
+            }
+            self._captured_outputs.append(record)
+            types = "、".join("文本" if item["type"] == "text" else "截图" for item in items)
+            return f"已采集当前应用输出（{types}），共 {len(items)} 项证据；已附加到本次测试结果供后续 AI 质量评测使用。"
         if fn_name == "input_test_credential":
             if not self.login_context or args.get("field") not in {"username", "password", "verification_code"}:
                 return "ERROR: No selected credential available"
@@ -563,9 +609,12 @@ class TestCaseAgent:
 
     async def run(self, case: TestCaseData) -> CaseResult:
         result = await self._run(case)
+        result.actual_outputs = list(self._captured_outputs)
         return self.login_context.redact(result) if self.login_context else result
 
     async def _run(self, case: TestCaseData) -> CaseResult:
+        self._captured_outputs = []
+        self._current_step_number = 0
         self._kb_audit_logs = []
         goal = (
             f"Test context: {case.path}\n"
@@ -805,6 +854,7 @@ class TestCaseAgent:
 
         try:
             while steps < self.max_steps:
+                self._current_step_number = steps + 1
                 await self._log(f"── Step {steps + 1}/{self.max_steps} ──────────────────────")
                 log_lines.append(f"[Step {steps + 1}]")
 
