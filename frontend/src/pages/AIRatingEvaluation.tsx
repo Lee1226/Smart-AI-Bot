@@ -132,6 +132,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
             return <div key={d.dimension_id || d.id} className="rounded-xl border border-slate-200 p-4">
               <div className="flex flex-wrap items-start justify-between gap-2"><div><div className="text-sm font-semibold text-slate-800">{rubric.name || '评分维度'}</div><p className="mt-1 text-xs text-slate-500">{rubric.description || ''} · 权重 {d.weight_percent}%</p></div><div className="text-right"><div className="text-xl font-semibold tabular-nums text-slate-900">{d.score === null ? '—' : Number(d.score).toFixed(2)}</div><div className="text-xs font-medium text-blue-700">{d.grade_code || (d.status === 'failed' ? '评分失败' : '')}</div></div></div>
               {d.reasoning && <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-600">{d.reasoning}</p>}
+              {d.grade_code && Array.isArray(rubric.grades) && rubric.grades.filter((grade: any) => grade.code === d.grade_code).map((grade: any) => <p key={grade.code} className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">等级标准：{grade.min_score}–{grade.max_score} 分 · {grade.criteria}</p>)}
               {!!d.evidence_ids?.length && <div className="mt-2 flex flex-wrap gap-1.5">{d.evidence_ids.map((id: string) => <span key={id} className="rounded bg-slate-100 px-2 py-1 text-[10px] text-slate-600">{id}</span>)}</div>}
             </div>
           })}</div>
