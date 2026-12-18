@@ -226,7 +226,9 @@ function EvaluationMaterialDialog({
     }>(`/ratings/evaluations/test-results/${testResultId}/materials`).then(r => r.data),
   })
   useEffect(() => {
-    if (materials.data) setSelected(materials.data.materials.map(item => item.id))
+    if (materials.data) setSelected(materials.data.materials
+      .filter(item => item.id === 'result:screenshot' || item.id.startsWith('capture:'))
+      .map(item => item.id))
   }, [materials.data])
   const rows = materials.data?.materials || []
   const input = materials.data?.input_snapshot || {}
@@ -252,6 +254,7 @@ function EvaluationMaterialDialog({
                 <span className="rounded-md bg-slate-100 px-2 py-1">输入素材 {Array.isArray(input.items) ? input.items.length : 0} 项</span>
                 <span className="rounded-md bg-slate-100 px-2 py-1">预期输出：{expected.content ? '已配置' : '未配置'}</span>
               </div>
+              {Array.isArray(input.items) && input.items.length > 0 && <div className="mt-2 space-y-1">{input.items.map((asset: any, index: number) => <div key={asset.asset_id || index} className="flex items-center justify-between gap-2 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600"><span className="truncate">{asset.name || asset.asset_id || '输入素材'}</span><span className="shrink-0 text-slate-400">{asset.media_type || asset.type || '素材'} · {asset.role === 'task_instruction' ? '指令' : '处理内容'}</span></div>)}</div>}
               {expected.content && <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{expected.content}</p>}
               {input.snapshot_warning && <p className="mt-2 text-xs text-amber-700">输入快照提示：{input.snapshot_warning}。仍可继续选择已保存的输入素材与执行证据。</p>}
             </section>
