@@ -20,7 +20,6 @@ export function ExecutionModelSelect({
   const { models, isLoading, isError } = useExecutionModels()
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: fetchSettings })
   const defaultModelId = settings?.default_model_id || ''
-  const selected = models.find(model => model.id === value)
 
   // Apply the platform default only when the caller has not selected a model.
   // A manually selected model always takes precedence.
