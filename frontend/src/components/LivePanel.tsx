@@ -348,6 +348,8 @@ export default function LivePanel({ device, defaultMode = 'off', storageKey = 'l
           <p className="w-full truncate text-center text-[11px] text-rose-600" title={controlError}>{controlError}</p>
         ) : !supportsManualControl ? (
           <p className="w-full truncate text-center text-[11px] text-amber-700">当前连接方式暂不支持手动触控控制（支持 Portal、服务端 ADB USB、ADB Bridge）</p>
+        ) : !touchEnabled ? (
+          <p className="w-full truncate text-center text-[11px] text-ink-mute">触控已关闭，可点击小手图标重新启用</p>
         ) : !videoDimensions && mode === 'on' ? (
           <p className="w-full truncate text-center text-[11px] text-ink-mute">正在获取视频分辨率，画面就绪后即可触控</p>
         ) : null}
