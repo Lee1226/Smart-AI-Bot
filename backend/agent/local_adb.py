@@ -247,7 +247,7 @@ async def rpc(device_id: str, method: str, params: dict[str, Any] | None = None,
                 if clear:
                     args.extend(["--extra", "clear:b:true"])
                 output = str(await _exec(*args, timeout=15))
-                if not re.search(r"\\bok\\s*=\\s*true\\b", output, re.IGNORECASE):
+                if not re.search(r"\bok\s*=\s*true\b", output, re.IGNORECASE):
                     detail = re.search(r"error=([^}]+)", output, re.IGNORECASE)
                     reason = detail.group(1).strip() if detail else output.strip()
                     if "unknown uri" in reason.lower() or "no content provider" in reason.lower():
