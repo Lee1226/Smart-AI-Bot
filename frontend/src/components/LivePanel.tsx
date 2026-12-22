@@ -335,6 +335,7 @@ export default function LivePanel({ device, defaultMode = 'off', storageKey = 'l
                 key={`${device.id}-h264-${reloadKey}`}
                 source={videoSource}
                 onFail={videoFailed}
+                onVideoSize={forceCanvas2D ? handleVideoSize : undefined}
               />
             )
           ) : (
