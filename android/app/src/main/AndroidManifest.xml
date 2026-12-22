@@ -141,6 +141,14 @@
             android:noHistory="true"
             android:exported="false" />
 
+        <!-- ADB Unicode text bridge. DUMP is held by the Android shell UID used by
+             an authorized USB ADB host, but not by ordinary third-party apps. -->
+        <provider
+            android:name=".input.AdbTextInputProvider"
+            android:authorities="com.dream.smart_androidbot.adbinput"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
         <!-- FileProvider for sharing downloaded APKs with the system installer -->
         <provider
             android:name="androidx.core.content.FileProvider"
