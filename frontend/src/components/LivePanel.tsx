@@ -294,12 +294,14 @@ export default function LivePanel({ device, defaultMode = 'off', storageKey = 'l
           onPointerUp={forceCanvas2D ? handlePointerUp : undefined}
           onPointerCancel={forceCanvas2D ? () => { pointerStart.current = null; setTouchPointerActive(false) } : undefined}
           onLostPointerCapture={forceCanvas2D ? () => { pointerStart.current = null; setTouchPointerActive(false) } : undefined}
-          className={forceCanvas2D ? 'relative mx-auto w-full overflow-hidden rounded-[1.1rem] border border-slate-300 bg-transparent shadow-[0_12px_32px_rgba(15,23,42,0.10)] ' + (touchEnabled && supportsManualControl && videoDimensions ? (touchPointerActive ? 'cursor-grabbing select-none touch-none' : 'cursor-grab select-none touch-none') : '') : 'relative mx-auto rounded-xl bg-terminal overflow-hidden border border-hairline-strong'}
+          className={forceCanvas2D ? 'relative mx-auto w-full overflow-hidden rounded-[1.1rem] border border-slate-300 bg-transparent shadow-[0_12px_32px_rgba(15,23,42,0.10)] ' + (touchEnabled && supportsManualControl ? 'select-none touch-none' : '') : 'relative mx-auto rounded-xl bg-terminal overflow-hidden border border-hairline-strong'}
           style={{
             aspectRatio: forceCanvas2D && videoAspectRatio ? String(videoAspectRatio) : '9 / 19.5',
             maxWidth: forceCanvas2D ? 340 : 300,
             width: '100%',
             maxHeight: forceCanvas2D ? 680 : undefined,
+            // Set cursor inline on the hit-test surface so the canvas/video child layers cannot mask the feedback.
+            cursor: forceCanvas2D && touchEnabled && supportsManualControl ? (touchPointerActive ? 'grabbing' : 'grab') : 'auto',
           }}
         >
           {!device ? (
