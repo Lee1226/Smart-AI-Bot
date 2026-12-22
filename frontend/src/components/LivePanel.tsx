@@ -101,6 +101,7 @@ export default function LivePanel({ device, defaultMode = 'off', storageKey = 'l
   const [videoAspectRatio, setVideoAspectRatio] = useState<number | null>(null)
   const [videoDimensions, setVideoDimensions] = useState<{ width: number; height: number } | null>(null)
   const [touchEnabled, setTouchEnabled] = useState(true)
+  const [touchPointerActive, setTouchPointerActive] = useState(false)
   const [controlError, setControlError] = useState('')
   const pointerStart = useRef<{ x: number; y: number; at: number } | null>(null)
   type QueuedControl = { deviceId: string; data: Parameters<typeof controlDevice>[1] }
@@ -166,7 +167,7 @@ export default function LivePanel({ device, defaultMode = 'off', storageKey = 'l
 
   // Never leave a gesture half-open when the tab loses focus or is hidden.
   useEffect(() => {
-    const cancelGesture = () => { pointerStart.current = null }
+    const cancelGesture = () => { pointerStart.current = null; setTouchPointerActive(false) }
     window.addEventListener('blur', cancelGesture)
     document.addEventListener('visibilitychange', cancelGesture)
     return () => {
@@ -235,10 +236,12 @@ export default function LivePanel({ device, defaultMode = 'off', storageKey = 'l
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     pointerStart.current = { ...point, at: Date.now() }
+    setTouchPointerActive(true)
   }
   const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     const start = pointerStart.current
     pointerStart.current = null
+    setTouchPointerActive(false)
     if (!start || !touchEnabled || !supportsManualControl || !device) return
     const end = mapPointer(event)
     if (!end) return
@@ -289,9 +292,9 @@ export default function LivePanel({ device, defaultMode = 'off', storageKey = 'l
         <div
           onPointerDown={forceCanvas2D ? handlePointerDown : undefined}
           onPointerUp={forceCanvas2D ? handlePointerUp : undefined}
-          onPointerCancel={forceCanvas2D ? () => { pointerStart.current = null } : undefined}
-          onLostPointerCapture={forceCanvas2D ? () => { pointerStart.current = null } : undefined}
-          className={forceCanvas2D ? 'relative mx-auto w-full overflow-hidden rounded-[1.1rem] border border-slate-300 bg-transparent shadow-[0_12px_32px_rgba(15,23,42,0.10)] ' + (touchEnabled && supportsManualControl && videoDimensions ? 'cursor-pointer select-none touch-none' : '') : 'relative mx-auto rounded-xl bg-terminal overflow-hidden border border-hairline-strong'}
+          onPointerCancel={forceCanvas2D ? () => { pointerStart.current = null; setTouchPointerActive(false) } : undefined}
+          onLostPointerCapture={forceCanvas2D ? () => { pointerStart.current = null; setTouchPointerActive(false) } : undefined}
+          className={forceCanvas2D ? 'relative mx-auto w-full overflow-hidden rounded-[1.1rem] border border-slate-300 bg-transparent shadow-[0_12px_32px_rgba(15,23,42,0.10)] ' + (touchEnabled && supportsManualControl && videoDimensions ? `cursor-${touchPointerActive ? 'grabbing' : 'grab'} select-none touch-none` : '') : 'relative mx-auto rounded-xl bg-terminal overflow-hidden border border-hairline-strong'}
           style={{
             aspectRatio: forceCanvas2D && videoAspectRatio ? String(videoAspectRatio) : '9 / 19.5',
             maxWidth: forceCanvas2D ? 340 : 300,
