@@ -232,12 +232,34 @@ async def rpc(device_id: str, method: str, params: dict[str, Any] | None = None,
             await _shell(serial, "input", "keyevent", str(int(params["key_code"])))
             return "OK"
         if method == "keyboard/input":
-            if params.get("clear"):
+            text = base64.b64decode(params.get("base64_text", "")).decode("utf-8")
+            clear = bool(params.get("clear"))
+            if any(ord(ch) > 127 for ch in text):
+                # Android's shell "input text" is not a Unicode transport. Send
+                # UTF-8 Base64 to the installed Smart Agent provider instead;
+                # the provider commits it through the active AgentKeyboardIME.
+                encoded = base64.b64encode(text.encode("utf-8")).decode("ascii")
+                args = [
+                    "-s", serial, "shell", "content", "call",
+                    "--uri", "content://com.dream.smart_androidbot.adbinput",
+                    "--method", "inputText", "--arg", encoded,
+                ]
+                if clear:
+                    args.extend(["--extra", "clear:b:true"])
+                output = str(await _exec(*args, timeout=15))
+                if not re.search(r"\\bok\\s*=\\s*true\\b", output, re.IGNORECASE):
+                    detail = re.search(r"error=([^}]+)", output, re.IGNORECASE)
+                    reason = detail.group(1).strip() if detail else output.strip()
+                    if "unknown uri" in reason.lower() or "no content provider" in reason.lower():
+                        raise RuntimeError("手机端 Smart Agent 版本过旧，尚不支持 ADB 中文输入桥接；请更新手机端应用")
+                    if "not active" in reason.lower() or "focused" in reason.lower():
+                        raise RuntimeError("中文输入桥接未就绪：请在手机端启用并切换到 Smart Agent 输入法，并确保输入框已获得焦点")
+                    raise RuntimeError(f"ADB 中文输入桥接失败：{reason or '手机端未确认输入成功'}")
+                return "OK"
+
+            if clear:
                 await _shell(serial, "input", "keyevent", "KEYCODE_MOVE_END")
                 await _shell(serial, "input", "keyevent", "--longpress", "KEYCODE_DEL")
-            text = base64.b64decode(params.get("base64_text", "")).decode("utf-8")
-            if any(ord(ch) > 127 for ch in text):
-                raise RuntimeError("当前 ADB 原生输入不支持中文/Unicode；请使用支持 Unicode 的输入法桥接方式")
             escaped = text.replace(" ", "%s")
             # ADB executes a command through the Android shell; quote user text
             # for that remote shell rather than interpolating it as shell syntax.
