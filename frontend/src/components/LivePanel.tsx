@@ -162,6 +162,7 @@ export default function LivePanel({ device, defaultMode = 'off', storageKey = 'l
     setVideoDimensions(null)
     setControlError('')
     pointerStart.current = null
+    setTouchPointerActive(false)
     controlQueueRef.current = []
   }, [device?.id, mode, reloadKey])
 
@@ -256,6 +257,16 @@ export default function LivePanel({ device, defaultMode = 'off', storageKey = 'l
     if (!moved) enqueueControl({ action: 'tap', x: end.x, y: end.y, source_width: videoDimensions!.width, source_height: videoDimensions!.height })
     else enqueueControl({ action: 'swipe', x: start.x, y: start.y, x2: end.x, y2: end.y, source_width: videoDimensions!.width, source_height: videoDimensions!.height, duration_ms: Math.max(100, Math.min(1200, Date.now() - start.at)) })
   }
+  const toggleTouch = () => {
+    setTouchEnabled(enabled => {
+      const next = !enabled
+      if (!next) {
+        pointerStart.current = null
+        setTouchPointerActive(false)
+      }
+      return next
+    })
+  }
   const sendKey = (action: 'back' | 'home' | 'recent' | 'power') => { if (device) enqueueControl({ action }) }
 
   return (
@@ -267,7 +278,7 @@ export default function LivePanel({ device, defaultMode = 'off', storageKey = 'l
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           {forceCanvas2D && <>
-            <button type="button" title={touchEnabled ? '触控已启用' : '触控已禁用'} aria-label={touchEnabled ? '禁用触控' : '启用触控'} disabled={!supportsManualControl || !videoDimensions} onClick={() => setTouchEnabled(v => !v)} className={touchEnabled ? 'inline-flex h-8 w-8 items-center justify-center rounded-lg border border-primary/30 bg-primary-soft text-primary-deep hover:bg-primary-soft/80 disabled:opacity-40' : 'inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline text-ink-mute hover:bg-canvas-soft disabled:opacity-40'}><ControlIcon name="hand" /></button>
+            <button type="button" title={touchEnabled ? '触控已启用' : '触控已禁用'} aria-label={touchEnabled ? '禁用触控' : '启用触控'} disabled={!supportsManualControl} onClick={toggleTouch} className={touchEnabled ? 'inline-flex h-8 w-8 items-center justify-center rounded-lg border border-primary/30 bg-primary-soft text-primary-deep hover:bg-primary-soft/80 disabled:opacity-40' : 'inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline text-ink-mute hover:bg-canvas-soft disabled:opacity-40'}><ControlIcon name="hand" /></button>
             <button type="button" title="电源键" aria-label="电源键" disabled={!supportsManualControl} onClick={() => sendKey('power')} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline text-ink hover:bg-canvas-soft disabled:opacity-40"><ControlIcon name="power" /></button>
             <button type="button" title="返回" aria-label="返回" disabled={!supportsManualControl} onClick={() => sendKey('back')} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline text-ink hover:bg-canvas-soft disabled:opacity-40"><ControlIcon name="back" /></button>
             <button type="button" title="主页" aria-label="主页" disabled={!supportsManualControl} onClick={() => sendKey('home')} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline text-ink hover:bg-canvas-soft disabled:opacity-40"><ControlIcon name="home" /></button>
@@ -341,7 +352,7 @@ export default function LivePanel({ device, defaultMode = 'off', storageKey = 'l
         ) : !supportsManualControl ? (
           <p className="w-full truncate text-center text-[11px] text-amber-700">当前连接方式暂不支持手动触控控制（支持 Portal、服务端 ADB USB、ADB Bridge）</p>
         ) : !videoDimensions && mode === 'on' ? (
-          <p className="w-full truncate text-center text-[11px] text-ink-mute">等待视频分辨率就绪后可启用屏幕触控</p>
+          <p className="w-full truncate text-center text-[11px] text-ink-mute">正在获取视频分辨率，画面就绪后即可触控</p>
         ) : null}
       </div>}
       <div className={forceCanvas2D ? 'flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-hairline bg-white px-4 py-3 text-xs text-ink-mute' : 'mt-2 text-center text-xs text-gray-400 font-mono'}>
