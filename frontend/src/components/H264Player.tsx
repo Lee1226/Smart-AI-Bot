@@ -4,10 +4,12 @@ import type { H264StreamSource, ScrcpyPreviewMetadata, ScrcpyPreviewPacket } fro
 
 // Both WebSocket and browser USB supply raw H.264; jmuxer wraps it in
 // fragmented MP4 for MSE. Each recording cycle gets a fresh timeline.
-export default function H264Player({ source, onFail }: { source: H264StreamSource; onFail?: (message: string) => void }) {
+export default function H264Player({ source, onFail, onVideoSize }: { source: H264StreamSource; onFail?: (message: string) => void; onVideoSize?: (width: number, height: number) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const onFailRef = useRef(onFail)
+  const onVideoSizeRef = useRef(onVideoSize)
   onFailRef.current = onFail
+  onVideoSizeRef.current = onVideoSize
 
   useEffect(() => {
     const node = videoRef.current
@@ -18,6 +20,18 @@ export default function H264Player({ source, onFail }: { source: H264StreamSourc
     let bootstrapHidden = false
     let muxer: JMuxer | undefined
     let nativeConfiguration: Uint8Array | null = null
+    let lastVideoWidth = 0
+    let lastVideoHeight = 0
+    const reportVideoSize = () => {
+      const width = node.videoWidth
+      const height = node.videoHeight
+      if (!width || !height || (width === lastVideoWidth && height === lastVideoHeight)) return
+      lastVideoWidth = width
+      lastVideoHeight = height
+      onVideoSizeRef.current?.(width, height)
+    }
+    node.addEventListener('loadedmetadata', reportVideoSize)
+    node.addEventListener('resize', reportVideoSize)
 
     // flushingTime must be a positive number: jmuxer does `flushingTime || 1500`,
     // so 0 silently becomes 1500ms → the video only updated every 1.5s (visible
@@ -111,6 +125,8 @@ export default function H264Player({ source, onFail }: { source: H264StreamSourc
     return () => {
       closedByUs = true
       node.removeEventListener('error', mediaError)
+      node.removeEventListener('loadedmetadata', reportVideoSize)
+      node.removeEventListener('resize', reportVideoSize)
       clearInterval(sync)
       stopSource?.()
       muxer?.destroy()
