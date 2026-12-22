@@ -258,14 +258,11 @@ export default function LivePanel({ device, defaultMode = 'off', storageKey = 'l
     else enqueueControl({ action: 'swipe', x: start.x, y: start.y, x2: end.x, y2: end.y, source_width: videoDimensions!.width, source_height: videoDimensions!.height, duration_ms: Math.max(100, Math.min(1200, Date.now() - start.at)) })
   }
   const toggleTouch = () => {
-    setTouchEnabled(enabled => {
-      const next = !enabled
-      if (!next) {
-        pointerStart.current = null
-        setTouchPointerActive(false)
-      }
-      return next
-    })
+    if (touchEnabled) {
+      pointerStart.current = null
+      setTouchPointerActive(false)
+    }
+    setTouchEnabled(!touchEnabled)
   }
   const sendKey = (action: 'back' | 'home' | 'recent' | 'power') => { if (device) enqueueControl({ action }) }
 
