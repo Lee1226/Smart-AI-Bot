@@ -1,7 +1,9 @@
 package com.dream.smart_androidbot.input
 
+import android.Manifest
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
@@ -24,6 +26,9 @@ class AdbTextInputProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        if (context?.checkCallingPermission(Manifest.permission.DUMP) != PackageManager.PERMISSION_GRANTED) {
+            return failure("ADB shell permission is required")
+        }
         if (method != METHOD_INPUT_TEXT) {
             return failure("Unsupported ADB input method")
         }
