@@ -235,26 +235,40 @@ async def rpc(device_id: str, method: str, params: dict[str, Any] | None = None,
             text = base64.b64decode(params.get("base64_text", "")).decode("utf-8")
             clear = bool(params.get("clear"))
             if any(ord(ch) > 127 for ch in text):
-                # Android's shell "input text" is not a Unicode transport. Send
-                # UTF-8 Base64 to the installed Smart Agent provider instead;
-                # the provider commits it through the active AgentKeyboardIME.
-                encoded = base64.b64encode(text.encode("utf-8")).decode("ascii")
-                args = [
-                    "-s", serial, "shell", "content", "call",
-                    "--uri", "content://com.dream.smart_androidbot.adbinput",
-                    "--method", "inputText", "--arg", encoded,
-                ]
+                # Android's shell "input text" cannot reliably transport Unicode.
+                # Use the third-party ADB Keyboard broadcast protocol that is
+                # already installed and selected on the device.
+                active_ime = (await _shell(
+                    serial, "settings", "get", "secure", "default_input_method", timeout=8
+                )).strip()
+                expected_ime = "com.android.adbkeyboard/.AdbIME"
+                if active_ime != expected_ime:
+                    raise RuntimeError(
+                        "中文输入需要启用 ADB Keyboard；当前默认输入法为 "
+                        f"{active_ime or '未知'}，请切换为 {expected_ime}"
+                    )
+
+                # ADB_CLEAR_TEXT is handled by ADB Keyboard and clears the
+                # focused editor through its InputConnection.
                 if clear:
-                    args.extend(["--extra", "clear:b:true"])
-                output = str(await _exec(*args, timeout=15))
-                if not re.search(r"\bok\s*=\s*true\b", output, re.IGNORECASE):
-                    detail = re.search(r"error=([^}]+)", output, re.IGNORECASE)
-                    reason = detail.group(1).strip() if detail else output.strip()
-                    if "unknown uri" in reason.lower() or "no content provider" in reason.lower():
-                        raise RuntimeError("手机端 Smart Agent 版本过旧，尚不支持 ADB 中文输入桥接；请更新手机端应用")
-                    if "not active" in reason.lower() or "focused" in reason.lower():
-                        raise RuntimeError("中文输入桥接未就绪：请在手机端启用并切换到 Smart Agent 输入法，并确保输入框已获得焦点")
-                    raise RuntimeError(f"ADB 中文输入桥接失败：{reason or '手机端未确认输入成功'}")
+                    clear_output = str(await _shell(
+                        serial, "am", "broadcast", "-a", "ADB_CLEAR_TEXT", timeout=10
+                    ))
+                    if "Broadcast completed" not in clear_output:
+                        raise RuntimeError(
+                            f"ADB Keyboard 清空文本广播失败：{clear_output or '无返回信息'}"
+                        )
+
+                encoded = base64.b64encode(text.encode("utf-8")).decode("ascii")
+                output = str(await _shell(
+                    serial, "am", "broadcast",
+                    "-a", "ADB_INPUT_B64", "--es", "msg", encoded,
+                    timeout=15,
+                ))
+                if "Broadcast completed" not in output:
+                    raise RuntimeError(
+                        f"ADB Keyboard 中文输入广播失败：{output or '无返回信息'}"
+                    )
                 return "OK"
 
             if clear:
