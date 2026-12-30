@@ -25,6 +25,14 @@ const styles: Record<string, string> = {
   failed: 'bg-rose-50 text-rose-700',
 }
 const timeText = (v?: string | null) => v ? new Date(v).toLocaleString() : '—'
+const elapsedText = (createdAt: string | null | undefined, now: number) => {
+  if (!createdAt) return '—'
+  const seconds = Math.max(0, Math.floor((now - new Date(createdAt).getTime()) / 1000))
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const remaining = seconds % 60
+  return [hours, minutes, remaining].map(value => String(value).padStart(2, '0')).join(':')
+}
 const executionStatusText = (status: string) => {
   const statusLabels: Record<string, string> = {
     pass: '执行通过', success: '执行通过', fail: '执行未通过',
@@ -48,6 +56,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
   const [selectedDelete, setSelectedDelete] = useState<EvaluationRow | null>(null)
   const [previewImageIndex, setPreviewImageIndex] = useState<number | null>(null)
   const [previewZoom, setPreviewZoom] = useState(100)
+  const [clockNow, setClockNow] = useState(() => Date.now())
   useEffect(() => {
     setView(location.search.includes('view=history') ? 'history' : 'pending')
   }, [location.search])
@@ -78,6 +87,11 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
       return status === 'pending' || status === 'running' ? 2500 : false
     },
   })
+  useEffect(() => {
+    if (!['pending', 'running'].includes(detail.data?.status || '')) return
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [detail.data?.status])
   const capturedImages = (detail.data?.actual_output_snapshot?.items || []).flatMap((capture: any) =>
     (capture.items || [])
       .filter((output: any) => output.type === 'image' && output.content_base64)
@@ -172,6 +186,24 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
           {item.evaluation_summary && <div className="border-t border-slate-100 px-5 py-3"><div className="mb-1 text-[11px] font-semibold tracking-wide text-slate-400">评测摘要</div><p className="whitespace-pre-wrap text-sm leading-6 text-slate-600">{item.evaluation_summary}</p></div>}
         </section>
         {item.error_message && <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{item.error_message}</div>}
+        {['pending', 'running'].includes(item.status) && <section aria-live="polite" className={'overflow-hidden rounded-xl border px-4 py-3.5 ' + (item.status === 'running' ? 'border-blue-200 bg-gradient-to-r from-blue-50/90 to-slate-50' : 'border-slate-200 bg-slate-50/80')}>
+          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className={'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ' + (item.status === 'running' ? 'bg-blue-100 text-blue-600' : 'bg-slate-200/80 text-slate-600')}>
+                {item.status === 'running' ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600"/> : <span className="h-2.5 w-2.5 rounded-full bg-slate-500 animate-pulse"/>}
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-slate-800">{item.status === 'running' ? 'AI 正在分析评测材料' : '评测任务正在排队'}</div>
+                <p className="mt-0.5 text-xs text-slate-500">{item.status === 'running' ? '正在生成评分结果，完成后将自动更新本页面。' : '任务已创建，系统将在开始处理后自动更新状态。'}</p>
+              </div>
+            </div>
+            <div className="ml-12 flex shrink-0 items-center gap-2 sm:ml-0">
+              <span className="text-xs text-slate-400">已耗时</span>
+              <span className="font-mono text-base font-semibold tabular-nums text-slate-700">{elapsedText(item.created_at, clockNow)}</span>
+            </div>
+          </div>
+          {item.status === 'running' && <div className="mt-3 h-1 overflow-hidden rounded-full bg-blue-100"><div className="h-full w-1/3 animate-pulse rounded-full bg-blue-500"/></div>}
+        </section>}
         <section className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
           <div className="h-full rounded-xl border border-slate-200 bg-white p-5">
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3"><h2 className="text-base font-semibold text-slate-800">测试输入与参考信息</h2><span className="text-[11px] text-slate-400">INPUT</span></div>
