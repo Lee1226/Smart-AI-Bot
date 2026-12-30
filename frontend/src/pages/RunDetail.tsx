@@ -196,6 +196,14 @@ export default function RunDetail() {
                   {rerunMut.isPending ? 'Starting…' : '↩ Run Again'}
                 </button>
                 <a
+                  href={`/api/runs/${runId}/report?token=${encodeURIComponent(getToken() || '')}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ml-2 px-3 py-1 border border-gray-300 text-gray-700 text-xs rounded hover:bg-gray-100"
+                >
+                  ↗ {t('在线查看', 'View online')}
+                </a>
+                <a
                   href={`/api/runs/${runId}/report?download=true&token=${encodeURIComponent(getToken() || '')}`}
                   target="_blank"
                   rel="noreferrer"
