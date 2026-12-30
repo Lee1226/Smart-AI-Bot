@@ -46,6 +46,8 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
   const [historyPage, setHistoryPage] = useState(1)
   const [materialResultId, setMaterialResultId] = useState('')
   const [selectedDelete, setSelectedDelete] = useState<EvaluationRow | null>(null)
+  const [previewImageIndex, setPreviewImageIndex] = useState<number | null>(null)
+  const [previewZoom, setPreviewZoom] = useState(100)
   useEffect(() => {
     setView(location.search.includes('view=history') ? 'history' : 'pending')
   }, [location.search])
@@ -76,6 +78,25 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
       return status === 'pending' || status === 'running' ? 2500 : false
     },
   })
+  const capturedImages = (detail.data?.actual_output_snapshot?.items || []).flatMap((capture: any) =>
+    (capture.items || [])
+      .filter((output: any) => output.type === 'image' && output.content_base64)
+      .map((output: any) => ({
+        src: 'data:' + (output.mime_type || 'image/png') + ';base64,' + output.content_base64,
+        alt: output.label || '实际输出截图',
+        step: capture.step ?? capture.plan_step ?? '—',
+      }))
+  )
+  useEffect(() => {
+    if (previewImageIndex === null) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPreviewImageIndex(null)
+      if (event.key === 'ArrowLeft') setPreviewImageIndex(index => index === null ? null : Math.max(0, index - 1))
+      if (event.key === 'ArrowRight') setPreviewImageIndex(index => index === null ? null : Math.min(capturedImages.length - 1, index + 1))
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [previewImageIndex, capturedImages.length])
   const start = useMutation({
     mutationFn: (payload: { resultId: string; selectedMaterialIds: string[]; supplementalText: string }) =>
       api.post('/ratings/evaluations/test-results/' + payload.resultId, {
@@ -148,7 +169,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="text-sm font-semibold text-slate-800">实际输出与采集证据</h2>
             {!captures.length && <p className="mt-3 text-sm text-slate-400">没有实际输出采集记录。</p>}
-            <div className="mt-3 space-y-3">{captures.map((capture: any, i: number) => <div key={i} className="rounded-lg border border-slate-100 p-3"><div className="mb-2 text-xs font-medium text-slate-500">采集步骤 {capture.step ?? capture.plan_step ?? '—'}{capture.note ? ' · ' + capture.note : ''}</div><div className="space-y-2">{(capture.items || []).map((output: any, j: number) => output.type === 'text' ? <p key={j} className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{output.content}</p> : output.type === 'image' ? <img key={j} src={'data:' + (output.mime_type || 'image/png') + ';base64,' + output.content_base64} alt="实际输出截图" className="max-h-80 w-auto max-w-full rounded-lg border border-slate-200 object-contain"/> : null)}</div></div>)}</div>
+            <div className="mt-3 space-y-3">{captures.map((capture: any, i: number) => <div key={i} className="rounded-lg border border-slate-100 p-3"><div className="mb-2 text-xs font-medium text-slate-500">采集步骤 {capture.step ?? capture.plan_step ?? '—'}{capture.note ? ' · ' + capture.note : ''}</div><div className="space-y-2">{(capture.items || []).map((output: any, j: number) => output.type === 'text' ? <p key={j} className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{output.content}</p> : output.type === 'image' ? <img key={j} src={'data:' + (output.mime_type || 'image/png') + ';base64,' + output.content_base64} alt="实际输出截图" onClick={() => { const imageIndex = capturedImages.findIndex((image: any) => image.src === 'data:' + (output.mime_type || 'image/png') + ';base64,' + output.content_base64); setPreviewImageIndex(imageIndex >= 0 ? imageIndex : 0); setPreviewZoom(100) }} className="max-h-80 w-auto max-w-full cursor-zoom-in rounded-lg border border-slate-200 object-contain transition hover:border-blue-400 hover:shadow-sm" title="点击在右侧查看大图"/> : null)}</div></div>)}</div>
           </div>
         </section>
         {start.isError && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">{(start.error as any)?.response?.data?.detail || '重新评分发起失败，请检查评分模型和评测配置。'}</div>}
@@ -165,6 +186,35 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
           })}</div>
         </section>
       </div>
+      {previewImageIndex !== null && capturedImages[previewImageIndex] && <div className="fixed inset-0 z-[95] bg-slate-950/40" role="dialog" aria-modal="true" aria-label="截图大图预览" onMouseDown={event => { if (event.target === event.currentTarget) setPreviewImageIndex(null) }}>
+        <aside className="absolute inset-y-0 right-0 flex w-full max-w-[min(900px,68vw)] flex-col border-l border-slate-200 bg-white shadow-2xl">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-slate-900">采集截图预览</h2>
+              <p className="mt-1 text-xs text-slate-500">采集步骤 {capturedImages[previewImageIndex].step} · 第 {previewImageIndex + 1} / {capturedImages.length} 张</p>
+            </div>
+            <button type="button" onClick={() => setPreviewImageIndex(null)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50">关闭 ✕</button>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3">
+            <div className="flex items-center gap-1.5">
+              <button type="button" disabled={previewImageIndex <= 0} onClick={() => setPreviewImageIndex(index => index === null ? null : Math.max(0, index - 1))} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-30">上一张</button>
+              <button type="button" disabled={previewImageIndex >= capturedImages.length - 1} onClick={() => setPreviewImageIndex(index => index === null ? null : Math.min(capturedImages.length - 1, index + 1))} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-30">下一张</button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button type="button" onClick={() => setPreviewZoom(value => Math.max(25, value - 25))} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-50" aria-label="缩小">−</button>
+              <span className="min-w-12 text-center text-xs tabular-nums text-slate-600">{previewZoom}%</span>
+              <button type="button" onClick={() => setPreviewZoom(value => Math.min(300, value + 25))} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-50" aria-label="放大">＋</button>
+              <button type="button" onClick={() => setPreviewZoom(100)} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50">100%</button>
+              <button type="button" onClick={() => setPreviewZoom(0)} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50">适应窗口</button>
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto bg-slate-100 p-5">
+            <div className="flex min-h-full min-w-full items-center justify-center">
+              <img src={capturedImages[previewImageIndex].src} alt={capturedImages[previewImageIndex].alt} style={previewZoom === 0 ? { maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto' } : { width: `${previewZoom}%`, maxWidth: 'none', height: 'auto' }} className="rounded-md border border-slate-200 bg-white object-contain shadow-sm"/>
+            </div>
+          </div>
+        </aside>
+      </div>}
       {materialResultId && <EvaluationMaterialDialog
         testResultId={materialResultId}
         onClose={() => setMaterialResultId('')}
