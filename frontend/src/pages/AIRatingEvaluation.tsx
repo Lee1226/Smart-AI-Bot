@@ -192,19 +192,26 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
             <div><h2 className="text-sm font-semibold text-slate-800">各维度评分</h2><p className="mt-1 text-xs text-slate-500">各项指标的得分与评价依据</p></div>
             <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium tabular-nums text-slate-600">{dimensions.filter((d: any) => d.status === 'completed').length} / {dimensions.length} 已完成</span>
           </div>
-          <div className="divide-y divide-slate-100 px-5">{dimensions.map((d: any) => {
+          <div className="grid gap-3 p-4 sm:grid-cols-2">{dimensions.map((d: any) => {
             const rubric = d.dimension_snapshot || {}
-            return <div key={d.dimension_id || d.id} className="py-4 first:pt-4 last:pb-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1"><div className="text-sm font-semibold text-slate-800">{rubric.name || '评分维度'}</div><p className="mt-1 text-xs leading-5 text-slate-500">{rubric.description || '—'}</p><div className="mt-2 text-[11px] text-slate-400">权重 {d.weight_percent}%</div></div>
-                <div className="flex min-w-[84px] items-center gap-2 rounded-lg bg-slate-50 px-3 py-2">
-                  <div><div className="text-xl font-semibold leading-none tabular-nums text-slate-900">{d.score === null ? '—' : Number(d.score).toFixed(2)}</div><div className="mt-1 text-[10px] text-slate-400">维度得分</div></div>
+            return <div key={d.dimension_id || d.id} className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4 transition-shadow hover:shadow-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold leading-5 text-slate-800">{rubric.name || '评分维度'}</div>
+                  <p className="mt-1 text-xs leading-5 text-slate-500">{rubric.description || '—'}</p>
+                  <div className="mt-2 text-[11px] text-slate-400">权重 {d.weight_percent}%</div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2 rounded-lg bg-slate-50 px-3 py-2">
+                  <div className="text-right">
+                    <div className="text-xl font-semibold leading-none tabular-nums text-slate-900">{d.score === null ? '—' : Number(d.score).toFixed(2)}</div>
+                    <div className="mt-1 text-[10px] text-slate-400">维度得分</div>
+                  </div>
                   {d.grade_code && <span className="rounded-md bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-700">{d.grade_code}</span>}
                 </div>
               </div>
-              {d.reasoning && <p className="mt-3 border-l-2 border-slate-200 pl-3 text-sm leading-6 text-slate-600">{d.reasoning}</p>}
-              {d.grade_code && Array.isArray(rubric.grades) && rubric.grades.filter((grade: any) => grade.code === d.grade_code).map((grade: any) => <p key={grade.code} className="mt-2 text-xs leading-5 text-slate-500">等级标准：{grade.min_score}–{grade.max_score} 分 · {grade.criteria}</p>)}
-              {!!d.evidence_ids?.length && <div className="mt-2 flex flex-wrap gap-1.5">{d.evidence_ids.map((id: string) => <span key={id} className="rounded bg-slate-100 px-2 py-1 text-[10px] text-slate-500">{id}</span>)}</div>}
+              {d.reasoning && <p className="mt-3 rounded-lg bg-slate-50/80 px-3 py-2.5 text-sm leading-6 text-slate-600">{d.reasoning}</p>}
+              {d.grade_code && Array.isArray(rubric.grades) && rubric.grades.filter((grade: any) => grade.code === d.grade_code).map((grade: any) => <p key={grade.code} className="mt-2 text-xs leading-5 text-slate-400">等级标准：{grade.min_score}–{grade.max_score} 分 · {grade.criteria}</p>)}
+              {!!d.evidence_ids?.length && <div className="mt-2 flex flex-wrap gap-1.5">{d.evidence_ids.map((id: string) => <span key={id} className="rounded-md bg-slate-100 px-2 py-1 text-[10px] text-slate-500">{id}</span>)}</div>}
             </div>
           })}</div>
         </section>
