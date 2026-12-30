@@ -187,31 +187,32 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
           </div>
         </section>
         {start.isError && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">{(start.error as any)?.response?.data?.detail || '重新评分发起失败，请检查评分模型和评测配置。'}</div>}
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-            <div><h2 className="text-sm font-semibold text-slate-800">各维度评分</h2><p className="mt-1 text-xs text-slate-500">各项指标的得分与评价依据</p></div>
+        <section className="overflow-hidden rounded-xl border border-[#E8EDF3] bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEF2F6] px-5 py-4">
+            <div><h2 className="text-sm font-semibold text-[#263445]">各维度评分</h2><p className="mt-1 text-xs text-[#7B8796]">各项指标的得分与评价依据</p></div>
             <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium tabular-nums text-slate-600">{dimensions.filter((d: any) => d.status === 'completed').length} / {dimensions.length} 已完成</span>
           </div>
           <div className="grid gap-3 p-4 sm:grid-cols-2">{dimensions.map((d: any) => {
             const rubric = d.dimension_snapshot || {}
-            return <div key={d.dimension_id || d.id} className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4 transition-shadow hover:shadow-sm">
+            const gradeTone: Record<string, string> = { A: "bg-emerald-50 text-emerald-700", B: "bg-blue-50 text-blue-700", C: "bg-amber-50 text-amber-700", D: "bg-rose-50 text-rose-700" }
+            return <div key={d.dimension_id || d.id} className="flex min-w-0 flex-col rounded-xl border border-[#E8EDF3] bg-white p-4 transition-shadow hover:shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold leading-5 text-slate-800">{rubric.name || '评分维度'}</div>
-                  <p className="mt-1 text-xs leading-5 text-slate-500">{rubric.description || '—'}</p>
-                  <div className="mt-2 text-[11px] text-slate-400">权重 {d.weight_percent}%</div>
+                  <div className="text-sm font-semibold leading-5 text-[#263445]">{rubric.name || '评分维度'}</div>
+                  <p className="mt-1 text-xs leading-5 text-[#7B8796]">{rubric.description || '—'}</p>
+                  <div className="mt-2 text-[11px] text-[#98A2B3]">权重 {d.weight_percent}%</div>
                 </div>
-                <div className="flex shrink-0 items-center gap-2 rounded-lg bg-slate-50 px-3 py-2">
+                <div className="flex shrink-0 items-center gap-2 rounded-lg bg-[#F4F7FB] px-3 py-2">
                   <div className="text-right">
-                    <div className="text-xl font-semibold leading-none tabular-nums text-slate-900">{d.score === null ? '—' : Number(d.score).toFixed(2)}</div>
-                    <div className="mt-1 text-[10px] text-slate-400">维度得分</div>
+                    <div className="text-xl font-semibold leading-none tabular-nums text-[#2563EB]">{d.score === null ? '—' : Number(d.score).toFixed(2)}</div>
+                    <div className="mt-1 text-[10px] text-[#98A2B3]">维度得分</div>
                   </div>
-                  {d.grade_code && <span className="rounded-md bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-700">{d.grade_code}</span>}
+                  {d.grade_code && <span className={"rounded-md px-2 py-1 text-xs font-semibold " + (gradeTone[d.grade_code] || "bg-slate-100 text-slate-600")}>{d.grade_code}</span>}
                 </div>
               </div>
-              {d.reasoning && <p className="mt-3 rounded-lg bg-slate-50/80 px-3 py-2.5 text-sm leading-6 text-slate-600">{d.reasoning}</p>}
-              {d.grade_code && Array.isArray(rubric.grades) && rubric.grades.filter((grade: any) => grade.code === d.grade_code).map((grade: any) => <p key={grade.code} className="mt-2 text-xs leading-5 text-slate-400">等级标准：{grade.min_score}–{grade.max_score} 分 · {grade.criteria}</p>)}
-              {!!d.evidence_ids?.length && <div className="mt-2 flex flex-wrap gap-1.5">{d.evidence_ids.map((id: string) => <span key={id} className="rounded-md bg-slate-100 px-2 py-1 text-[10px] text-slate-500">{id}</span>)}</div>}
+              {d.reasoning && <p className="mt-3 rounded-lg bg-[#F7F9FC] px-3 py-2.5 text-sm leading-6 text-[#475569]">{d.reasoning}</p>}
+              {d.grade_code && Array.isArray(rubric.grades) && rubric.grades.filter((grade: any) => grade.code === d.grade_code).map((grade: any) => <p key={grade.code} className="mt-2 text-xs leading-5 text-[#98A2B3]">等级标准：{grade.min_score}–{grade.max_score} 分 · {grade.criteria}</p>)}
+              {!!d.evidence_ids?.length && <div className="mt-2 flex flex-wrap gap-1.5">{d.evidence_ids.map((id: string) => <span key={id} className="rounded-md border border-[#EEF2F6] bg-[#F8FAFC] px-2 py-1 text-[10px] text-[#98A2B3]">{id}</span>)}</div>}
             </div>
           })}</div>
         </section>
