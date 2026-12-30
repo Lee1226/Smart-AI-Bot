@@ -186,34 +186,36 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
           })}</div>
         </section>
       </div>
-      {previewImageIndex !== null && capturedImages[previewImageIndex] && <div className="fixed inset-0 z-[95] bg-slate-950/40" role="dialog" aria-modal="true" aria-label="截图大图预览" onMouseDown={event => { if (event.target === event.currentTarget) setPreviewImageIndex(null) }}>
-        <aside className="absolute inset-y-0 right-0 flex w-full max-w-[min(900px,68vw)] flex-col border-l border-slate-200 bg-white shadow-2xl">
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+      {previewImageIndex !== null && capturedImages[previewImageIndex] && <div className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/80 p-4 sm:p-6" role="dialog" aria-modal="true" aria-label="截图大图预览" onMouseDown={event => { if (event.target === event.currentTarget) setPreviewImageIndex(null) }}>
+        <section className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-slate-900">采集截图预览</h2>
-              <p className="mt-1 text-xs text-slate-500">采集步骤 {capturedImages[previewImageIndex].step} · 第 {previewImageIndex + 1} / {capturedImages.length} 张</p>
-            </div>
-            <button type="button" onClick={() => setPreviewImageIndex(null)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50">关闭 ✕</button>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3">
-            <div className="flex items-center gap-1.5">
-              <button type="button" disabled={previewImageIndex <= 0} onClick={() => setPreviewImageIndex(index => index === null ? null : Math.max(0, index - 1))} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-30">上一张</button>
-              <button type="button" disabled={previewImageIndex >= capturedImages.length - 1} onClick={() => setPreviewImageIndex(index => index === null ? null : Math.min(capturedImages.length - 1, index + 1))} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-30">下一张</button>
+              <h2 className="text-sm font-semibold text-slate-900">截图预览</h2>
+              <p className="mt-0.5 text-xs text-slate-500">采集步骤 {capturedImages[previewImageIndex].step} · {previewImageIndex + 1} / {capturedImages.length}</p>
             </div>
             <div className="flex items-center gap-1.5">
               <button type="button" onClick={() => setPreviewZoom(value => Math.max(25, value - 25))} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-50" aria-label="缩小">−</button>
-              <span className="min-w-12 text-center text-xs tabular-nums text-slate-600">{previewZoom}%</span>
+              <span className="min-w-12 text-center text-xs tabular-nums text-slate-600">{previewZoom === 0 ? '适应' : previewZoom + '%'}</span>
               <button type="button" onClick={() => setPreviewZoom(value => Math.min(300, value + 25))} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-50" aria-label="放大">＋</button>
-              <button type="button" onClick={() => setPreviewZoom(100)} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50">100%</button>
-              <button type="button" onClick={() => setPreviewZoom(0)} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50">适应窗口</button>
+              <button type="button" onClick={() => setPreviewZoom(100)} className="hidden rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50 sm:inline-flex">100%</button>
+              <button type="button" onClick={() => setPreviewZoom(0)} className="hidden rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50 sm:inline-flex">适应窗口</button>
+              <button type="button" onClick={() => setPreviewImageIndex(null)} className="ml-1 rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900" aria-label="关闭预览">✕</button>
             </div>
+          </header>
+          <div className="relative flex min-h-[280px] flex-1 items-center justify-center overflow-auto bg-slate-100 p-4 sm:p-6">
+            {previewImageIndex > 0 && <button type="button" onClick={() => { setPreviewImageIndex(index => index === null ? null : index - 1); setPreviewZoom(0) }} className="absolute left-3 top-1/2 z-10 -translate-y-1/2 rounded-full bg-white/95 p-3 text-xl text-slate-700 shadow-md hover:bg-white" aria-label="上一张">‹</button>}
+            <img src={capturedImages[previewImageIndex].src} alt={capturedImages[previewImageIndex].alt} style={previewZoom === 0 ? { maxWidth: '100%', maxHeight: '66vh', width: 'auto', height: 'auto' } : { width: `${previewZoom}%`, maxWidth: 'none', maxHeight: 'none', height: 'auto' }} className="rounded-sm object-contain shadow-sm"/>
+            {previewImageIndex < capturedImages.length - 1 && <button type="button" onClick={() => { setPreviewImageIndex(index => index === null ? null : index + 1); setPreviewZoom(0) }} className="absolute right-3 top-1/2 z-10 -translate-y-1/2 rounded-full bg-white/95 p-3 text-xl text-slate-700 shadow-md hover:bg-white" aria-label="下一张">›</button>}
           </div>
-          <div className="min-h-0 flex-1 overflow-auto bg-slate-100 p-5">
-            <div className="flex min-h-full min-w-full items-center justify-center">
-              <img src={capturedImages[previewImageIndex].src} alt={capturedImages[previewImageIndex].alt} style={previewZoom === 0 ? { maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto' } : { width: `${previewZoom}%`, maxWidth: 'none', height: 'auto' }} className="rounded-md border border-slate-200 bg-white object-contain shadow-sm"/>
+          <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-3">
+            <div className="flex items-center justify-center gap-2 overflow-x-auto pb-1">
+              {capturedImages.map((image: any, index: number) => <button key={index} type="button" onClick={() => { setPreviewImageIndex(index); setPreviewZoom(0) }} aria-label={`查看第 ${index + 1} 张截图`} aria-current={index === previewImageIndex ? 'true' : undefined} className={'h-16 w-20 shrink-0 overflow-hidden rounded-md border-2 bg-slate-50 p-0.5 transition ' + (index === previewImageIndex ? 'border-blue-600' : 'border-transparent opacity-70 hover:opacity-100')}>
+                <img src={image.src} alt="" className="h-full w-full object-contain"/>
+              </button>)}
             </div>
-          </div>
-        </aside>
+            <p className="mt-1 text-center text-[11px] text-slate-400">点击缩略图切换 · 使用键盘 ← → 切换 · ESC 关闭</p>
+          </footer>
+        </section>
       </div>}
       {materialResultId && <EvaluationMaterialDialog
         testResultId={materialResultId}
