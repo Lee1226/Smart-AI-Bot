@@ -212,7 +212,7 @@ export default function AIRatingEvaluation({ evaluationId }: { evaluationId?: st
               </div>
               {d.reasoning && <p className="mt-3 rounded-lg bg-[#F7F9FC] px-3 py-2.5 text-sm leading-6 text-[#475569]">{d.reasoning}</p>}
               {d.grade_code && Array.isArray(rubric.grades) && rubric.grades.filter((grade: any) => grade.code === d.grade_code).map((grade: any) => <p key={grade.code} className="mt-2 text-xs leading-5 text-[#98A2B3]">等级标准：{grade.min_score}–{grade.max_score} 分 · {grade.criteria}</p>)}
-              {!!d.evidence_ids?.length && <div className="mt-2 flex flex-wrap gap-1.5">{d.evidence_ids.map((id: string) => <span key={id} className="rounded-md border border-[#EEF2F6] bg-[#F8FAFC] px-2 py-1 text-[10px] text-[#98A2B3]">{id}</span>)}</div>}
+              
             </div>
           })}</div>
         </section>
